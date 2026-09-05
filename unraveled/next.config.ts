@@ -17,6 +17,25 @@ const SLUG_FIXES: Array<[string, string]> = [
   ["/institutions/chav-n-de-hu-ntar", "/institutions/chavin-de-huantar"],
 ];
 
+// Slugs generated before slugify() stripped apostrophes (e.g. "can-t-reproduce"
+// instead of "cant-reproduce") — permanent redirects to the corrected slugs.
+const APOSTROPHE_SLUG_FIXES: Array<[string, string]> = [
+  ["/people/k-inich-janaab-pakal", "/people/kinich-janaab-pakal"],
+  ["/people/pierre-d-arcis", "/people/pierre-darcis"],
+  ["/people/jean-le-rond-d-alembert", "/people/jean-le-rond-dalembert"],
+  ["/institutions/u-s-army-surgeon-general-s-office", "/institutions/u-s-army-surgeon-generals-office"],
+  ["/institutions/smithsonian-institution-s-bureau-of-ethnology", "/institutions/smithsonian-institutions-bureau-of-ethnology"],
+  ["/institutions/smithsonian-institution-s-bureau-of-american-ethnology", "/institutions/smithsonian-institutions-bureau-of-american-ethnology"],
+  ["/institutions/l-osservatore-romano", "/institutions/losservatore-romano"],
+  ["/topics/the-restrainer-and-the-mimic-peter-thiel-s-secret-antichrist-lectures-and-the-theology-of-silicon-valley-power", "/topics/the-restrainer-and-the-mimic-peter-thiels-secret-antichrist-lectures-and-the-theology-of-silicon-valley-power"],
+  ["/topics/god-s-eye-on-the-universe-the-vatican-s-telescope-sacred-mountains-and-the-question-of-alien-baptism", "/topics/gods-eye-on-the-universe-the-vaticans-telescope-sacred-mountains-and-the-question-of-alien-baptism"],
+  ["/topics/the-shroud-of-turin-the-artifact-that-physics-can-t-reproduce-and-history-can-t-explain", "/topics/the-shroud-of-turin-the-artifact-that-physics-cant-reproduce-and-history-cant-explain"],
+  ["/topics/paperclip-s-shadow-nazi-science-american-rockets-and-the-anti-gravity-myth-machine", "/topics/paperclips-shadow-nazi-science-american-rockets-and-the-anti-gravity-myth-machine"],
+  ["/topics/the-philadelphia-experiment-how-a-sailor-s-marginalia-became-america-s-most-durable-naval-myth", "/topics/the-philadelphia-experiment-how-a-sailors-marginalia-became-americas-most-durable-naval-myth"],
+  ["/topics/the-smithsonian-s-buried-past-suppression-science-and-the-politics-of-american-archaeology", "/topics/the-smithsonians-buried-past-suppression-science-and-the-politics-of-american-archaeology"],
+  ["/topics/nature-s-exit-protocol-darwin-s-wasp-predation-neurochemistry-the-mercy-problem", "/topics/natures-exit-protocol-darwins-wasp-predation-neurochemistry-the-mercy-problem"],
+];
+
 const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname),
@@ -25,7 +44,7 @@ const nextConfig: NextConfig = {
     },
   },
   async redirects() {
-    return SLUG_FIXES.map(([source, destination]) => ({
+    return [...SLUG_FIXES, ...APOSTROPHE_SLUG_FIXES].map(([source, destination]) => ({
       source,
       destination,
       statusCode: 301,
