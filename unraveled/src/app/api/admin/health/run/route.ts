@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import Anthropic from '@anthropic-ai/sdk';
 import { after } from 'next/server';
+import { slugify } from '@/lib/slugify';
 
 export const maxDuration = 300;
 
@@ -19,10 +20,6 @@ function buildExternalUrls(name: string) {
     wikipedia_url: `https://en.wikipedia.org/wiki/${slug}`,
     grokipedia_url: `https://grokipedia.com/page/${slug}`,
   };
-}
-
-function slugify(name: string) {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
 function normalizeName(name: string) {

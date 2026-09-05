@@ -10,6 +10,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { slugify } from '@/lib/slugify';
 import type { AgentFinding, SynthesizedOutput } from './types';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
@@ -124,13 +125,6 @@ Rules:
 - Return empty arrays if nothing qualifies
 - For public_discourse: only include claims documented in public sources — do not generate from your own assessment. If you cannot find sourced claims, return an empty array. Do not fabricate discourse entries.
 - credibility_tier describes role, not reputation — never use "controversial" or any editorial judgment`;
-}
-
-function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
 }
 
 function wikiSlug(name: string): string {

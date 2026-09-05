@@ -55,7 +55,7 @@ export async function generateMetadata({
 
   const output = dossier.synthesized_output as SynthesizedOutput | null;
   const title = dossier.title ?? topic;
-  const description = (dossier.summary ?? output?.executive_summary ?? '').slice(0, 160);
+  const description = (dossier.summary ?? output?.executive_summary ?? '').slice(0, 155);
   const canonicalUrl = `${BASE_URL}/topics/${slug}`;
 
   // Try to get hero image for OG
@@ -78,7 +78,7 @@ export async function generateMetadata({
   const keywords = output?.traditions_analyzed ?? [];
 
   return {
-    title: `${title} — Unraveled`,
+    title: { absolute: `${title} — Unraveled Truth` },
     description,
     keywords,
     alternates: {
@@ -86,7 +86,7 @@ export async function generateMetadata({
     },
     openGraph: {
       type: 'article',
-      title,
+      title: `${title} — Unraveled Truth`,
       description,
       url: canonicalUrl,
       siteName: 'Unraveled',
@@ -97,7 +97,7 @@ export async function generateMetadata({
     },
     twitter: {
       card: 'summary_large_image',
-      title,
+      title: `${title} — Unraveled Truth`,
       description,
       images: [ogImage],
     },

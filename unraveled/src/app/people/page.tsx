@@ -1,31 +1,36 @@
 export const dynamic = 'force-dynamic';
 
-import { redirect } from 'next/navigation';
 import { listPeople } from '@/lib/people';
 import { listInstitutions } from '@/lib/institutions';
 import { listLocations } from '@/lib/locations';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { PeopleGrid } from './PeopleGrid';
-import { createSessionSupabaseClient } from '@/lib/supabase-session';
-import { createServerSupabaseClient } from '@/lib/supabase';
+
+const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.unraveledtruth.com';
+
+const TITLE = 'Dossiers — Unraveled Truth';
+const DESCRIPTION = 'People, groups, and locations connected to the most contested questions.';
 
 export const metadata = {
-  title: 'Dossiers — UnraveledTruth',
-  description: 'People, groups, and locations connected to the most contested questions.',
+  title: { absolute: TITLE },
+  description: DESCRIPTION,
+  alternates: { canonical: `${BASE_URL}/people` },
+  openGraph: {
+    type: 'website',
+    title: TITLE,
+    description: DESCRIPTION,
+    url: `${BASE_URL}/people`,
+    siteName: 'Unraveled',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: TITLE,
+    description: DESCRIPTION,
+  },
 };
 
 export default async function PeoplePage() {
-  // Gate: paid members only
-  const session = await createSessionSupabaseClient();
-  const { data: { user } } = await session.auth.getUser();
-  if (!user) redirect('/join');
-
-  const admin = createServerSupabaseClient();
-  const { data: profile } = await admin.from('profiles').select('role').eq('id', user.id).maybeSingle();
-  const role = profile?.role ?? 'registered';
-  if (role !== 'paid' && role !== 'admin') redirect('/upgrade');
-
   const [people, institutions, locations] = await Promise.all([
     listPeople({ status: 'published' }),
     listInstitutions(),

@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { notFound } from 'next/navigation';
+import type { Metadata } from 'next';
 import {
   getPersonBySlug,
   getBioSections,
@@ -50,6 +51,41 @@ const BOOK_REL_LABELS: Record<string, string> = {
 
 interface Props {
   params: Promise<{ slug: string }>;
+}
+
+const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.unraveledtruth.com';
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const person = await getPersonBySlug(slug);
+  if (!person) return {};
+
+  const title = `${person.full_name} — Unraveled Truth`;
+  const description = (person.short_bio ?? '').slice(0, 155);
+  const canonicalUrl = `${BASE_URL}/people/${slug}`;
+  const photoUrl = person.photo_storage_path
+    ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/people-photos/${person.photo_storage_path}`
+    : person.photo_url;
+
+  return {
+    title: { absolute: title },
+    description,
+    alternates: { canonical: canonicalUrl },
+    openGraph: {
+      type: 'profile',
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: 'Unraveled',
+      ...(photoUrl ? { images: [{ url: photoUrl, alt: person.full_name }] } : {}),
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      ...(photoUrl ? { images: [photoUrl] } : {}),
+    },
+  };
 }
 
 export default async function PersonPage({ params }: Props) {

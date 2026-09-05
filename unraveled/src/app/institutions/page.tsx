@@ -27,6 +27,29 @@ const TIER_COLORS: Record<string, string> = {
 
 const DEFAULT_BADGE = 'text-text-tertiary border-border bg-ground-light';
 
+const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.unraveledtruth.com';
+
+const TITLE = 'Institutions — Unraveled Truth';
+const DESCRIPTION = "Agencies, societies, universities, and organizations at the center of history's most contested events.";
+
+export const metadata = {
+  title: { absolute: TITLE },
+  description: DESCRIPTION,
+  alternates: { canonical: `${BASE_URL}/institutions` },
+  openGraph: {
+    type: 'website',
+    title: TITLE,
+    description: DESCRIPTION,
+    url: `${BASE_URL}/institutions`,
+    siteName: 'Unraveled',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: TITLE,
+    description: DESCRIPTION,
+  },
+};
+
 export default async function InstitutionsPage() {
   const all = await listInstitutions();
   const institutions = all.filter((i) => i.status === 'published');

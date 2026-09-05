@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { notFound } from 'next/navigation';
+import type { Metadata } from 'next';
 import {
   getInstitutionBySlug,
   getBioSections,
@@ -48,6 +49,41 @@ const RELATIONSHIP_LABELS: Record<string, string> = {
 
 interface Props {
   params: Promise<{ slug: string }>;
+}
+
+const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.unraveledtruth.com';
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const institution = await getInstitutionBySlug(slug);
+  if (!institution) return {};
+
+  const title = `${institution.name} — Unraveled Truth`;
+  const description = (institution.short_bio ?? '').slice(0, 155);
+  const canonicalUrl = `${BASE_URL}/institutions/${slug}`;
+  const logoUrl = institution.logo_storage_path
+    ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/institution-logos/${institution.logo_storage_path}`
+    : institution.logo_url;
+
+  return {
+    title: { absolute: title },
+    description,
+    alternates: { canonical: canonicalUrl },
+    openGraph: {
+      type: 'website',
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: 'Unraveled',
+      ...(logoUrl ? { images: [{ url: logoUrl, alt: institution.name }] } : {}),
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      ...(logoUrl ? { images: [logoUrl] } : {}),
+    },
+  };
 }
 
 export default async function InstitutionPage({ params }: Props) {
