@@ -9,7 +9,7 @@ import { NarrativeTimeline } from '@/components/viz/NarrativeTimeline';
 import { SharedElementsGrid } from '@/components/viz/SharedElementsGrid';
 import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
-import { slugToTopic } from '@/lib/topics';
+import { slugToTopic, getTopicEntities } from '@/lib/topics';
 import { LLMPerspectives } from '@/components/LLMPerspectives';
 import type { LLMPerspective } from '@/components/LLMPerspectives';
 import { FLOOD_NARRATIVES } from '@/lib/viz/topics/flood';
@@ -25,6 +25,7 @@ import { ContentGate } from '@/components/ContentGate';
 import { ShareButtons } from '@/components/ShareButtons';
 import { DrivingQuestion } from '@/components/DrivingQuestion';
 import type { SynthesizedOutput } from '@/lib/research/types';
+import { normalizeWhitespace } from '@/lib/text';
 import type { TocSection } from '@/components/TopicTOC';
 import type { ComponentRecord } from '@/lib/interactive/types';
 import { ViewToggle } from '@/components/topic/ViewToggle';
@@ -54,8 +55,8 @@ export async function generateMetadata({
   if (!dossier) return {};
 
   const output = dossier.synthesized_output as SynthesizedOutput | null;
-  const title = dossier.title ?? topic;
-  const description = (dossier.summary ?? output?.executive_summary ?? '').slice(0, 155);
+  const title = normalizeWhitespace(dossier.title ?? topic);
+  const description = normalizeWhitespace(dossier.summary ?? output?.executive_summary ?? '').slice(0, 155);
   const canonicalUrl = `${BASE_URL}/topics/${slug}`;
 
   // Try to get hero image for OG
@@ -127,6 +128,8 @@ export default async function TopicPage({
 
   const output = dossier.synthesized_output as SynthesizedOutput;
   if (!output) notFound();
+  output.title = normalizeWhitespace(output.title);
+  if (output.subtitle) output.subtitle = normalizeWhitespace(output.subtitle);
 
   // Only treat this as having a convergence score when the topic is an actual
   // cross-tradition comparison — single-subject investigations don't get one.
@@ -136,6 +139,8 @@ export default async function TopicPage({
 
   // Fetch approved media (anchors + discovered) — ordered: anchors first, then by quality
   const mediaItems = await getTopicMedia(topic);
+
+  const entities = await getTopicEntities(dossier.id);
 
   // Fetch approved images + audio
   const { createServerSupabaseClient } = await import('@/lib/supabase');
@@ -457,6 +462,48 @@ export default async function TopicPage({
             traditionsCount={traditionEntries.length}
           />
         </>
+      )}
+
+      {/* ── Entities In This Report — unconditional, must render outside the
+           deep-mode gate below so Googlebot's default (overview) crawl sees it ── */}
+      {entities.length > 0 && (
+        <section className="border-b border-border">
+          <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
+            <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
+              Entities In This Report
+            </span>
+            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-6">
+              People &amp; institutions referenced
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {entities.slice(0, 20).map((e) => (
+                <a
+                  key={`${e.kind}-${e.id}`}
+                  href={`/${e.kind === 'person' ? 'people' : 'institutions'}/${e.slug}`}
+                  className="block border border-border bg-ground-light/10 p-5 hover:border-gold/30 hover:bg-gold/3 transition-colors group"
+                >
+                  <div className="flex items-start justify-between gap-3 mb-2">
+                    <p className="font-serif text-sm group-hover:text-gold transition-colors leading-snug">
+                      {e.name}
+                    </p>
+                    <span className="font-mono text-[7px] uppercase tracking-widest text-text-tertiary border border-border px-1.5 py-0.5 flex-shrink-0">
+                      {e.kind === 'person' ? 'Person' : 'Institution'}
+                    </span>
+                  </div>
+                  <p className="font-mono text-[8px] uppercase tracking-widest text-gold/80 mb-2">
+                    {e.role.replace(/_/g, ' ')}
+                  </p>
+                  {(e.context ?? e.bio) && (
+                    <p className="text-xs text-text-tertiary leading-relaxed line-clamp-2">{e.context ?? e.bio}</p>
+                  )}
+                </a>
+              ))}
+            </div>
+            {entities.length > 20 && (
+              <p className="font-mono text-[9px] text-text-tertiary mt-4">+{entities.length - 20} more</p>
+            )}
+          </div>
+        </section>
       )}
 
       {/* ── Deep Dive Mode ───────────────────────────────────────────────── */}

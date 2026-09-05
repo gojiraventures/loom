@@ -215,6 +215,62 @@ export async function getPeopleAtInstitution(institutionId: string): Promise<Per
   });
 }
 
+export interface InstitutionTopic {
+  topic_id: string;
+  title: string;
+  slug: string;
+  summary: string | null;
+  best_convergence_score: number | null;
+  role: string;
+  context: string | null;
+  published_at: string | null;
+  key_traditions: string[] | null;
+  relevance_score: number;
+}
+
+// institution_topics.topic_id has no declared FK to topic_dossiers.id in the DB
+// (same gap as people_topics), so this fetches junction rows and dossiers
+// separately and merges in JS rather than using a PostgREST embedded join.
+export async function getInstitutionTopics(institutionId: string): Promise<InstitutionTopic[]> {
+  const supabase = createServerSupabaseClient();
+  const { data: links, error } = await supabase
+    .from('institution_topics')
+    .select('topic_id, role, context, relevance_score')
+    .eq('institution_id', institutionId);
+  if (error || !links?.length) return [];
+
+  const topicIds = [...new Set(links.map((l) => l.topic_id))];
+  const { data: dossiers } = await supabase
+    .from('topic_dossiers')
+    .select('id, title, slug, summary, best_convergence_score, published_at, key_traditions')
+    .in('id', topicIds)
+    .eq('published', true)
+    .not('slug', 'is', null);
+  const dossierById = new Map((dossiers ?? []).map((d) => [d.id, d]));
+
+  const byTopic = new Map<string, InstitutionTopic>();
+  for (const link of links) {
+    const d = dossierById.get(link.topic_id);
+    if (!d) continue;
+    const existing = byTopic.get(link.topic_id);
+    if (existing && existing.relevance_score >= (link.relevance_score ?? 0)) continue;
+    byTopic.set(link.topic_id, {
+      topic_id: d.id,
+      title: d.title,
+      slug: d.slug,
+      summary: d.summary,
+      best_convergence_score: d.best_convergence_score,
+      role: link.role,
+      context: link.context,
+      published_at: d.published_at,
+      key_traditions: d.key_traditions,
+      relevance_score: link.relevance_score ?? 0,
+    });
+  }
+
+  return [...byTopic.values()].sort((a, b) => b.relevance_score - a.relevance_score);
+}
+
 export async function getInstitutionDiscourse(institutionId: string): Promise<import('@/components/PublicDiscourseSection').DiscourseEntry[]> {
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase

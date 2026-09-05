@@ -19,6 +19,7 @@ import { loadEntityIndex, segmentText } from '@/lib/entity-linker';
 import { LinkedText } from '@/components/LinkedText';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
+import { normalizeWhitespace } from '@/lib/text';
 
 const TIER_LABELS: Record<string, string> = {
   academic: 'Academic', journalist: 'Journalist', independent_researcher: 'Independent Researcher',
@@ -60,8 +61,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const person = await getPersonBySlug(slug);
   if (!person) return {};
 
-  const title = `${person.full_name} — Unraveled Truth`;
-  const description = (person.short_bio ?? '').slice(0, 155);
+  const title = `${normalizeWhitespace(person.full_name)} — Unraveled Truth`;
+  const description = normalizeWhitespace(person.short_bio ?? '').slice(0, 155);
   const canonicalUrl = `${BASE_URL}/people/${slug}`;
   const photoUrl = person.photo_storage_path
     ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/people-photos/${person.photo_storage_path}`
@@ -414,7 +415,7 @@ export default async function PersonPage({ params }: Props) {
             {/* Connection count */}
             {connections.length > 0 && (
               <div className="border border-border bg-ground-light rounded p-5">
-                <p className="font-mono text-[9px] uppercase tracking-widest text-gold mb-3">Connections</p>
+                <p className="font-mono text-[9px] uppercase tracking-widest text-gold mb-3">Related People</p>
                 <p className="font-mono text-2xl text-text-primary mb-1">{connections.length}</p>
                 <p className="font-mono text-[9px] text-text-tertiary">mapped relationships</p>
               </div>
@@ -426,7 +427,7 @@ export default async function PersonPage({ params }: Props) {
         {connections.length > 0 && (
           <section className="mt-16 border-t border-border pt-12">
             <p className="font-mono text-[9px] uppercase tracking-widest text-gold mb-2">Relationship Map</p>
-            <h2 className="font-serif text-2xl mb-6">Connections</h2>
+            <h2 className="font-serif text-2xl mb-6">Related People</h2>
             <RelationshipGraph
               centerPersonId={person.id}
               centerPersonName={person.full_name}
@@ -435,7 +436,7 @@ export default async function PersonPage({ params }: Props) {
 
             {/* Connection list */}
             <div className="mt-8 space-y-2">
-              {connections.map((c) => (
+              {connections.slice(0, 20).map((c) => (
                 <div key={c.id} className="flex items-start gap-4 py-3 border-b border-border/50">
                   <span className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary border border-border px-1.5 py-0.5 rounded flex-shrink-0 mt-0.5">
                     {c.relationship_type.replace(/_/g, ' ')}
@@ -457,6 +458,9 @@ export default async function PersonPage({ params }: Props) {
                   )}
                 </div>
               ))}
+              {connections.length > 20 && (
+                <p className="font-mono text-[9px] text-text-tertiary pt-2">+{connections.length - 20} more</p>
+              )}
             </div>
           </section>
         )}
@@ -504,17 +508,15 @@ export default async function PersonPage({ params }: Props) {
           </section>
         )}
 
-        {/* Featured In Research */}
+        {/* Appears In */}
         {featuredIn.length > 0 && (
           <section className="mt-16 border-t border-border pt-12">
-            <p className="font-mono text-[9px] uppercase tracking-widest text-gold mb-2">Featured In Our Research</p>
+            <p className="font-mono text-[9px] uppercase tracking-widest text-gold mb-2">Appears In</p>
             <h2 className="font-serif text-2xl mb-6">
               {person.full_name.split(' ')[0]} appears in {featuredIn.length} {featuredIn.length === 1 ? 'dossier' : 'dossiers'}
             </h2>
             <div className="grid gap-4 sm:grid-cols-2">
-              {featuredIn
-                .sort((a, b) => (b.best_convergence_score ?? 0) - (a.best_convergence_score ?? 0))
-                .map((topic) => (
+              {featuredIn.slice(0, 20).map((topic) => (
                   <a
                     key={topic.topic_id}
                     href={`/topics/${topic.slug}`}
@@ -546,6 +548,9 @@ export default async function PersonPage({ params }: Props) {
                   </a>
                 ))}
             </div>
+            {featuredIn.length > 20 && (
+              <p className="font-mono text-[9px] text-text-tertiary mt-4">+{featuredIn.length - 20} more</p>
+            )}
           </section>
         )}
 

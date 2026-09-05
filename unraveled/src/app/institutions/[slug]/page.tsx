@@ -10,12 +10,14 @@ import {
   getInstitutionDepartments,
   getPeopleAtInstitution,
   getInstitutionDiscourse,
+  getInstitutionTopics,
 } from '@/lib/institutions';
 import { PublicDiscourseSection } from '@/components/PublicDiscourseSection';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { loadEntityIndex, segmentText } from '@/lib/entity-linker';
 import { LinkedText } from '@/components/LinkedText';
+import { normalizeWhitespace } from '@/lib/text';
 
 // All institution_type and transparency_tier badges use identical neutral styling.
 // Editorial weight belongs in public_discourse entries, not badge colors.
@@ -58,8 +60,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const institution = await getInstitutionBySlug(slug);
   if (!institution) return {};
 
-  const title = `${institution.name} — Unraveled Truth`;
-  const description = (institution.short_bio ?? '').slice(0, 155);
+  const title = `${normalizeWhitespace(institution.name)} — Unraveled Truth`;
+  const description = normalizeWhitespace(institution.short_bio ?? '').slice(0, 155);
   const canonicalUrl = `${BASE_URL}/institutions/${slug}`;
   const logoUrl = institution.logo_storage_path
     ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/institution-logos/${institution.logo_storage_path}`
@@ -89,7 +91,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function InstitutionPage({ params }: Props) {
   const { slug } = await params;
 
-  const [institution, bioSections, connections, events, departments, people, discourse] = await Promise.all([
+  const [institution, bioSections, connections, events, departments, people, discourse, featuredIn] = await Promise.all([
     getInstitutionBySlug(slug),
     getInstitutionBySlug(slug).then((i) => i ? getBioSections(i.id) : []),
     getInstitutionBySlug(slug).then((i) => i ? getInstitutionConnections(i.id) : []),
@@ -97,6 +99,7 @@ export default async function InstitutionPage({ params }: Props) {
     getInstitutionBySlug(slug).then((i) => i ? getInstitutionDepartments(i.id) : []),
     getInstitutionBySlug(slug).then((i) => i ? getPeopleAtInstitution(i.id) : []),
     getInstitutionBySlug(slug).then((i) => i ? getInstitutionDiscourse(i.id) : []),
+    getInstitutionBySlug(slug).then((i) => i ? getInstitutionTopics(i.id) : []),
   ]);
 
   if (!institution) notFound();
@@ -508,6 +511,52 @@ export default async function InstitutionPage({ params }: Props) {
                 );
               })}
             </div>
+          </section>
+        )}
+
+        {/* Appears In */}
+        {featuredIn.length > 0 && (
+          <section className="mt-16 border-t border-border pt-12">
+            <p className="font-mono text-[9px] uppercase tracking-widest text-gold mb-2">Appears In</p>
+            <h2 className="font-serif text-2xl mb-6">
+              {institution.name} appears in {featuredIn.length} {featuredIn.length === 1 ? 'dossier' : 'dossiers'}
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {featuredIn.slice(0, 20).map((topic) => (
+                <a
+                  key={topic.topic_id}
+                  href={`/topics/${topic.slug}`}
+                  className="block border border-border bg-ground-light/10 p-5 hover:border-gold/30 hover:bg-gold/3 transition-colors group"
+                >
+                  <div className="flex items-start justify-between gap-3 mb-3">
+                    <p className="font-serif text-sm group-hover:text-gold transition-colors leading-snug">
+                      {topic.title}
+                    </p>
+                    {topic.best_convergence_score != null && (
+                      <span className="font-mono text-[8px] text-gold border border-gold/30 px-1.5 py-0.5 flex-shrink-0">
+                        {Math.round(topic.best_convergence_score)}%
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-[7px] uppercase tracking-widest text-text-tertiary border border-border px-1.5 py-0.5">
+                      {topic.role.replace(/_/g, ' ')}
+                    </span>
+                    {(topic.key_traditions ?? []).slice(0, 2).map((t) => (
+                      <span key={t} className="font-mono text-[7px] uppercase tracking-widest text-text-tertiary">
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                  {topic.context && (
+                    <p className="text-xs text-text-tertiary mt-2 leading-relaxed line-clamp-2">{topic.context}</p>
+                  )}
+                </a>
+              ))}
+            </div>
+            {featuredIn.length > 20 && (
+              <p className="font-mono text-[9px] text-text-tertiary mt-4">+{featuredIn.length - 20} more</p>
+            )}
           </section>
         )}
 

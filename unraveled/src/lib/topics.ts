@@ -133,6 +133,71 @@ export async function getPublishedTopics(): Promise<{
   }));
 }
 
+export interface TopicEntity {
+  kind: 'person' | 'institution';
+  id: string;
+  name: string;
+  slug: string;
+  bio: string | null;
+  role: string;
+  context: string | null;
+  relevance_score: number;
+}
+
+/**
+ * Returns the people and institutions referenced by a topic dossier, for the
+ * "Entities In This Report" section. people_topics/institution_topics have no
+ * declared FK to topic_dossiers, so this joins in JS rather than via PostgREST embed.
+ */
+export async function getTopicEntities(dossierId: string): Promise<TopicEntity[]> {
+  const supabase = createServerSupabaseClient();
+  const [{ data: personLinks }, { data: instLinks }] = await Promise.all([
+    supabase.from('people_topics').select('person_id, role, context, relevance_score').eq('topic_id', dossierId),
+    supabase.from('institution_topics').select('institution_id, role, context, relevance_score').eq('topic_id', dossierId),
+  ]);
+
+  const personIds = [...new Set((personLinks ?? []).map((l) => l.person_id))];
+  const instIds = [...new Set((instLinks ?? []).map((l) => l.institution_id))];
+
+  const [{ data: people }, { data: institutions }] = await Promise.all([
+    personIds.length
+      ? supabase.from('people').select('id, full_name, slug, short_bio').in('id', personIds).eq('status', 'published').not('slug', 'is', null)
+      : Promise.resolve({ data: [] as { id: string; full_name: string; slug: string | null; short_bio: string | null }[] }),
+    instIds.length
+      ? supabase.from('institutions').select('id, name, slug, short_bio').in('id', instIds).eq('status', 'published').not('slug', 'is', null)
+      : Promise.resolve({ data: [] as { id: string; name: string; slug: string | null; short_bio: string | null }[] }),
+  ]);
+
+  const peopleById = new Map((people ?? []).map((p) => [p.id, p]));
+  const instById = new Map((institutions ?? []).map((i) => [i.id, i]));
+
+  const byKey = new Map<string, TopicEntity>();
+  for (const link of personLinks ?? []) {
+    const p = peopleById.get(link.person_id);
+    if (!p?.slug) continue;
+    const key = `person:${p.id}`;
+    const existing = byKey.get(key);
+    if (existing && existing.relevance_score >= (link.relevance_score ?? 0)) continue;
+    byKey.set(key, {
+      kind: 'person', id: p.id, name: p.full_name, slug: p.slug, bio: p.short_bio,
+      role: link.role, context: link.context, relevance_score: link.relevance_score ?? 0,
+    });
+  }
+  for (const link of instLinks ?? []) {
+    const i = instById.get(link.institution_id);
+    if (!i?.slug) continue;
+    const key = `institution:${i.id}`;
+    const existing = byKey.get(key);
+    if (existing && existing.relevance_score >= (link.relevance_score ?? 0)) continue;
+    byKey.set(key, {
+      kind: 'institution', id: i.id, name: i.name, slug: i.slug, bio: i.short_bio,
+      role: link.role, context: link.context, relevance_score: link.relevance_score ?? 0,
+    });
+  }
+
+  return [...byKey.values()].sort((a, b) => b.relevance_score - a.relevance_score);
+}
+
 /**
  * Returns the hero image URL for a topic (featured + approved, or first approved).
  */

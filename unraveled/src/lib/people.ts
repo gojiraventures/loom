@@ -157,9 +157,26 @@ export async function getPersonConnections(personId: string): Promise<PersonRela
   const { data, error } = await supabase
     .from('people_connections')
     .select('*')
-    .eq('source_id', personId);
+    .or(`source_id.eq.${personId},target_id.eq.${personId}`);
   if (error) throw error;
-  return (data ?? []) as PersonRelationship[];
+  // Normalize so "source" is always this person and "target" is always the
+  // other party — people_connections stores each relationship from one fixed
+  // direction, but this page needs it framed relative to whichever person it's on.
+  return ((data ?? []) as PersonRelationship[])
+    .map((r) =>
+      r.source_id === personId
+        ? r
+        : {
+            ...r,
+            source_id: r.target_id,
+            source_name: r.target_name,
+            source_slug: r.target_slug,
+            target_id: r.source_id,
+            target_name: r.source_name,
+            target_slug: r.source_slug,
+          },
+    )
+    .sort((a, b) => b.strength - a.strength);
 }
 
 export async function getPersonMedia(personId: string, approvedOnly = true): Promise<PersonMedia[]> {
@@ -322,34 +339,52 @@ export interface PersonTopic {
   context: string | null;
   published_at: string | null;
   key_traditions: string[] | null;
+  relevance_score: number;
 }
 
+// people_topics.topic_id has no declared FK to topic_dossiers.id in the DB, so a
+// PostgREST embedded join (`topic_dossiers!inner(...)`) errors every time — this
+// fetches the junction rows and dossiers separately and merges them in JS instead.
 export async function getPersonTopics(personId: string): Promise<PersonTopic[]> {
   const supabase = createServerSupabaseClient();
-  const { data, error } = await supabase
+  const { data: links, error } = await supabase
     .from('people_topics')
-    .select(`
-      role, context,
-      topic_dossiers!inner(id, title, slug, summary, best_convergence_score, published_at, key_traditions)
-    `)
-    .eq('person_id', personId)
-    .eq('topic_dossiers.published', true);
-  if (error) return [];
-  return ((data ?? []) as unknown[]).map((row: unknown) => {
-    const r = row as Record<string, unknown>;
-    const d = r.topic_dossiers as Record<string, unknown>;
-    return {
-      topic_id: d.id as string,
-      title: d.title as string,
-      slug: d.slug as string,
-      summary: d.summary as string | null,
-      best_convergence_score: d.best_convergence_score as number | null,
-      role: r.role as string,
-      context: r.context as string | null,
-      published_at: d.published_at as string | null,
-      key_traditions: d.key_traditions as string[] | null,
-    };
-  });
+    .select('topic_id, role, context, relevance_score')
+    .eq('person_id', personId);
+  if (error || !links?.length) return [];
+
+  const topicIds = [...new Set(links.map((l) => l.topic_id))];
+  const { data: dossiers } = await supabase
+    .from('topic_dossiers')
+    .select('id, title, slug, summary, best_convergence_score, published_at, key_traditions')
+    .in('id', topicIds)
+    .eq('published', true)
+    .not('slug', 'is', null);
+  const dossierById = new Map((dossiers ?? []).map((d) => [d.id, d]));
+
+  // A person can have multiple roles on the same topic (e.g. "witness" and
+  // "whistleblower") — collapse to one card per topic, keeping the strongest role.
+  const byTopic = new Map<string, PersonTopic>();
+  for (const link of links) {
+    const d = dossierById.get(link.topic_id);
+    if (!d) continue;
+    const existing = byTopic.get(link.topic_id);
+    if (existing && existing.relevance_score >= (link.relevance_score ?? 0)) continue;
+    byTopic.set(link.topic_id, {
+      topic_id: d.id,
+      title: d.title,
+      slug: d.slug,
+      summary: d.summary,
+      best_convergence_score: d.best_convergence_score,
+      role: link.role,
+      context: link.context,
+      published_at: d.published_at,
+      key_traditions: d.key_traditions,
+      relevance_score: link.relevance_score ?? 0,
+    });
+  }
+
+  return [...byTopic.values()].sort((a, b) => b.relevance_score - a.relevance_score);
 }
 
 export async function deletePerson(id: string): Promise<void> {
