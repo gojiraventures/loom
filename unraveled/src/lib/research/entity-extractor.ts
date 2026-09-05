@@ -154,6 +154,27 @@ async function linkPersonToTopic(
   }
 }
 
+// Names containing parentheses or commas (e.g. "Pyramid of Kukulcan (El
+// Castillo)...") corrupt a raw `.or('slug.eq.X,name.ilike.Y')` filter string —
+// PostgREST treats those characters as filter syntax, not literal value
+// content — so the lookup silently misses an existing row and a duplicate
+// gets created. Two separate filter-builder queries avoid the injection risk.
+async function findExistingByslugOrName(
+  supabase: ReturnType<typeof createServerSupabaseClient>,
+  table: 'people' | 'institutions',
+  nameColumn: 'full_name' | 'name',
+  slug: string,
+  name: string,
+): Promise<{ id: string; slug: string | null; status: string | null } | null> {
+  // .limit(1) instead of .maybeSingle() — a handful of names already have
+  // pre-existing duplicate rows, and .maybeSingle() errors (rather than picking
+  // one) when more than one row matches, which would just create a 3rd duplicate.
+  const { data: bySlug } = await supabase.from(table).select('id, slug, status').eq('slug', slug).limit(1);
+  if (bySlug?.[0]) return bySlug[0];
+  const { data: byName } = await supabase.from(table).select('id, slug, status').ilike(nameColumn, name).limit(1);
+  return byName?.[0] ?? null;
+}
+
 function wikiSlug(name: string): string {
   return name.trim().replace(/\s+/g, '_');
 }
@@ -218,11 +239,7 @@ export async function extractAndQueueEntities(
       const slug = slugify(person.name);
 
       // Check if already exists
-      const { data: existing } = await supabase
-        .from('people')
-        .select('id, slug, status')
-        .or(`slug.eq.${slug},full_name.ilike.${person.name}`)
-        .maybeSingle();
+      const existing = await findExistingByslugOrName(supabase, 'people', 'full_name', slug, person.name);
 
       let personDbId: string | null = null;
 
@@ -285,11 +302,7 @@ export async function extractAndQueueEntities(
     try {
       const slug = slugify(inst.name);
 
-      const { data: existing } = await supabase
-        .from('institutions')
-        .select('id, slug, status')
-        .or(`slug.eq.${slug},name.ilike.${inst.name}`)
-        .maybeSingle();
+      const existing = await findExistingByslugOrName(supabase, 'institutions', 'name', slug, inst.name);
 
       if (existing) {
         if (dossierId) {
