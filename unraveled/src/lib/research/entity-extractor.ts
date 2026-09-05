@@ -127,6 +127,33 @@ Rules:
 - credibility_tier describes role, not reputation — never use "controversial" or any editorial judgment`;
 }
 
+// people_topics.role has a DB check constraint far narrower than the free-text
+// phrase the prompt asks Claude for ("archaeologist who disputed..."), so most
+// extracted roles get silently rejected — Supabase upsert() doesn't throw, and
+// the caller never checked the error. Retry once with a known-safe fallback so
+// the link is never silently dropped, and only surface an error if that fails too.
+async function linkPersonToTopic(
+  supabase: ReturnType<typeof createServerSupabaseClient>,
+  personId: string,
+  topicId: string,
+  role: string,
+  context: string | null,
+  errors: string[],
+): Promise<void> {
+  const { error } = await supabase.from('people_topics').upsert(
+    { person_id: personId, topic_id: topicId, role, context },
+    { onConflict: 'person_id,topic_id,role', ignoreDuplicates: true },
+  );
+  if (!error) return;
+  const { error: retryError } = await supabase.from('people_topics').upsert(
+    { person_id: personId, topic_id: topicId, role: 'related', context },
+    { onConflict: 'person_id,topic_id,role', ignoreDuplicates: true },
+  );
+  if (retryError) {
+    errors.push(`Failed to link person ${personId} to topic: ${retryError.message}`);
+  }
+}
+
 function wikiSlug(name: string): string {
   return name.trim().replace(/\s+/g, '_');
 }
@@ -202,15 +229,7 @@ export async function extractAndQueueEntities(
       if (existing) {
         // Already exists — link to this topic via people_topics if not already linked
         if (dossierId) {
-          await supabase.from('people_topics').upsert(
-            {
-              person_id: existing.id,
-              topic_id: dossierId,
-              role: person.role_in_topic as string,
-              context: person.relationship_to_topic,
-            },
-            { onConflict: 'person_id,topic_id,role', ignoreDuplicates: true },
-          );
+          await linkPersonToTopic(supabase, existing.id, dossierId, person.role_in_topic, person.relationship_to_topic, result.errors);
         }
         personDbId = existing.id;
         result.linked_people++;
@@ -233,15 +252,7 @@ export async function extractAndQueueEntities(
           personDbId = newPerson?.id ?? null;
           result.created_people++;
           if (personDbId && dossierId) {
-            await supabase.from('people_topics').upsert(
-              {
-                person_id: personDbId,
-                topic_id: dossierId,
-                role: person.role_in_topic as string,
-                context: person.relationship_to_topic,
-              },
-              { onConflict: 'person_id,topic_id,role', ignoreDuplicates: true },
-            );
+            await linkPersonToTopic(supabase, personDbId, dossierId, person.role_in_topic, person.relationship_to_topic, result.errors);
           }
         }
       }
