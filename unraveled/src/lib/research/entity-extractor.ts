@@ -159,6 +159,31 @@ async function linkPersonToTopic(
 // PostgREST treats those characters as filter syntax, not literal value
 // content — so the lookup silently misses an existing row and a duplicate
 // gets created. Two separate filter-builder queries avoid the injection risk.
+// Same defensive pattern as linkPersonToTopic — institution_topics.role
+// matches its prompt vocabulary today, but this costs nothing and guards
+// against future prompt drift silently dropping a link again.
+async function linkInstitutionToTopic(
+  supabase: ReturnType<typeof createServerSupabaseClient>,
+  institutionId: string,
+  topicId: string,
+  role: string,
+  context: string | null,
+  errors: string[],
+): Promise<void> {
+  const { error } = await supabase.from('institution_topics').upsert(
+    { institution_id: institutionId, topic_id: topicId, role, context },
+    { onConflict: 'institution_id,topic_id,role', ignoreDuplicates: true },
+  );
+  if (!error) return;
+  const { error: retryError } = await supabase.from('institution_topics').upsert(
+    { institution_id: institutionId, topic_id: topicId, role: 'related', context },
+    { onConflict: 'institution_id,topic_id,role', ignoreDuplicates: true },
+  );
+  if (retryError) {
+    errors.push(`Failed to link institution ${institutionId} to topic: ${retryError.message}`);
+  }
+}
+
 async function findExistingByslugOrName(
   supabase: ReturnType<typeof createServerSupabaseClient>,
   table: 'people' | 'institutions',
@@ -306,19 +331,11 @@ export async function extractAndQueueEntities(
 
       if (existing) {
         if (dossierId) {
-          await supabase.from('institution_topics').upsert(
-            {
-              institution_id: existing.id,
-              topic_id: dossierId,
-              role: inst.role_in_topic as string,
-              context: inst.relationship_to_topic,
-            },
-            { onConflict: 'institution_id,topic_id,role', ignoreDuplicates: true },
-          );
+          await linkInstitutionToTopic(supabase, existing.id, dossierId, inst.role_in_topic, inst.relationship_to_topic, result.errors);
         }
         result.linked_institutions++;
       } else {
-        const { error } = await supabase.from('institutions').insert({
+        const { data: newInstitution, error } = await supabase.from('institutions').insert({
           slug,
           name: inst.name,
           institution_type: inst.institution_type ?? 'other',
@@ -327,11 +344,14 @@ export async function extractAndQueueEntities(
           source_session_id: sessionId,
           extraction_notes: `Auto-extracted from research session on "${topic}". Confidence: ${Math.round(inst.confidence * 100)}%.`,
           ...buildExternalUrls(inst.name),
-        });
+        }).select('id').single();
         if (error) {
           result.errors.push(`Failed to create institution "${inst.name}": ${error.message}`);
         } else {
           result.created_institutions++;
+          if (newInstitution?.id && dossierId) {
+            await linkInstitutionToTopic(supabase, newInstitution.id, dossierId, inst.role_in_topic, inst.relationship_to_topic, result.errors);
+          }
         }
       }
     } catch (err) {
