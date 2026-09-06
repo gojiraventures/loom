@@ -24,8 +24,8 @@ const APOSTROPHE_SLUG_FIXES: Array<[string, string]> = [
   ["/people/pierre-d-arcis", "/people/pierre-darcis"],
   ["/people/jean-le-rond-d-alembert", "/people/jean-le-rond-dalembert"],
   ["/institutions/u-s-army-surgeon-general-s-office", "/institutions/u-s-army-surgeon-generals-office"],
-  ["/institutions/smithsonian-institution-s-bureau-of-ethnology", "/institutions/smithsonian-institutions-bureau-of-ethnology"],
-  ["/institutions/smithsonian-institution-s-bureau-of-american-ethnology", "/institutions/smithsonian-institutions-bureau-of-american-ethnology"],
+  ["/institutions/smithsonian-institution-s-bureau-of-ethnology", "/institutions/bureau-of-american-ethnology"],
+  ["/institutions/smithsonian-institution-s-bureau-of-american-ethnology", "/institutions/bureau-of-american-ethnology"],
   ["/institutions/l-osservatore-romano", "/institutions/losservatore-romano"],
   ["/topics/the-restrainer-and-the-mimic-peter-thiel-s-secret-antichrist-lectures-and-the-theology-of-silicon-valley-power", "/topics/the-restrainer-and-the-mimic-peter-thiels-secret-antichrist-lectures-and-the-theology-of-silicon-valley-power"],
   ["/topics/god-s-eye-on-the-universe-the-vatican-s-telescope-sacred-mountains-and-the-question-of-alien-baptism", "/topics/gods-eye-on-the-universe-the-vaticans-telescope-sacred-mountains-and-the-question-of-alien-baptism"],
@@ -43,6 +43,11 @@ const MERGED_DUPLICATE_REDIRECTS: Array<[string, string]> = [
   ["/people/carlos-miguel-allende", "/people/carl-m-allen"],
   ["/institutions/temple-of-the-feathered-serpent-at-teotihuacan", "/institutions/temple-feathered-serpent-teotihuacan"],
   ["/institutions/fda-food-and-drug-administration", "/institutions/fda-food-drug-administration"],
+  ["/people/paul-apostle", "/people/paul"],
+  ["/people/paul-the-apostle", "/people/paul"],
+  ["/institutions/smithsonian-institutions-bureau-of-ethnology", "/institutions/bureau-of-american-ethnology"],
+  ["/institutions/smithsonian-institutions-bureau-of-american-ethnology", "/institutions/bureau-of-american-ethnology"],
+  ["/institutions/smithsonian-bureau-of-ethnology", "/institutions/bureau-of-american-ethnology"],
 ];
 
 const nextConfig: NextConfig = {
