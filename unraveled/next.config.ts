@@ -36,6 +36,15 @@ const APOSTROPHE_SLUG_FIXES: Array<[string, string]> = [
   ["/topics/nature-s-exit-protocol-darwin-s-wasp-predation-neurochemistry-the-mercy-problem", "/topics/natures-exit-protocol-darwins-wasp-predation-neurochemistry-the-mercy-problem"],
 ];
 
+// Duplicate people/institution records merged into a single canonical row —
+// permanent redirects from the deleted duplicate's slug to the survivor's.
+const MERGED_DUPLICATE_REDIRECTS: Array<[string, string]> = [
+  ["/institutions/pyramid-of-kukulcan-el-castillo-at-chichen-itza", "/institutions/pyramid-of-kukulcan-el-castillo-chichen-itza"],
+  ["/people/carlos-miguel-allende", "/people/carl-m-allen"],
+  ["/institutions/temple-of-the-feathered-serpent-at-teotihuacan", "/institutions/temple-feathered-serpent-teotihuacan"],
+  ["/institutions/fda-food-and-drug-administration", "/institutions/fda-food-drug-administration"],
+];
+
 const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname),
@@ -44,7 +53,7 @@ const nextConfig: NextConfig = {
     },
   },
   async redirects() {
-    return [...SLUG_FIXES, ...APOSTROPHE_SLUG_FIXES].map(([source, destination]) => ({
+    return [...SLUG_FIXES, ...APOSTROPHE_SLUG_FIXES, ...MERGED_DUPLICATE_REDIRECTS].map(([source, destination]) => ({
       source,
       destination,
       statusCode: 301,
