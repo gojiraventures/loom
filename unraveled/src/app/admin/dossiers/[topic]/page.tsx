@@ -94,7 +94,7 @@ interface TopicImage {
   author: string | null;
   width: number | null;
   height: number | null;
-  status: 'suggested' | 'approved' | 'rejected';
+  status: 'suggested' | 'approved' | 'rejected' | 'pending_review';
   featured: boolean;
   quality_score: number;
   gemini_verdict: 'approve' | 'approve_with_tweaks' | 'reject' | null;
@@ -103,6 +103,15 @@ interface TopicImage {
   gemini_tweaks: string | null;
   hero_position: string | null;
   cropped_url: string | null;
+  // curator v2 (null on legacy rows)
+  tier?: 'evidence' | 'context' | 'illustration' | null;
+  depicted_culture?: string | null;
+  depicted_period?: string | null;
+  is_real_object?: boolean | null;
+  accuracy_verdict?: 'match' | 'partial' | 'mismatch' | 'unknown' | null;
+  accuracy_reason?: string | null;
+  content_flags?: string[] | null;
+  curator_version?: number | null;
 }
 
 interface SocialPiece {
@@ -1694,9 +1703,11 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                 {images !== null && images.length > 0 && (() => {
                   const suggested = images.filter((i) => i.status === 'suggested');
                   const approved  = images.filter((i) => i.status === 'approved');
+                  const held      = images.filter((i) => i.status === 'pending_review');
                   const sections: Array<{ label: string; items: TopicImage[] }> = [
                     { label: `Approved (${approved.length})`, items: approved },
                     { label: `Suggested (${suggested.length})`, items: suggested },
+                    { label: `Needs review, AI could not judge (${held.length})`, items: held },
                   ].filter((s) => s.items.length > 0);
                   return sections.map((section) => (
                     <div key={section.label}>
@@ -1728,6 +1739,17 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                               {img.gemini_caption && (
                                 <p style={{ fontFamily: 'var(--font-sans)', fontSize: 'var(--admin-label)', color: 'var(--color-text-secondary)', fontStyle: 'italic', marginBottom: '4px' }}>{img.gemini_caption}</p>
                               )}
+                              {img.curator_version === 2 && (
+                                <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', marginBottom: '4px',
+                                  color: img.accuracy_verdict === 'match' ? 'var(--status-complete)' : img.accuracy_verdict === 'partial' ? 'var(--color-text-secondary)' : 'var(--color-text-tertiary)' }}>
+                                  {(img.tier ?? 'untiered').toUpperCase()}
+                                  {img.is_real_object === false ? ' · not a real object' : ''}
+                                  {img.depicted_culture ? ` · ${img.depicted_culture}` : ''}
+                                  {img.depicted_period ? ` · ${img.depicted_period}` : ''}
+                                  {img.accuracy_verdict ? ` · accuracy: ${img.accuracy_verdict}` : ''}
+                                  {img.accuracy_reason ? ` — ${img.accuracy_reason}` : ''}
+                                </p>
+                              )}
                               {img.gemini_tweaks && img.gemini_tweaks.includes('crop:') && (
                                 <div style={{ marginBottom: '4px' }}>
                                   <ActionBtn onClick={() => applyCrop(img)} disabled={cropStatus[img.id] === 'cropping…'}>
@@ -1736,9 +1758,14 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                                 </div>
                               )}
                               <div className="flex gap-2 flex-wrap mt-1">
-                                {img.status === 'suggested' && (
+                                {(img.status === 'suggested' || img.status === 'pending_review') && (
                                   <ActionBtn onClick={() => updateImage(img.id, { status: 'approved' })} variant="gold">
                                     ✓ Approve
+                                  </ActionBtn>
+                                )}
+                                {img.status === 'pending_review' && (
+                                  <ActionBtn onClick={() => updateImage(img.id, { status: 'rejected' })}>
+                                    ✕ Reject
                                   </ActionBtn>
                                 )}
                                 {img.status === 'approved' && (
@@ -1746,9 +1773,11 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                                     ↩ Unset
                                   </ActionBtn>
                                 )}
-                                <ActionBtn onClick={() => updateImage(img.id, { featured: !img.featured })} variant={img.featured ? 'gold' : 'default'}>
-                                  {img.featured ? '★ Hero' : '☆ Set Hero'}
-                                </ActionBtn>
+                                {img.tier !== 'illustration' && (
+                                  <ActionBtn onClick={() => updateImage(img.id, { featured: !img.featured })} variant={img.featured ? 'gold' : 'default'}>
+                                    {img.featured ? '★ Hero' : '☆ Set Hero'}
+                                  </ActionBtn>
+                                )}
                                 {img.source_page_url && (
                                   <a href={img.source_page_url} target="_blank" rel="noopener noreferrer"
                                     style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', textDecoration: 'none', border: '1px solid var(--color-border)', padding: '5px 10px', borderRadius: '3px' }}>

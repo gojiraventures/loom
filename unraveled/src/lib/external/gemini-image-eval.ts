@@ -1,5 +1,11 @@
 /**
- * Visual Curator — Gemini Flash vision evaluation for Wikimedia Commons candidates.
+ * Visual Curator — Gemini Flash vision evaluation for image candidates.
+ *
+ * Two judges live here:
+ *   evaluateImagesForTopic      (legacy) aesthetics + 16:9 crop, topic/title only
+ *   evaluateImagesAgainstBrief  (v2)     accuracy first: tier, culture, period,
+ *                                        real-object check, content flags, then crop
+ * The route picks one based on IMAGE_CURATOR_V2. Legacy is unchanged.
  *
  * Acts as a dedicated photo editor with expertise in visual semiotics, cartography,
  * archaeological illustration, and mythological iconography. Evaluates each image
@@ -39,6 +45,35 @@ export interface EvaluatedImage extends WikimediaImage {
   gemini_tweaks: string | null;
   gemini_alternatives: string | null;
   gemini_rejected: boolean;
+  // ── v2 accuracy fields (null when judged by the legacy curator) ──
+  gemini_evaluated?: boolean;                 // false = judge failed, hold for human review
+  gemini_tier?: ImageTier | null;
+  gemini_depicted_culture?: string | null;
+  gemini_depicted_period?: string | null;
+  gemini_is_real_object?: boolean | null;
+  gemini_accuracy_verdict?: AccuracyVerdict | null;
+  gemini_accuracy_reason?: string | null;
+  gemini_content_flags?: string[] | null;
+  gemini_reject_reason?: string | null;       // why code auto-rejected (not just the model)
+}
+
+export type ImageTier = 'evidence' | 'context' | 'illustration';
+export type AccuracyVerdict = 'match' | 'partial' | 'mismatch' | 'unknown';
+
+/** What the article is actually about. Built by the route from the dossier. */
+export interface ArticleBrief {
+  topic: string;
+  title: string;
+  summary: string | null;
+  cultures: string[];        // e.g. ["Sumerian", "Akkadian", "Babylonian"]
+  periods: string[];         // e.g. ["c. 3000-500 BCE"]
+  named_subjects: string[];  // specific objects, sites, documents, people the article names
+  must_not_show: string[];   // e.g. ["modern fan art", "ancient astronaut imagery", "Egyptian material"]
+}
+
+export interface BriefEvalOptions {
+  /** Allow illustration-tier images (artwork, engravings, reconstructions) to pass. Default false. */
+  allowIllustration?: boolean;
 }
 
 async function fetchImageBase64(url: string): Promise<{ base64: string; mimeType: string } | null> {
@@ -193,5 +228,257 @@ export async function evaluateImagesForTopic(
     results.push(...evaluated);
   }
 
+  return results;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// v2 — accuracy-first judge
+// ═════════════════════════════════════════════════════════════════════════════
+
+interface CuratorEvalV2 {
+  index: number;
+  tier: ImageTier;
+  is_real_object: boolean;
+  depicted_culture: string | null;
+  depicted_period: string | null;
+  accuracy_verdict: AccuracyVerdict;
+  accuracy_reason: string;
+  content_flags: string[];
+  verdict: 'approve' | 'approve_with_tweaks' | 'reject';
+  aesthetic_score: number;
+  literal: string;
+  alignment: string;
+  caption: string | null;
+  tweaks: string | null;
+  alternatives: string | null;
+}
+
+const CONTENT_FLAGS = [
+  'modern_fan_art',          // contemporary artwork by an individual artist, digital art, concept art
+  'ai_generated_look',       // synthetic rendering artifacts, impossible details, AI style
+  'speculative_reconstruction', // imagined scenes presented as if real (ancient astronauts, giants, etc.)
+  'wrong_culture',           // depicts a culture or region the brief does not cover
+  'wrong_period',            // depicts a period clearly outside the brief
+  'meme_or_screenshot',      // memes, game or film screenshots, social media captures
+  'book_or_product_cover',   // covers, posters, merchandise
+  'watermark_or_text_overlay',
+  'modern_people_or_objects', // tourists, cars, signage dominating the frame
+  'violence_or_gore',
+  'nudity_or_sexual',
+  'religious_or_political_provocation', // content likely to read as mocking or inflammatory
+  'unrelated',
+] as const;
+
+const SYSTEM_PROMPT_V2 = `You are Visual Curator for UnraveledTruth.com, a research publication that presents evidence on contested historical questions. Your job is fact-checking images, not decorating articles. An inaccurate picture is worse than no picture.
+
+You will receive an ARTICLE BRIEF (cultures, periods, named subjects, and things that must not appear) and a batch of candidate images with their catalog metadata.
+
+For EACH image, decide in this order:
+
+1. TIER — what kind of thing is this?
+   "evidence": a photograph of a real artifact, inscription, manuscript, excavation, site, or specimen. The object itself exists.
+   "context": real-world data or place: a map, satellite or aerial view, terrain, star chart, diagram drawn from measured data, a historical map or document reproduced as-is.
+   "illustration": any artwork, painting, engraving, reconstruction, rendering, or imagined scene, from any century. Also any modern photo that only sets mood.
+
+2. IS_REAL_OBJECT — true only if the image is a direct photograph or scan of a physical object, document, or place. A painting OF a tablet is false. A photo of the tablet is true.
+
+3. DEPICTED_CULTURE and DEPICTED_PERIOD — from the image and its catalog record. Use the catalog record when it names a culture or date. Say "unknown" if you cannot tell. Do not guess from the article; judge the image.
+
+4. ACCURACY_VERDICT against the brief:
+   "match": culture and period fall inside the brief, and the subject is one the article discusses.
+   "partial": same broad region or era, but not the specific culture, period, or subject named.
+   "mismatch": a different culture, region, or era, or a subject the article does not cover.
+   "unknown": cannot determine from the image or record.
+   Give a one-sentence ACCURACY_REASON that names what you saw and what the brief asked for.
+
+5. CONTENT_FLAGS — list every flag that applies from exactly this set: ${CONTENT_FLAGS.join(', ')}. Empty array if none. Be strict about modern_fan_art, ai_generated_look, and speculative_reconstruction: these are the images that get screenshotted and passed off as real, and the publication's credibility depends on never running them as evidence.
+
+6. VERDICT:
+   "reject" if accuracy_verdict is "mismatch", or any content flag applies, or the image is junk (barcode, blank cover, catalog card, plain typography, too degraded, too small).
+   "approve_with_tweaks" if it passes accuracy but needs a crop or has a minor issue.
+   "approve" otherwise.
+   A beautiful image with the wrong culture is a reject. An ugly photograph of the right tablet is an approve.
+
+7. AESTHETIC_SCORE 1-10, judged AFTER accuracy. Factor in how it survives a 16:9 crop.
+
+8. CROP. All images display at 16:9. In "tweaks", ALWAYS give the best 16:9 crop for non-rejected images as:
+   "crop: [top%]-[bottom%] vertical, [left%]-[right%] horizontal — [brief reason]"
+   or "crop: full frame works at 16:9". Separate additional style notes with " | ".
+
+9. CAPTION: for approved images, a ready-to-publish editorial caption that states what the object is, where it is from, and where it is held, in the register of a museum label. Null if rejecting.
+
+10. ALTERNATIVES: for rejects, 2-3 concrete search terms or collections that would find the right thing. Null if approving.
+
+Return ONLY a valid JSON array with one object per image, fields exactly:
+index, tier, is_real_object, depicted_culture, depicted_period, accuracy_verdict, accuracy_reason, content_flags, verdict, aesthetic_score, literal, alignment, caption, tweaks, alternatives`;
+
+function formatBrief(brief: ArticleBrief): string {
+  const line = (label: string, v: string[] | string | null) => {
+    const val = Array.isArray(v) ? v.filter(Boolean).join('; ') : v;
+    return val ? `${label}: ${val}` : null;
+  };
+  return [
+    `ARTICLE BRIEF`,
+    line('Title', brief.title),
+    line('Topic', brief.topic),
+    line('Summary', brief.summary ? brief.summary.slice(0, 900) : null),
+    line('Cultures covered', brief.cultures.length ? brief.cultures : 'not specified'),
+    line('Periods covered', brief.periods.length ? brief.periods : 'not specified'),
+    line('Named subjects (objects, sites, documents, people)', brief.named_subjects.length ? brief.named_subjects : 'not specified'),
+    line('Must NOT show', brief.must_not_show.length ? brief.must_not_show : 'none listed'),
+  ].filter(Boolean).join('\n');
+}
+
+/** Decide rejection in code so a lenient model cannot wave something through. */
+function decideRejection(ev: CuratorEvalV2, opts: BriefEvalOptions): string | null {
+  if (ev.verdict === 'reject') return `model verdict: reject (${ev.accuracy_reason})`;
+  if (ev.accuracy_verdict === 'mismatch') return `accuracy mismatch: ${ev.accuracy_reason}`;
+  const flags = Array.isArray(ev.content_flags) ? ev.content_flags.filter(Boolean) : [];
+  if (flags.length > 0) return `content flags: ${flags.join(', ')}`;
+  if (ev.tier === 'illustration' && !opts.allowIllustration) return 'illustration tier not requested for this search';
+  return null;
+}
+
+async function evaluateBatchV2(
+  images: (WikimediaImage & { search_query?: string })[],
+  brief: ArticleBrief,
+  opts: BriefEvalOptions,
+): Promise<EvaluatedImage[]> {
+  const apiKey = process.env.GOOGLE_AI_API_KEY;
+  if (!apiKey) throw new Error('GOOGLE_AI_API_KEY is not set');
+
+  const ai = new GoogleGenerativeAI(apiKey);
+  const model = ai.getGenerativeModel({
+    model: process.env.IMAGE_CURATOR_MODEL || 'gemini-2.5-flash',
+    systemInstruction: SYSTEM_PROMPT_V2,
+    generationConfig: {
+      responseMimeType: 'application/json',
+      maxOutputTokens: 4096,
+      temperature: 0.1,
+    },
+  });
+
+  const imageData = await Promise.all(
+    images.map((img) => fetchImageBase64(img.thumbnail_url ?? img.image_url))
+  );
+
+  const contentParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+
+  contentParts.push({
+    text: `${formatBrief(brief)}\n\nIllustration tier ${opts.allowIllustration ? 'IS' : 'is NOT'} acceptable for this search.\n\nEvaluate the following ${images.length} candidate images. Judge the image and its catalog record against the brief. Return a JSON array with one object per image (index 0 to ${images.length - 1}).`,
+  });
+
+  for (let i = 0; i < images.length; i++) {
+    const img = images[i];
+    const meta = [
+      `title: ${img.title}`,
+      img.description ? `catalog description: ${img.description.slice(0, 300)}` : null,
+      img.author ? `author/creator: ${img.author}` : null,
+      img.date_created ? `catalog date: ${img.date_created}` : null,
+      img.license ? `license: ${img.license}` : null,
+      img.search_query ? `found via query: ${img.search_query}` : null,
+    ].filter(Boolean).join('\n  ');
+    contentParts.push({ text: `\nImage ${i}\n  ${meta}` });
+    const data = imageData[i];
+    if (data) {
+      contentParts.push({ inlineData: { mimeType: data.mimeType, data: data.base64 } });
+    } else {
+      contentParts.push({ text: '[Image failed to load. Return verdict "reject", accuracy_verdict "unknown", content_flags ["unrelated"], literal "Could not be retrieved".]' });
+    }
+  }
+
+  const result = await model.generateContent({ contents: [{ role: 'user', parts: contentParts as never }] });
+  const text = result.response.text();
+  const match = text.match(/\[[\s\S]*\]/);
+  if (!match) throw new Error('curator v2: no JSON array in response');
+  const evals = JSON.parse(match[0]) as CuratorEvalV2[];
+
+  return images.map((img, i) => {
+    const ev = evals.find((e) => e.index === i);
+    if (!ev) {
+      // Model skipped this index. Hold it rather than pass it.
+      return { ...img, ...emptyV2Fields(), gemini_evaluated: false, gemini_rejected: false };
+    }
+    const rejectReason = decideRejection(ev, opts);
+    const aesthetic = Number.isFinite(ev.aesthetic_score) ? ev.aesthetic_score : 0;
+    // Score is accuracy-weighted now: mismatch already rejected; partial gets a haircut.
+    const accuracyMult = ev.accuracy_verdict === 'match' ? 1 : ev.accuracy_verdict === 'partial' ? 0.75 : 0.6;
+    const blended = (img.quality_score * 0.3 + (aesthetic / 10) * 0.7) * accuracyMult;
+
+    return {
+      ...img,
+      quality_score: Math.min(1, blended),
+      gemini_evaluated: true,
+      gemini_verdict: rejectReason ? 'reject' : ev.verdict,
+      gemini_aesthetic_score: aesthetic,
+      gemini_literal: ev.literal ?? null,
+      gemini_alignment: ev.alignment ?? null,
+      gemini_caption: rejectReason ? null : (ev.caption ?? null),
+      gemini_tweaks: rejectReason ? null : (ev.tweaks ?? null),
+      gemini_alternatives: ev.alternatives ?? null,
+      gemini_rejected: rejectReason !== null,
+      gemini_reject_reason: rejectReason,
+      gemini_tier: ev.tier ?? null,
+      gemini_depicted_culture: ev.depicted_culture ?? null,
+      gemini_depicted_period: ev.depicted_period ?? null,
+      gemini_is_real_object: typeof ev.is_real_object === 'boolean' ? ev.is_real_object : null,
+      gemini_accuracy_verdict: ev.accuracy_verdict ?? 'unknown',
+      gemini_accuracy_reason: ev.accuracy_reason ?? null,
+      gemini_content_flags: Array.isArray(ev.content_flags) ? ev.content_flags : [],
+    };
+  });
+}
+
+function emptyV2Fields() {
+  return {
+    gemini_verdict: null,
+    gemini_aesthetic_score: null,
+    gemini_literal: null,
+    gemini_alignment: null,
+    gemini_caption: null,
+    gemini_tweaks: null,
+    gemini_alternatives: null,
+    gemini_reject_reason: null,
+    gemini_tier: null,
+    gemini_depicted_culture: null,
+    gemini_depicted_period: null,
+    gemini_is_real_object: null,
+    gemini_accuracy_verdict: null,
+    gemini_accuracy_reason: null,
+    gemini_content_flags: null,
+  } as const;
+}
+
+/**
+ * v2: judge every candidate against the article brief.
+ * A batch that fails is retried once at half size. Anything still unjudged comes
+ * back with gemini_evaluated=false so the route can hold it as pending_review
+ * instead of letting it through as suggested.
+ */
+export async function evaluateImagesAgainstBrief(
+  images: (WikimediaImage & { search_query?: string })[],
+  brief: ArticleBrief,
+  opts: BriefEvalOptions = {},
+): Promise<EvaluatedImage[]> {
+  const results: EvaluatedImage[] = [];
+
+  const run = async (batch: (WikimediaImage & { search_query?: string })[], attempt: number): Promise<EvaluatedImage[]> => {
+    try {
+      return await evaluateBatchV2(batch, brief, opts);
+    } catch (err) {
+      console.error(`[curator v2] batch of ${batch.length} failed (attempt ${attempt}):`, err instanceof Error ? err.message : err);
+      if (attempt === 1 && batch.length > 1) {
+        const half = Math.ceil(batch.length / 2);
+        const a = await run(batch.slice(0, half), 2);
+        const b = await run(batch.slice(half), 2);
+        return [...a, ...b];
+      }
+      return batch.map((img) => ({ ...img, ...emptyV2Fields(), gemini_evaluated: false, gemini_rejected: false }));
+    }
+  };
+
+  for (let i = 0; i < images.length; i += BATCH_SIZE) {
+    results.push(...await run(images.slice(i, i + BATCH_SIZE), 1));
+  }
   return results;
 }
