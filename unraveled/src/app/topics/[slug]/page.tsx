@@ -344,7 +344,7 @@ export default async function TopicPage({
                   </div>
                   {/* Attribution */}
                   <p className="font-mono text-[7px] text-white/25 mt-3">
-                    {heroImage.author ? `${heroImage.author} · ` : ''}{heroImage.license ?? 'Open license'}
+                    {imageCredit(heroImage)}
                     {heroImage.source_page_url && (
                       <a href={heroImage.source_page_url} target="_blank" rel="noopener noreferrer" className="ml-1 hover:text-white/45 transition-colors">↗</a>
                     )}
@@ -667,7 +667,7 @@ export default async function TopicPage({
                 {galleryImages[0].gemini_caption ?? galleryImages[0].title}
               </p>
               <p className="font-mono text-[8px] text-text-tertiary shrink-0 text-right">
-                {galleryImages[0].author ? `${galleryImages[0].author} · ` : ''}{galleryImages[0].license ?? 'Open license'}
+                {imageCredit(galleryImages[0])}
               </p>
             </figcaption>
           </div>
@@ -711,7 +711,7 @@ export default async function TopicPage({
                 {galleryImages[1].gemini_caption ?? galleryImages[1].title}
               </p>
               <p className="font-mono text-[8px] text-text-tertiary shrink-0 text-right">
-                {galleryImages[1].author ? `${galleryImages[1].author} · ` : ''}{galleryImages[1].license ?? 'Open license'}
+                {imageCredit(galleryImages[1])}
               </p>
             </figcaption>
           </div>
@@ -776,7 +776,7 @@ export default async function TopicPage({
                 {galleryImages[2].gemini_caption ?? galleryImages[2].title}
               </p>
               <p className="font-mono text-[8px] text-text-tertiary shrink-0 text-right">
-                {galleryImages[2].author ? `${galleryImages[2].author} · ` : ''}{galleryImages[2].license ?? 'Open license'}
+                {imageCredit(galleryImages[2])}
               </p>
             </figcaption>
           </div>
@@ -958,7 +958,7 @@ export default async function TopicPage({
                   </div>
                   <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-2">
                     <p className="font-mono text-[7px] text-white/60 leading-tight line-clamp-1">
-                      {img.author ? `${img.author} · ` : ''}{img.license ?? 'Open license'}
+                      {imageCredit(img)}
                     </p>
                   </div>
                 </a>
@@ -1134,4 +1134,10 @@ function CredibilityDots({ tier }: { tier: number }) {
       ))}
     </span>
   );
+}
+
+// AI images get a plain "AI Generated" disclosure; the generator's name isn't a credit.
+function imageCredit(img: { author: string | null; license: string | null }) {
+  if (img.license === 'AI Generated') return 'AI Generated';
+  return `${img.author ? `${img.author} · ` : ''}${img.license ?? 'Open license'}`;
 }
