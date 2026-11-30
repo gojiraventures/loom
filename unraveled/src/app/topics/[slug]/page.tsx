@@ -1138,6 +1138,6 @@ function CredibilityDots({ tier }: { tier: number }) {
 
 // AI images get a plain "AI Generated" disclosure; the generator's name isn't a credit.
 function imageCredit(img: { author: string | null; license: string | null }) {
-  if (img.license === 'AI Generated') return 'AI Generated';
+  if (img.license === 'AI Generated') return 'Image: AI Generated';
   return `${img.author ? `${img.author} · ` : ''}${img.license ?? 'Open license'}`;
 }
