@@ -36,3 +36,32 @@ describe('deterministicIssues', () => {
     expect(kinds).toEqual(expect.arrayContaining(['truncated', 'artifact', 'self_reference', 'citations']));
   });
 });
+
+import { planRemovals } from './dossier-qa';
+
+describe('planRemovals', () => {
+  const out = () => ({
+    executive_summary: 'Giants appear worldwide [1]. A Smithsonian program examined every skeleton for 40 years [2]. Scholars disagree.',
+    key_findings: [{ finding: 'A' }, { finding: 'B' }, { finding: 'C' }, { finding: 'D' }],
+    how_cultures_describe: { Greek: 'x.', Haudenosaunee: 'y.' },
+  }) as unknown as SynthesizedOutput;
+
+  it('removes a flagged sentence, list item and map entry', () => {
+    const o = out();
+    const plan = planRemovals(o, [
+      { path: 'executive_summary', kind: 'unsupported', severity: 'high', excerpt: 'A Smithsonian program examined every skeleton', issue: 'x' },
+      { path: 'key_findings.1.finding', kind: 'factual', severity: 'high', issue: 'x' },
+      { path: 'how_cultures_describe.Haudenosaunee', kind: 'factual', severity: 'high', issue: 'x' },
+    ]);
+    expect(plan).not.toBeNull();
+    plan!.apply();
+    expect(o.executive_summary).toBe('Giants appear worldwide [1]. Scholars disagree.');
+    expect(o.key_findings.map((k) => k.finding)).toEqual(['A', 'C', 'D']);
+    expect(Object.keys(o.how_cultures_describe as object)).toEqual(['Greek']);
+  });
+
+  it('refuses when an excerpt cannot be found or too few key findings would remain', () => {
+    expect(planRemovals(out(), [{ path: 'executive_summary', kind: 'factual', severity: 'high', excerpt: 'not in text', issue: 'x' }])).toBeNull();
+    expect(planRemovals(out(), [0, 1].map((n) => ({ path: `key_findings.${n}.finding`, kind: 'factual' as const, severity: 'high' as const, issue: 'x' })))).toBeNull();
+  });
+});

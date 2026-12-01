@@ -328,6 +328,54 @@ async function fillMissing(d: DossierRow): Promise<void> {
   }
 }
 
+
+// ── Last-resort removal ─────────────────────────────────────────────────────
+
+const ARRAY_ITEM = /^(key_findings|jaw_drop_layers|open_questions|circumstantial_convergence)\.(\d+)(\.|$)/;
+const MAP_ENTRY = /^(faith_perspectives|how_cultures_describe)\.(.+)$/;
+const LEGENDARY = /^legendary_patterns\.(\d+)\./;
+const PROSE = new Set(['executive_summary', 'advocate_case', 'skeptic_case']);
+const norm = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Plan removal of every blocker, or null if any one can't be removed safely. */
+export function planRemovals(output: SynthesizedOutput, blockers: QaIssue[]): { apply: () => void; summary: string } | null {
+  if (blockers.length === 0) return null;
+  const o = output as unknown as Obj;
+  const arrayDrops = new Map<string, Set<number>>();
+  const mapDrops: [string, string][] = [];
+  const sentenceDrops: [string, string][] = [];
+
+  for (const i of blockers) {
+    if (!['factual', 'unsupported', 'off_topic', 'contradiction'].includes(i.kind)) return null;
+    const arr = i.path.match(ARRAY_ITEM) ?? (i.path.match(LEGENDARY) ? [i.path, 'legendary_patterns', i.path.match(LEGENDARY)![1]] : null);
+    const map = i.path.match(MAP_ENTRY);
+    if (arr) {
+      arrayDrops.set(arr[1], (arrayDrops.get(arr[1]) ?? new Set()).add(Number(arr[2])));
+    } else if (map) {
+      mapDrops.push([map[1], map[2]]);
+    } else if (PROSE.has(i.path) && i.excerpt) {
+      const text = String(o[i.path] ?? '');
+      const sentences = text.match(/[^.!?]+[.!?]+(?:["'”’)\]]*)(?:\s*\[\d+(?:[,\s]+\d+)*\])?\s*/g) ?? [];
+      const hit = sentences.find((sen) => norm(sen).includes(norm(i.excerpt!).slice(0, 80)));
+      if (!hit) return null;
+      sentenceDrops.push([i.path, hit]);
+    } else {
+      return null;
+    }
+  }
+  const kf = arrayDrops.get('key_findings');
+  if (kf && ((o.key_findings as unknown[])?.length ?? 0) - kf.size < 3) return null;
+
+  return {
+    summary: [...[...arrayDrops].map(([k, v]) => `${k}[${[...v].join(',')}]`), ...mapDrops.map(([k, v]) => `${k}.${v}`), ...sentenceDrops.map(([k]) => `${k} (sentence)`)].join(', '),
+    apply: () => {
+      for (const [section, idx] of arrayDrops) o[section] = (o[section] as unknown[]).filter((_, n) => !idx.has(n));
+      for (const [section, key] of mapDrops) delete (o[section] as Obj)[key];
+      for (const [path, sentence] of sentenceDrops) o[path] = String(o[path]).replace(sentence, '').replace(/\s{2,}/g, ' ').trim();
+    },
+  };
+}
+
 // ── The loop ────────────────────────────────────────────────────────────────
 
 export interface QaResult {
@@ -375,6 +423,25 @@ export async function runDossierQa(topic: string, { maxRounds = 6 } = {}): Promi
     const changed = await applyFixes(d, toFix);
     log.push(`round ${round}: applied fixes to ${changed} field(s)`);
     await save(d, remaining, false);
+  }
+
+  // Last resort when rewriting can't satisfy the fact-checker (typically an
+  // unsupported claim that softer wording doesn't fix): REMOVE the flagged
+  // material instead. Removal never adds an error. Only applies when every
+  // remaining blocker is removable; otherwise the article fails.
+  if (!passed) {
+    const removal = planRemovals(d.synthesized_output, remaining.filter(blocking));
+    if (removal) {
+      removal.apply();
+      remaining = remaining.filter((i) => !blocking(i));
+      d.synthesized_output = sanitizeProseDeep(d.synthesized_output);
+      if (deterministicIssues(d).some(blocking)) {
+        log.push('removal left the article failing hard checks');
+      } else {
+        passed = true;
+        log.push(`removed material that kept failing fact-check: ${removal.summary}`);
+      }
+    }
   }
 
   await save(d, remaining, passed);
