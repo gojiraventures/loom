@@ -120,7 +120,7 @@ async function processOne(key: string, qaOnly: boolean): Promise<Outcome> {
       if (so) await sb.from('topic_dossiers').update({ title, synthesized_output: { ...so, title } }).eq('topic', topic);
     }
 
-    const qa = await runDossierQa(topic, { maxRounds: 3 });
+    const qa = await runDossierQa(topic, { maxRounds: 6 });
     qa.log.forEach((l) => log(topic, l));
     const remaining = qa.remaining.filter((i) => i.severity !== 'low').map((i) => `[${i.severity}/${i.kind}] ${i.path}: ${i.issue}`);
 

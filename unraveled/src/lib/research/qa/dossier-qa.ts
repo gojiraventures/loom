@@ -70,7 +70,7 @@ export function proseFields(output: SynthesizedOutput): { path: string; text: st
     if (m && typeof m === 'object' && !Array.isArray(m)) for (const [k, v] of Object.entries(m)) add(`${map}.${k}`, v);
   }
   (o.circumstantial_convergence as Obj[] | undefined)?.forEach((c, i) => add(`circumstantial_convergence.${i}.notes`, c?.notes));
-  (o.legendary_patterns as Obj[] | undefined)?.forEach((p, i) => { for (const [k, v] of Object.entries(p ?? {})) if (typeof v === 'string' && v.length > 60) add(`legendary_patterns.${i}.${k}`, v); });
+  (o.legendary_patterns as Obj[] | undefined)?.forEach((p, i) => { add(`legendary_patterns.${i}.pattern`, p?.pattern, true); add(`legendary_patterns.${i}.notes`, p?.notes); });
   return out;
 }
 
@@ -140,21 +140,34 @@ const FACT_SYSTEM = `You are a meticulous fact-checker for a research publicatio
 - factual: wrong names, dates, numbers, places, attributions (who wrote/found/said what), misdescribed sources
 - unsupported: allegations about living people or organisations stated as fact without support; sensational claims the evidence does not support
 - off_topic: material unrelated to the article's subject (e.g. listing cultures that have no connection to it)
-Do not flag interpretation, framing, style, or claims that are clearly presented as contested or speculative. Do not flag things you cannot verify either way.
+Do not flag interpretation, framing, style, or claims that are clearly presented as contested or speculative. Do not flag things you cannot verify either way. Fields named advocate_case and skeptic_case are deliberately one-sided arguments: judge only the facts they state, and flag them only when they present something uncertain or false as established fact.
 For each problem give the exact excerpt (verbatim, max 160 chars) and a corrected replacement or instruction that a copy editor can apply without adding new citations. Return ONLY JSON: {"flags":[{"path":"<field path given>","severity":"high|medium|low","kind":"factual|unsupported|off_topic","excerpt":"...","issue":"...","fix":"..."}]}. Use high for errors a knowledgeable reader would catch or that misstate a person's actions; medium for real but minor inaccuracies. If there are no problems return {"flags":[]}.`;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Perplexity rate-limits bursts: retry 429s with backoff. */
+async function withRateLimitRetry<T>(fn: () => Promise<T>, attempts = 6): Promise<T> {
+  for (let i = 0; ; i++) {
+    try { return await fn(); } catch (e) {
+      if (i >= attempts - 1 || !/\b429\b|rate limit/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      await sleep(5000 * 2 ** i);
+    }
+  }
+}
 
 async function factCheckChunk(title: string, chunk: { path: string; text: string }[]): Promise<RawFlag[]> {
   const body = chunk.map((f) => `<<${f.path}>>\n${f.text}`).join('\n\n');
-  const res = await queryPerplexityLLM({
+  const res = await withRateLimitRetry(() => queryPerplexityLLM({
     provider: 'perplexity',
     model: 'sonar-pro',
     systemPrompt: FACT_SYSTEM,
     userPrompt: `Article: "${title}"\n\nCheck these fields (each starts with <<path>>):\n\n${body}`,
     maxTokens: 6000,
     temperature: 0.1,
-  });
+  }));
   const parsed = parseJsonResponse(res) as { flags?: RawFlag[] } | null;
-  return parsed?.flags ?? [];
+  if (!parsed || !Array.isArray(parsed.flags)) throw new Error('fact-check returned unparseable output');
+  return parsed.flags;
 }
 
 async function contradictionCheck(title: string, fields: { path: string; text: string }[]): Promise<RawFlag[]> {
@@ -195,10 +208,14 @@ export async function modelIssues(d: DossierRow): Promise<QaIssue[]> {
   const valid = new Set(fields.map((f) => f.path));
   // Fail closed: a check that didn't run must never read as "no problems".
   const failures: string[] = [];
-  const results = await Promise.all([
-    ...chunkFields(fields).map((c) => factCheckChunk(d.title, c).catch((e) => { failures.push(`fact-check: ${e.message}`); return [] as RawFlag[]; })),
-    contradictionCheck(d.title, fields).catch((e) => { failures.push(`contradiction check: ${e.message}`); return [] as RawFlag[]; }),
-  ]);
+  // Fact-check chunks run one at a time (Perplexity rate limits); the
+  // contradiction check (Gemini) runs alongside.
+  const contradictions = contradictionCheck(d.title, fields).catch((e) => { failures.push(`contradiction check: ${e.message}`); return [] as RawFlag[]; });
+  const factFlags: RawFlag[][] = [];
+  for (const c of chunkFields(fields)) {
+    factFlags.push(await factCheckChunk(d.title, c).catch((e) => { failures.push(`fact-check: ${e.message}`); return [] as RawFlag[]; }));
+  }
+  const results = [...factFlags, await contradictions];
   const issues = results.flat().map((f) => toIssue(f, valid)).filter((i): i is QaIssue => i !== null);
   for (const msg of failures) {
     console.warn('[qa]', msg.slice(0, 300));
@@ -321,9 +338,11 @@ export interface QaResult {
   log: string[];
 }
 
-const blocking = (i: QaIssue) => i.severity === 'high' || (i.severity === 'medium' && i.kind !== 'missing');
+// High-severity problems block publishing; medium ones are fixed while rounds remain but don't block
+// (a model reviewer surfaces slightly different minor nits each pass, so zero-medium never converges).
+const blocking = (i: QaIssue) => i.severity === 'high';
 
-export async function runDossierQa(topic: string, { maxRounds = 3 } = {}): Promise<QaResult> {
+export async function runDossierQa(topic: string, { maxRounds = 6 } = {}): Promise<QaResult> {
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('topic_dossiers')
@@ -336,24 +355,28 @@ export async function runDossierQa(topic: string, { maxRounds = 3 } = {}): Promi
   let remaining: QaIssue[] = [];
   let round = 0;
 
+  let passed = false;
   for (round = 1; round <= maxRounds; round++) {
     await fillMissing(d);
     const det = deterministicIssues(d);
     const model = await modelIssues(d);
     remaining = [...det, ...model];
-    const toFix = remaining.filter((i) => i.severity !== 'low' || i.kind === 'truncated' || i.kind === 'dash');
-    log.push(`round ${round}: ${det.length} deterministic, ${model.length} model (${remaining.filter(blocking).length} blocking)`);
-    if (!remaining.some(blocking)) break;
+    const blockers = remaining.filter(blocking);
+    log.push(`round ${round}: ${det.length} deterministic, ${model.length} model (${blockers.length} blocking)`);
+    // Pass as soon as a full review finds nothing blocking. (A fresh extra
+    // review after that would always surface some new nit on a long article.)
+    if (blockers.length === 0) { passed = true; break; }
+    if (round === maxRounds) break;
+    // Early rounds fix minor issues too; later rounds touch only blockers, to
+    // stop churn (every rewrite risks introducing a new error).
+    const toFix = round <= 2
+      ? remaining.filter((i) => i.severity !== 'low' || i.kind === 'truncated' || i.kind === 'dash')
+      : remaining.filter((i) => blocking(i) || i.kind === 'truncated' || i.kind === 'dash');
     const changed = await applyFixes(d, toFix);
     log.push(`round ${round}: applied fixes to ${changed} field(s)`);
     await save(d, remaining, false);
   }
 
-  // Final verdict on the saved state
-  const finalDet = deterministicIssues(d);
-  const finalModel = remaining.some(blocking) ? await modelIssues(d) : remaining.filter((i) => i.kind !== 'truncated');
-  remaining = [...finalDet, ...finalModel.filter((i) => !finalDet.some((x) => x.path === i.path && x.kind === i.kind))];
-  const passed = !remaining.some(blocking);
   await save(d, remaining, passed);
   log.push(`final: ${passed ? 'PASS' : 'FAIL'} with ${remaining.filter(blocking).length} blocking, ${remaining.length} total`);
   return { topic, passed, rounds: Math.min(round, maxRounds), remaining, log };
