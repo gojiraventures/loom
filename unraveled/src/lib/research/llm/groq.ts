@@ -7,20 +7,22 @@
  *
  * API is OpenAI-compatible. Requires GROQ_API_KEY env var.
  *
- * Default model: llama-3.3-70b-versatile (best quality on Groq free tier)
+ * Default model: qwen/qwen3.8-27b. Groq decommissioned qwen-qwq-32b and the
+ * Llama 3.x models (requests fail with 400/404); retired IDs are remapped.
  * Override with GROQ_MODEL env var.
  *
  * Available models (as of 2026):
- *   llama-3.3-70b-versatile    — best for research/analysis
- *   llama-3.1-8b-instant       — fastest, good for lightweight agents
- *   qwen-qwq-32b               — strong analytical reasoning
+ *   qwen/qwen3.8-27b           — research/analysis (Qwen lineage)
+ *   openai/gpt-oss-120b        — open-weight GPT (OpenAI lineage)
  *   mixtral-8x7b-32768         — large context window (32k)
  *   gemma2-9b-it               — Google's open model
  */
 import type { LLMRequest, LLMResponse } from './types';
 
 const GROQ_API_KEY = process.env.GROQ_API_KEY;
-const DEFAULT_MODEL = process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile';
+const DEFAULT_MODEL = process.env.GROQ_MODEL ?? 'qwen/qwen3.8-27b';
+// Decommissioned on Groq; keep old call sites working on the current Qwen model
+const RETIRED = new Set(['qwen-qwq-32b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant']);
 const BASE_URL = 'https://api.groq.com/openai/v1';
 
 export async function queryGroq(request: LLMRequest): Promise<LLMResponse> {
@@ -28,7 +30,7 @@ export async function queryGroq(request: LLMRequest): Promise<LLMResponse> {
     throw new Error('GROQ_API_KEY is not set');
   }
 
-  const model = request.model ?? DEFAULT_MODEL;
+  const model = request.model && !RETIRED.has(request.model) ? request.model : DEFAULT_MODEL;
   const start = Date.now();
 
   const body: Record<string, unknown> = {

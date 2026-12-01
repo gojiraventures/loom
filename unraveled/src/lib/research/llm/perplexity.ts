@@ -44,6 +44,11 @@ export async function queryPerplexityLLM(request: LLMRequest): Promise<LLMRespon
 
   if (!response.ok) {
     const err = await response.text();
+    // Some keys aren't enabled for the Agent API yet while others have had the
+    // legacy endpoint retired; fall back so either kind of key works.
+    if (response.status === 401 || response.status === 403 || response.status === 404) {
+      return queryLegacyChat(request, apiKey, start, `${response.status}: ${err.slice(0, 200)}`);
+    }
     throw new Error(`Perplexity error ${response.status}: ${err.slice(0, 500)}`);
   }
 
@@ -84,6 +89,46 @@ export async function queryPerplexityLLM(request: LLMRequest): Promise<LLMRespon
     inputTokens: data.usage?.input_tokens ?? 0,
     outputTokens: data.usage?.output_tokens ?? 0,
     stopReason: data.status === 'incomplete' && /max_output_tokens/.test(data.incomplete_details?.reason ?? '') ? 'max_tokens' : data.status,
+    provider: request.provider,
+    durationMs: Date.now() - start,
+  };
+}
+
+/** Legacy chat/completions endpoint (sonar-pro), used only when the Agent API rejects the key. */
+async function queryLegacyChat(request: LLMRequest, apiKey: string, start: number, agentError: string): Promise<LLMResponse> {
+  const res = await fetch('https://api.perplexity.ai/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'sonar-pro',
+      temperature: request.temperature ?? 0.2,
+      max_tokens: request.maxTokens ?? 4096,
+      messages: [
+        { role: 'system', content: request.systemPrompt },
+        { role: 'user', content: request.userPrompt },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Perplexity error: Agent API ${agentError}; legacy ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  }
+  const data = await res.json() as { choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+  const text = data.choices?.[0]?.message?.content ?? '';
+  if (!text) throw new Error('Perplexity (legacy) returned no text');
+  let parsed: unknown = undefined;
+  if (request.jsonMode) {
+    try { parsed = JSON.parse(text); } catch {
+      const match = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+      if (match) { try { parsed = JSON.parse(match[1]); } catch { /* leave undefined */ } }
+    }
+  }
+  return {
+    text,
+    parsed,
+    model: 'sonar-pro',
+    inputTokens: data.usage?.prompt_tokens ?? 0,
+    outputTokens: data.usage?.completion_tokens ?? 0,
+    stopReason: data.choices?.[0]?.finish_reason === 'length' ? 'max_tokens' : data.choices?.[0]?.finish_reason,
     provider: request.provider,
     durationMs: Date.now() - start,
   };

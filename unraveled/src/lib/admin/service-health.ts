@@ -238,7 +238,7 @@ async function checkPerplexity(): Promise<ServiceStatus> {
       httpStatus: res.status,
       latencyMs: ms,
       expectedModels: [{ model: 'perplexity/sonar', present: true }],
-      detail: 'Reachable · sonar-pro responding',
+      detail: 'Reachable · perplexity/sonar responding (Agent API)',
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
