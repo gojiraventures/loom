@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { xApiAvailable, getMe, getMentions, getReplies } from '@/lib/external/x-api';
 import Anthropic from '@anthropic-ai/sdk';
+import { SOCIAL_MODEL, responseText } from '@/lib/social/claude';
 
 export const maxDuration = 60;
 
@@ -81,13 +82,14 @@ Return ONLY a JSON array with this structure for each reply (same order as input
 [{"tweet_id":"...","priority":"respond|consider|skip","priority_reason":"...","draft_reply":"...or null"}]`;
 
   const message = await client.messages.create({
-    model: 'claude-opus-4-6',
-    max_tokens: 2048,
+    model: SOCIAL_MODEL,
+    max_tokens: 16000, // thinking counts toward the limit
+    output_config: { effort: 'low' }, // triage, not deep reasoning
     system: REPLY_SYSTEM,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const raw = (message.content[0] as { type: string; text: string }).text.trim();
+  const raw = responseText(message);
   const cleaned = raw.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim();
 
   try {

@@ -12,6 +12,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
+import { SOCIAL_MODEL, responseText } from '@/lib/social/claude';
 import { createServerSupabaseClient } from '@/lib/supabase';
 
 export const maxDuration = 60;
@@ -87,13 +88,14 @@ Return the JSON sentiment analysis.`;
   let analysis;
   try {
     const message = await client.messages.create({
-      model: 'claude-opus-4-6',
-      max_tokens: 1024,
+      model: SOCIAL_MODEL,
+      max_tokens: 16000, // thinking counts toward the limit
+      output_config: { effort: 'low' },
       system: SENTIMENT_SYSTEM,
       messages: [{ role: 'user', content: prompt }],
     });
 
-    const raw = (message.content[0] as { type: string; text: string }).text.trim();
+    const raw = responseText(message);
     const cleaned = raw.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim();
     analysis = JSON.parse(cleaned);
   } catch (err) {

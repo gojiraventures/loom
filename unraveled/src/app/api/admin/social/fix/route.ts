@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import Anthropic from '@anthropic-ai/sdk';
+import { SOCIAL_MODEL, responseText } from '@/lib/social/claude';
 
 const client = new Anthropic();
 
@@ -129,12 +130,13 @@ Return ONLY the fixed post text.`;
   }
 
   const message = await client.messages.create({
-    model: 'claude-opus-4-6',
-    max_tokens: isCarousel ? 4096 : 1024,
+    model: SOCIAL_MODEL,
+    max_tokens: 16000, // thinking counts toward the limit
+    output_config: { effort: 'medium' },
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const raw = (message.content[0] as { type: string; text: string }).text.trim();
+  const raw = responseText(message);
 
   let newText: string = piece.text_content ?? '';
   let newSupplementary = supplementary;

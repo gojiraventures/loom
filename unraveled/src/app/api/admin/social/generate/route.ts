@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import Anthropic from '@anthropic-ai/sdk';
+import { SOCIAL_MODEL, responseText } from '@/lib/social/claude';
 import type { SynthesizedOutput } from '@/lib/research/types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { engagementScore, type Engagement } from '@/lib/social/published-posts';
@@ -412,15 +413,20 @@ export async function POST(req: NextRequest) {
 
   const pastPerformance = await pastPerformanceBlock(supabase).catch(() => '');
 
-  // Generate all content with Claude
-  const message = await anthropic.messages.create({
-    model: 'claude-opus-4-6',
-    max_tokens: 8192,
+  // Generate all content with Claude. ~25 pieces of JSON plus thinking needs a
+  // large limit, so stream (avoids HTTP timeouts) and take the final message.
+  const message = await anthropic.messages.stream({
+    model: SOCIAL_MODEL,
+    max_tokens: 48000,
+    output_config: { effort: 'high' }, // the creative work — keep it at high
     system: SYSTEM,
     messages: [{ role: 'user', content: buildPrompt(output, url, pastPerformance) }],
-  });
+  }).finalMessage();
 
-  const raw = (message.content[0] as { type: string; text: string }).text.trim();
+  if (message.stop_reason === 'max_tokens') {
+    return NextResponse.json({ error: 'Generation hit the token limit before finishing; old drafts were kept.' }, { status: 500 });
+  }
+  const raw = responseText(message);
   let generated: Record<string, unknown>;
   try {
     const cleaned = raw.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim();

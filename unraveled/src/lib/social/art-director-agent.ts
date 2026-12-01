@@ -9,6 +9,7 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk';
+import { SOCIAL_MODEL, responseText } from '@/lib/social/claude';
 import { FLUX_IMAGE_RULES, COMFYUI_NEGATIVE_PROMPT } from '@/lib/media/hero-prompt-generator';
 
 const client = new Anthropic();
@@ -244,13 +245,15 @@ ${slides?.length ? `\nCARROUSEL SLIDES (${slides.length}):\n${slides.map((s, i) 
 Return the JSON design brief.`;
 
   const message = await client.messages.create({
-    model: 'claude-opus-4-6',
-    max_tokens: 2048,
-    system: buildArtDirectorSystem(),
+    model: SOCIAL_MODEL,
+    max_tokens: 16000, // thinking counts toward the limit
+    output_config: { effort: 'medium' },
+    // The system prompt is long and identical on every call — cache it
+    system: [{ type: 'text', text: buildArtDirectorSystem(), cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const raw = (message.content[0] as { type: string; text: string }).text.trim();
+  const raw = responseText(message);
   const cleaned = raw.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim();
 
   let brief: DesignBrief;
