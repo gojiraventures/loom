@@ -6,6 +6,7 @@ import { AdminSidebar } from '../_components/AdminSidebar';
 import type { SidebarGroup } from '../_components/AdminSidebar';
 import { IntelligenceTab } from '../IntelligenceTab';
 import { SocialCalendar } from '../SocialCalendar';
+import { easternToUtcIso } from '@/lib/social/eastern-time';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -262,9 +263,7 @@ function ScheduleModal({ piece, onConfirm, onCancel }: {
   const [hour, setHour] = useState(9);
 
   function confirm() {
-    const iso = new Date(`${date}T00:00:00Z`);
-    iso.setUTCHours(hour + 5, 0, 0, 0);
-    onConfirm(iso.toISOString());
+    onConfirm(easternToUtcIso(date, hour));
   }
 
   return (
@@ -424,10 +423,17 @@ function GenerateView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ start_date: schedStartDate, slots_per_day: schedSlots, platforms: schedPlatforms }),
       });
-      const data = await res.json() as { scheduled?: number; calendar?: Record<string, unknown[]>; error?: string };
+      const data = await res.json() as {
+        total_scheduled?: number; calendar?: Record<string, unknown[]>; error?: string;
+        buffer_errors?: unknown[]; still_scheduled?: unknown[];
+      };
       if (!res.ok) throw new Error(data.error ?? 'Schedule failed');
       const dayCount = data.calendar ? Object.keys(data.calendar).length : 0;
-      setSchedStatus(`Scheduled ✓ — ${data.scheduled ?? '?'} pieces across ${dayCount} days`);
+      const warnings = [
+        data.buffer_errors?.length ? `${data.buffer_errors.length} Instagram/Facebook posts Buffer didn't accept (left in Approved)` : '',
+        data.still_scheduled?.length ? `${data.still_scheduled.length} already-queued posts couldn't be pulled from Buffer (kept on their old time)` : '',
+      ].filter(Boolean);
+      setSchedStatus(`Scheduled ✓ — ${data.total_scheduled ?? 0} pieces across ${dayCount} days${warnings.length ? ` · ⚠ ${warnings.join(' · ')}` : ''}`);
       if (selectedTopic) void loadPieces(selectedTopic);
     } catch (err) {
       setSchedStatus(`Error: ${err instanceof Error ? err.message : String(err)}`);
@@ -442,9 +448,11 @@ function GenerateView() {
     setSchedStatus('Clearing…');
     try {
       const res = await fetch('/api/admin/social/schedule/global', { method: 'DELETE' });
-      const data = await res.json() as { cleared?: number; error?: string };
+      const data = await res.json() as { still_scheduled?: unknown[]; error?: string };
       if (!res.ok) throw new Error(data.error ?? 'Clear failed');
-      setSchedStatus(`Cleared ✓ — ${data.cleared ?? '?'} timestamps removed`);
+      setSchedStatus(data.still_scheduled?.length
+        ? `Cleared, except ${data.still_scheduled.length} posts Buffer wouldn't remove (still scheduled)`
+        : 'Cleared ✓ — all posts back to Approved and removed from Buffer');
       if (selectedTopic) void loadPieces(selectedTopic);
     } catch (err) {
       setSchedStatus(`Error: ${err instanceof Error ? err.message : String(err)}`);
@@ -865,7 +873,8 @@ function SocialQueueView() {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, status: 'scheduled', scheduled_at: scheduledAt }),
     });
-    if (res.ok) updatePiece(id, { status: 'scheduled', scheduled_at: scheduledAt });
+    if (res.ok) updatePiece(id, { status: 'scheduled', scheduled_at: scheduledAt, _publishError: undefined });
+    else updatePiece(id, { _publishError: ((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Schedule failed' });
     setScheduleModalId(null);
   }
 
@@ -874,7 +883,8 @@ function SocialQueueView() {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, status: 'approved', scheduled_at: null }),
     });
-    if (res.ok) updatePiece(id, { status: 'approved', scheduled_at: null });
+    if (res.ok) updatePiece(id, { status: 'approved', scheduled_at: null, _publishError: undefined });
+    else updatePiece(id, { _publishError: ((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Unschedule failed' });
   }
 
   async function publishPiece(pieceId: string) {

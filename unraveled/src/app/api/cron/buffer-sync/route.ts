@@ -5,7 +5,7 @@
  * Finds scheduled pieces that have a Buffer post ID and checks whether
  * Buffer has published them. If sent, marks the piece as 'published'.
  *
- * Auth: Bearer ${CRON_SECRET} (enforced only when CRON_SECRET is set)
+ * Auth: Bearer ${CRON_SECRET}
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -15,6 +15,11 @@ import { getBufferPostStatus } from '@/lib/external/buffer-api';
 export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret || req.headers.get('authorization') !== `Bearer ${cronSecret}`) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   const supabase = createServerSupabaseClient();
 
   // Find all scheduled pieces that have been handed off to Buffer

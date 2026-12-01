@@ -17,6 +17,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { easternToUtcIso } from '@/lib/social/eastern-time';
 
 export const maxDuration = 30;
 
@@ -44,21 +45,6 @@ const CONTENT_TYPE_PRIORITY: Record<string, number> = {
   tradition_spotlight:        12,
   link_share:                 13,
 };
-
-/**
- * Convert a date string (YYYY-MM-DD) + hour (ET) to a UTC ISO timestamp.
- * Accounts for ET = UTC-5 (EST) or UTC-4 (EDT). We use a fixed offset of -5
- * (conservative) so posts go out on time even in EDT. For precision, callers
- * can adjust hour_et by 1 in summer.
- */
-function toUtcIso(dateStr: string, hourEt: number, minuteOffset = 0): string {
-  // ET is UTC-5 in EST, UTC-4 in EDT. Use -5 as the safe default.
-  const etOffsetHours = 5;
-  const utcHour = hourEt + etOffsetHours;
-  const date = new Date(`${dateStr}T00:00:00Z`);
-  date.setUTCHours(utcHour, minuteOffset, 0, 0);
-  return date.toISOString();
-}
 
 export async function POST(req: NextRequest) {
   const body = await req.json() as { topic?: string; start_date?: string; hour_et?: number };
@@ -118,7 +104,7 @@ export async function POST(req: NextRequest) {
       const totalMinutes = i * 90;
       const hour = baseHour + Math.floor(totalMinutes / 60);
       const minute = totalMinutes % 60;
-      updates.push({ id: piece.id, scheduled_at: toUtcIso(dateStr, hour, minute) });
+      updates.push({ id: piece.id, scheduled_at: easternToUtcIso(dateStr, hour, minute) });
     });
   }
 

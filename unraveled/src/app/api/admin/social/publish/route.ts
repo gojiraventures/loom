@@ -52,6 +52,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Piece already published' }, { status: 409 });
   }
 
+  // A thread the cron half-posted must be resumed by the cron, not re-posted whole
+  const postedSoFar = (piece.supplementary as { posted_tweet_ids?: string[] } | null)?.posted_tweet_ids;
+  if (postedSoFar?.length) {
+    return NextResponse.json(
+      { error: `${postedSoFar.length} tweet(s) of this thread already went out. Schedule it again and the rest will be posted as replies.` },
+      { status: 409 },
+    );
+  }
+
   // Load selected design variant (if any)
   const { data: variants } = await supabase
     .from('social_design_variants')

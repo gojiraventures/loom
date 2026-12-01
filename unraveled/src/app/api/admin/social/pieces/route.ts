@@ -3,19 +3,15 @@
  * PATCH /api/admin/social/pieces
  *   Body: { id, status?, text_content?, supplementary?, scheduled_at? }
  *
- * When a piece is moved to status='scheduled', Instagram, Facebook, and
- * single X posts are immediately queued in Buffer with customScheduled.
- * X threads (launch_thread) are left for the social-post cron.
+ * Instagram and Facebook pieces are queued in Buffer when scheduled. Before a
+ * queued piece is unscheduled or rescheduled its Buffer post is deleted, so it
+ * never goes out twice or after being pulled. X is posted by the social-post
+ * cron, not Buffer.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { bufferAvailable, postViaBuffer, type BufferPlatform } from '@/lib/external/buffer-api';
-
-// Platforms routed through Buffer (not the direct X API)
-const BUFFER_PLATFORMS = new Set(['instagram', 'facebook']);
-// X single posts also go through Buffer; threads stay on direct API
-const THREAD_CONTENT_TYPES = new Set(['launch_thread']);
+import { BUFFER_PLATFORMS, articleUrlFor, cancelBufferPost, queuePieceInBuffer, type QueueablePiece } from '@/lib/social/buffer-queue';
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -52,82 +48,58 @@ export async function PATCH(req: NextRequest) {
 
   const supabase = createServerSupabaseClient();
 
-  // When scheduling, push to Buffer for eligible platforms
+  const { data: current, error: loadErr } = await supabase
+    .from('social_content_pieces')
+    .select('id, topic, platform, text_content, supplementary, status, scheduled_at')
+    .eq('id', body.id)
+    .single();
+  if (loadErr || !current) return NextResponse.json({ error: 'Piece not found' }, { status: 404 });
+  const piece = current as QueueablePiece & { status: string; scheduled_at: string | null };
+
+  const leavingSchedule = body.status !== undefined && body.status !== 'scheduled' && piece.status === 'scheduled';
+  const rescheduling = body.status === 'scheduled' && !!body.scheduled_at && body.scheduled_at !== piece.scheduled_at;
+
+  // Pull the queued Buffer copy before unscheduling or moving it
+  if ((leavingSchedule || rescheduling) && piece.supplementary?.buffer_post_id) {
+    try {
+      await cancelBufferPost(supabase, piece);
+    } catch (err) {
+      return NextResponse.json(
+        { error: `Couldn't remove the queued post from Buffer, so it was left scheduled: ${String(err)}` },
+        { status: 502 },
+      );
+    }
+  }
+
   let bufferPostId: string | undefined;
-
-  if (body.status === 'scheduled' && body.scheduled_at) {
-    // Fetch the current piece to know platform and content_type
-    const { data: piece } = await supabase
-      .from('social_content_pieces')
-      .select('platform, content_type, text_content, supplementary, topic')
-      .eq('id', body.id)
+  if (rescheduling && BUFFER_PLATFORMS.has(piece.platform)) {
+    const { data: dossier } = await supabase
+      .from('topic_dossiers')
+      .select('slug')
+      .eq('topic', piece.topic)
       .single();
-
-    if (piece) {
-      const platform = piece.platform as string;
-      const useBuffer = BUFFER_PLATFORMS.has(platform);
-
-      if (useBuffer && bufferAvailable(platform as BufferPlatform)) {
-        // Get selected design image
-        const { data: variants } = await supabase
-          .from('social_design_variants')
-          .select('image_url')
-          .eq('content_piece_id', body.id)
-          .eq('selected', true)
-          .limit(1);
-        const imageUrl: string | undefined = variants?.[0]?.image_url ?? undefined;
-
-        // Build post text — for X single posts, append article URL if missing
-        const supplementary = piece.supplementary as { posts?: string[]; caption?: string } | null;
-        let text = supplementary?.caption ?? supplementary?.posts?.[0] ?? piece.text_content ?? '';
-
-        if (platform === 'x' || platform === 'facebook' || platform === 'instagram') {
-          const { data: dossier } = await supabase
-            .from('topic_dossiers')
-            .select('slug')
-            .eq('topic', piece.topic)
-            .single();
-          const slug = dossier?.slug ?? piece.topic.toLowerCase().replace(/\s+/g, '-');
-          const articleUrl = `https://www.unraveledtruth.com/topics/${slug}`;
-          if (!text.includes('unraveledtruth.com')) {
-            text = `${text}\n\n${articleUrl}`;
-          }
-        }
-
-        try {
-          bufferPostId = await postViaBuffer(
-            platform as BufferPlatform,
-            text,
-            imageUrl,
-            body.scheduled_at,
-          );
-          console.log(`[pieces] Queued ${platform} piece ${body.id} in Buffer → ${bufferPostId}`);
-        } catch (err) {
-          console.error(`[pieces] Buffer queue failed for ${body.id}:`, err);
-          // Don't block the scheduling — log and continue without Buffer ID
-        }
-      }
+    try {
+      bufferPostId = await queuePieceInBuffer(supabase, piece, body.scheduled_at!, articleUrlFor(dossier?.slug, piece.topic));
+      console.log(`[pieces] Queued ${piece.platform} piece ${body.id} in Buffer → ${bufferPostId}`);
+    } catch (err) {
+      // Nothing else posts Instagram/Facebook — don't mark it scheduled
+      console.error(`[pieces] Buffer queue failed for ${body.id}:`, err);
+      return NextResponse.json({ error: `Buffer didn't accept the post: ${String(err)}` }, { status: 502 });
     }
   }
 
   const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (body.status       !== undefined) update.status       = body.status;
   if (body.text_content !== undefined) update.text_content = body.text_content;
-  if (body.supplementary !== undefined) update.supplementary = body.supplementary;
   if (body.scheduled_at !== undefined) update.scheduled_at = body.scheduled_at;
 
-  // Merge Buffer post ID into supplementary if we got one
-  if (bufferPostId) {
-    const { data: current } = await supabase
-      .from('social_content_pieces')
-      .select('supplementary')
-      .eq('id', body.id)
-      .single();
-    update.supplementary = {
-      ...((current?.supplementary as Record<string, unknown>) ?? {}),
-      ...(update.supplementary as Record<string, unknown> ?? {}),
-      buffer_post_id: bufferPostId,
-    };
+  // buffer_post_id is owned by the server: a client edit to supplementary must
+  // not drop it (we'd lose the ability to cancel) or resurrect a cancelled one.
+  if (body.supplementary !== undefined || bufferPostId) {
+    const { buffer_post_id: _clientCopy, ...edited } = body.supplementary ?? {};
+    const base = body.supplementary !== undefined ? edited : (piece.supplementary ?? {});
+    const liveId = bufferPostId ?? (piece.supplementary?.buffer_post_id as string | undefined);
+    update.supplementary = liveId ? { ...base, buffer_post_id: liveId } : base;
   }
 
   const { data, error } = await supabase

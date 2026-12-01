@@ -23,19 +23,19 @@
  *
  * DELETE /api/admin/social/schedule/global
  * Clears all scheduled_at timestamps on approved/scheduled pieces.
+ *
+ * Both POST and DELETE first delete any queued Buffer post for the pieces they
+ * unschedule. A piece whose Buffer post can't be deleted stays scheduled, so it
+ * is never queued twice.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { bufferAvailable, postViaBuffer, type BufferPlatform } from '@/lib/external/buffer-api';
-
-// Only Instagram and Facebook go through Buffer — X posts use the direct X API / cron
-const BUFFER_PLATFORMS = new Set(['instagram', 'facebook']);
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { BUFFER_PLATFORMS, articleUrlFor, cancelBufferPost, queuePieceInBuffer, type QueueablePiece } from '@/lib/social/buffer-queue';
+import { easternToUtcIso } from '@/lib/social/eastern-time';
 
 export const maxDuration = 300;
-
-// ET = UTC-5 (fixed offset; callers can add 1h in EDT season)
-const ET_OFFSET_HOURS = 5;
 
 // Per-platform hour offset so posts on the same day don't collide
 const PLATFORM_HOUR_OFFSET: Record<string, number> = {
@@ -44,11 +44,42 @@ const PLATFORM_HOUR_OFFSET: Record<string, number> = {
   facebook:  2,
 };
 
-function toUtcIso(dateStr: string, hourEt: number): string {
-  const utcHour = hourEt + ET_OFFSET_HOURS;
-  const date = new Date(`${dateStr}T00:00:00Z`);
-  date.setUTCHours(utcHour, 0, 0, 0);
-  return date.toISOString();
+/**
+ * Unschedule every scheduled piece matching the filter, deleting its Buffer
+ * post first. Returns the pieces that had to stay scheduled because Buffer
+ * refused the delete.
+ */
+async function unscheduleAll(
+  supabase: SupabaseClient,
+  platforms: string[] | null,
+): Promise<{ id: string; platform: string; error: string }[]> {
+  let query = supabase
+    .from('social_content_pieces')
+    .select('id, topic, platform, text_content, supplementary')
+    .eq('status', 'scheduled');
+  if (platforms) query = query.in('platform', platforms);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+
+  const stuck: { id: string; platform: string; error: string }[] = [];
+  const clearIds: string[] = [];
+  for (const piece of (data ?? []) as QueueablePiece[]) {
+    try {
+      await cancelBufferPost(supabase, piece);
+      clearIds.push(piece.id);
+    } catch (err) {
+      stuck.push({ id: piece.id, platform: piece.platform, error: String(err) });
+    }
+  }
+
+  if (clearIds.length > 0) {
+    const { error: clearErr } = await supabase
+      .from('social_content_pieces')
+      .update({ scheduled_at: null, status: 'approved' })
+      .in('id', clearIds);
+    if (clearErr) throw new Error(clearErr.message);
+  }
+  return stuck;
 }
 
 function addDays(dateStr: string, days: number): string {
@@ -146,12 +177,13 @@ export async function POST(req: NextRequest) {
 
   const supabase = createServerSupabaseClient();
 
-  // Clear existing schedule for selected platforms
-  await supabase
-    .from('social_content_pieces')
-    .update({ scheduled_at: null, status: 'approved' })
-    .in('platform', activePlatforms)
-    .eq('status', 'scheduled');
+  // Clear existing schedule for selected platforms (and their Buffer copies)
+  let stuck: Awaited<ReturnType<typeof unscheduleAll>>;
+  try {
+    stuck = await unscheduleAll(supabase, activePlatforms);
+  } catch (err) {
+    return NextResponse.json({ error: `Could not clear existing schedule: ${String(err)}` }, { status: 500 });
+  }
 
   // Load all approved pieces for selected platforms
   const { data: allPieces, error } = await supabase
@@ -180,7 +212,7 @@ export async function POST(req: NextRequest) {
       const slotIndex = i % slotsPerDay;
       const date      = addDays(body.start_date!, dayIndex);
       const hourEt    = (baseSlotHours[slotIndex] ?? baseSlotHours[baseSlotHours.length - 1]) + hourOffset;
-      updates.push({ ...piece, scheduled_at: toUtcIso(date, hourEt) });
+      updates.push({ ...piece, scheduled_at: easternToUtcIso(date, hourEt) });
     });
   }
 
@@ -200,43 +232,29 @@ export async function POST(req: NextRequest) {
   let failed = 0;
   const pieceResults: { id: string; platform: string; buffer?: string; bufferError?: string; dbError?: string }[] = [];
 
-  for (const { id, scheduled_at, platform, text_content, supplementary, topic } of updates) {
-    const useBuffer = BUFFER_PLATFORMS.has(platform);
+  for (const piece of updates) {
+    const { id, scheduled_at, platform, supplementary, topic } = piece;
     const result: { id: string; platform: string; buffer?: string; bufferError?: string; dbError?: string } = { id, platform };
 
     let bufferPostId: string | undefined;
 
-    if (useBuffer) {
-      if (!bufferAvailable(platform as BufferPlatform)) {
-        result.bufferError = `bufferAvailable=false (token or channel ID missing for ${platform})`;
-      } else {
-        try {
-          const { data: variants } = await supabase
-            .from('social_design_variants')
-            .select('image_url')
-            .eq('content_piece_id', id)
-            .eq('selected', true)
-            .limit(1);
-          const imageUrl: string | undefined = variants?.[0]?.image_url ?? undefined;
-
-          const sup = supplementary as { posts?: string[]; caption?: string } | null;
-          let text = sup?.caption ?? sup?.posts?.[0] ?? text_content ?? '';
-          const slug = slugMap[topic] ?? topic.toLowerCase().replace(/\s+/g, '-');
-          const articleUrl = `https://www.unraveledtruth.com/topics/${slug}`;
-          if (!text.includes('unraveledtruth.com')) {
-            text = `${text}\n\n${articleUrl}`;
-          }
-
-          bufferPostId = await postViaBuffer(platform as BufferPlatform, text, imageUrl, scheduled_at);
-          result.buffer = bufferPostId;
-          console.log(`[global-schedule] Queued ${platform} piece ${id} in Buffer → ${bufferPostId}`);
-        } catch (err) {
-          result.bufferError = String(err);
-          console.error(`[global-schedule] Buffer queue failed for ${id}:`, err);
-        } finally {
-          // Always delay between Buffer calls — rate limit applies to failures too
-          await new Promise(r => setTimeout(r, 1000));
-        }
+    if (BUFFER_PLATFORMS.has(platform)) {
+      try {
+        bufferPostId = await queuePieceInBuffer(supabase, piece, scheduled_at, articleUrlFor(slugMap[topic], topic));
+        result.buffer = bufferPostId;
+        console.log(`[global-schedule] Queued ${platform} piece ${id} in Buffer → ${bufferPostId}`);
+      } catch (err) {
+        result.bufferError = String(err);
+        console.error(`[global-schedule] Buffer queue failed for ${id}:`, err);
+      } finally {
+        // Always delay between Buffer calls — rate limit applies to failures too
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      // Nothing else posts Instagram/Facebook, so a piece Buffer didn't take
+      // stays approved instead of showing as scheduled.
+      if (!bufferPostId) {
+        pieceResults.push(result);
+        continue;
       }
     }
 
@@ -283,16 +301,16 @@ export async function POST(req: NextRequest) {
     calendar,
     buffer_queued: pieceResults.filter(r => r.buffer).length,
     buffer_errors: bufferErrors.length > 0 ? bufferErrors : undefined,
+    still_scheduled: stuck.length > 0 ? stuck : undefined,
   });
 }
 
 export async function DELETE(_req: NextRequest) {
   const supabase = createServerSupabaseClient();
-  const { error } = await supabase
-    .from('social_content_pieces')
-    .update({ scheduled_at: null, status: 'approved' })
-    .eq('status', 'scheduled');
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true });
+  try {
+    const stuck = await unscheduleAll(supabase, null);
+    return NextResponse.json({ ok: true, still_scheduled: stuck.length > 0 ? stuck : undefined });
+  } catch (err) {
+    return NextResponse.json({ error: String(err) }, { status: 500 });
+  }
 }

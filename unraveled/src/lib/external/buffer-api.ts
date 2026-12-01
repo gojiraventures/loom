@@ -91,15 +91,15 @@ interface CreatePostResult {
 /**
  * Send a post to Buffer.
  *
- * @param platform   - instagram | facebook | twitter
- * @param text       - caption / tweet text
- * @param imageUrl   - optional image (required for Instagram)
+ * @param platform    - instagram | facebook | twitter
+ * @param text        - caption / tweet text
+ * @param imageUrls   - images in order (required for Instagram); several make a carousel
  * @param scheduledAt - ISO 8601 UTC string; omit to post immediately (shareNow)
  */
 export async function postViaBuffer(
   platform: BufferPlatform,
   text: string,
-  imageUrl?: string,
+  imageUrls?: string | string[],
   scheduledAt?: string,
 ): Promise<string> {
   const chId = channelId(platform);
@@ -113,8 +113,10 @@ export async function postViaBuffer(
 
   if (scheduledAt) input.dueAt = scheduledAt;
 
-  if (imageUrl) {
-    input.assets = { images: [{ url: imageUrl }] };
+  // assets is an ordered list; each entry holds exactly one of image/video/document.
+  const urls = (Array.isArray(imageUrls) ? imageUrls : imageUrls ? [imageUrls] : []).filter(Boolean);
+  if (urls.length > 0) {
+    input.assets = urls.map((url) => ({ image: { url } }));
   }
 
   if (platform === 'instagram') {
@@ -139,6 +141,29 @@ export async function postViaBuffer(
   }
 
   return data.createPost.post.id;
+}
+
+// ── Delete post ───────────────────────────────────────────────────────────────
+
+const DELETE_POST_MUTATION = `
+  mutation DeletePost($input: DeletePostInput!) {
+    deletePost(input: $input) {
+      ... on DeletePostSuccess { id }
+      ... on MutationError { message }
+    }
+  }
+`;
+
+interface DeletePostResult {
+  deletePost: { id?: string; message?: string };
+}
+
+/** Remove a queued post from Buffer so it never goes out. */
+export async function deleteBufferPost(postId: string): Promise<void> {
+  const data = await gql<DeletePostResult>(DELETE_POST_MUTATION, { input: { id: postId } });
+  if (data.deletePost.message) {
+    throw new Error(`Buffer refused delete: ${data.deletePost.message}`);
+  }
 }
 
 // ── Get post status ───────────────────────────────────────────────────────────
