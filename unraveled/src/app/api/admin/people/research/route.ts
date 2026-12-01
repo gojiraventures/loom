@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAnthropic, queryPerplexity } from '@/lib/ai';
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 // ── Wikipedia REST API helper ──────────────────────────────────────────────────
 
@@ -231,7 +231,8 @@ Be specific. Use full institution names. Cite sources where possible.`;
   // 2. Structure with Claude
   const { content } = await queryAnthropic(
     SCHEMA_PROMPT(name.trim(), allNotes, extraContext),
-    SYSTEM
+    SYSTEM,
+    { maxTokens: 16000 }
   );
 
   // 3. Parse JSON

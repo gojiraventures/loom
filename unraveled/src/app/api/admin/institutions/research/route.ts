@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryAnthropic, queryPerplexity } from '@/lib/ai';
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const SYSTEM = `You are a researcher building institutional dossiers for an evidence-index platform. Given an institution name and research notes, return structured JSON. Be accurate, note what is verified vs. alleged. Return ONLY valid JSON. No en dashes (–) or em dashes (—) in any text fields. Use hyphens (-) sparingly.`;
 
@@ -103,7 +103,8 @@ export async function POST(req: NextRequest) {
   // 2. Structure with Claude
   const { content } = await queryAnthropic(
     SCHEMA_PROMPT(name.trim(), perplexityNotes, extraContext),
-    SYSTEM
+    SYSTEM,
+    { maxTokens: 16000 }
   );
 
   // 3. Parse JSON

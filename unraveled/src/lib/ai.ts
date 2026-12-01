@@ -11,7 +11,8 @@ interface AIResponse {
 
 export async function queryAnthropic(
   prompt: string,
-  systemPrompt?: string
+  systemPrompt?: string,
+  opts: { maxTokens?: number } = {}
 ): Promise<AIResponse> {
   const response = await fetch(ANTHROPIC_API_URL, {
     method: "POST",
@@ -22,7 +23,7 @@ export async function queryAnthropic(
     },
     body: JSON.stringify({
       model: "claude-sonnet-4-6",
-      max_tokens: 4096,
+      max_tokens: opts.maxTokens ?? 4096,
       system: systemPrompt || "You are a rigorous research assistant.",
       messages: [{ role: "user", content: prompt }],
     }),

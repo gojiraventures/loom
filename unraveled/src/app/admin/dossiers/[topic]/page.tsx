@@ -812,15 +812,18 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: label, description: entity.topic_context ?? '' }),
       });
-      if (!res.ok) throw new Error('Research failed');
+      if (!res.ok) { const d = await safeJson(res); throw new Error((d.error as string) ?? `research ${res.status}`); }
       const data = await res.json();
       const payload = type === 'person'
         ? { person: { ...data.person, status: 'draft' }, bio_sections: data.bio_sections ?? [], suggested_relationships: data.suggested_relationships ?? [], suggested_books: data.suggested_books ?? [] }
         : { institution: { ...data.institution, status: 'draft' }, bio_sections: data.bio_sections ?? [], suggested_relationships: data.suggested_relationships ?? [] };
-      await fetch(saveRoute, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const saveRes = await fetch(saveRoute, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      if (!saveRes.ok) { const d = await safeJson(saveRes); throw new Error((d.error as string) ?? `save ${saveRes.status}`); }
       setResearchStatus((s) => ({ ...s, [entity.id]: 'added as draft ✓' }));
       loadEntities();
-    } catch { setResearchStatus((s) => ({ ...s, [entity.id]: 'failed' })); }
+    } catch (err) {
+      setResearchStatus((s) => ({ ...s, [entity.id]: `failed: ${err instanceof Error ? err.message : String(err)}` }));
+    }
   };
 
   // ── Audio actions ──────────────────────────────────────────────────────────
