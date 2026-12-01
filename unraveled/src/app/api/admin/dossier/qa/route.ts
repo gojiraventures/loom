@@ -1,16 +1,15 @@
 /**
  * POST /api/admin/dossier/qa   { topic }
  *
- * Runs one round of the dossier QA loop (check, fix, re-check) in the
- * background. The verdict is saved to editorial_review (status 'passed' or
- * 'pending_review'); publishing requires 'passed'. Click again for another
- * round. Progress shows as editorial_review.status === 'running'.
+ * Queues the QA loop for a dossier as quality_check jobs (one per round, run
+ * by the job tick in the cloud). The verdict lands in editorial_review
+ * (status 'passed' or 'pending_review'); publishing requires 'passed'.
+ * While it runs, editorial_review.status is 'running'.
  */
-import { after, NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { runDossierQa } from '@/lib/research/qa/dossier-qa';
-
-export const maxDuration = 300;
+import { createJobs } from '@/lib/research/storage/jobs';
+import { QA_MAX_ROUNDS } from '@/lib/research/jobs/handlers/quality-check';
 
 export async function POST(req: NextRequest) {
   const { topic } = await req.json().catch(() => ({})) as { topic?: string };
@@ -19,25 +18,35 @@ export async function POST(req: NextRequest) {
   const supabase = createServerSupabaseClient();
   const { data: d } = await supabase.from('topic_dossiers').select('editorial_review').eq('topic', topic).maybeSingle();
   if (!d) return NextResponse.json({ error: 'Dossier not found' }, { status: 404 });
-  const review = (d.editorial_review ?? {}) as Record<string, unknown>;
-  const startedAt = review.started_at ? new Date(review.started_at as string).getTime() : 0;
-  if (review.status === 'running' && Date.now() - startedAt < 6 * 60_000) {
-    return NextResponse.json({ ok: true, status: 'running' });
-  }
 
+  const { data: session } = await supabase
+    .from('research_sessions')
+    .select('id')
+    .eq('topic', topic)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!session) return NextResponse.json({ error: 'No research session for this topic' }, { status: 400 });
+
+  const { data: active } = await supabase
+    .from('research_jobs')
+    .select('id')
+    .eq('topic', topic)
+    .eq('job_type', 'quality_check')
+    .in('status', ['pending', 'running'])
+    .limit(1);
+  if (active?.length) return NextResponse.json({ ok: true, status: 'running' });
+
+  await createJobs([{
+    session_id: session.id,
+    topic,
+    job_type: 'quality_check',
+    params: { topic, round: 1, max_rounds: QA_MAX_ROUNDS },
+    priority: 110,
+  }]);
+  const review = (d.editorial_review ?? {}) as Record<string, unknown>;
   await supabase.from('topic_dossiers')
     .update({ editorial_review: { ...review, status: 'running', started_at: new Date().toISOString() } })
     .eq('topic', topic);
-
-  after(async () => {
-    try {
-      await runDossierQa(topic, { maxRounds: 1 });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      await supabase.from('topic_dossiers')
-        .update({ editorial_review: { ...review, status: 'error', error: message, reviewed_at: new Date().toISOString() } })
-        .eq('topic', topic);
-    }
-  });
   return NextResponse.json({ ok: true, status: 'running' });
 }

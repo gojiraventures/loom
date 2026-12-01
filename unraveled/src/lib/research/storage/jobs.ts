@@ -11,7 +11,8 @@ export type JobType =
   | 'synthesis_outline'
   | 'synthesis_section'
   | 'synthesis_assembly'
-  | 'editor_pass';
+  | 'editor_pass'
+  | 'quality_check';
 
 export interface ResearchJob {
   id: string;

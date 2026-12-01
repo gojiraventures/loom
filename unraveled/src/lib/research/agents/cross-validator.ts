@@ -22,10 +22,21 @@ export async function runCrossValidation(
 ): Promise<CrossValidationResult> {
   const reviewerDef = getAgent(reviewerAgentId);
 
-  // Only review findings from OTHER agents
-  const toReview = findings
-    .filter((f) => f.agent_id !== reviewerAgentId)
-    .slice(0, 20); // Cap at 20 per reviewer to manage token cost
+  // Lineage guard (CLAUDE.md): a validator never reviews findings from its own
+  // model family. Skip those findings rather than abandoning the reviewer's
+  // whole batch, which silently dropped nearly every review when batches were
+  // mixed (most researchers are Gemini; some are Claude/Perplexity).
+  const validatorModel = reviewerDef.llm.model;
+  const eligible = findings.filter((f) => {
+    if (f.agent_id === reviewerAgentId) return false;
+    try {
+      assertDifferentLineage(getAgent(f.agent_id).llm.model, validatorModel);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const toReview = eligible.slice(0, 20); // Cap at 20 per reviewer to manage token cost
 
   if (toReview.length === 0) {
     return { reviewerAgentId, validations: [] };
@@ -42,24 +53,6 @@ export async function runCrossValidation(
     })),
     topic,
   );
-
-  // Lineage guard: validator must be a different family from every finding it reviews.
-  // Primary researchers are Gemini-Flash (google). Validators are Claude (anthropic)
-  // and Perplexity (sonar) — both distinct from google. ✓
-  // If this ever throws, a provider change has created a lineage violation — fix the routing.
-  const validatorModel = reviewerDef.llm.model;
-  for (const f of toReview) {
-    const generatorDef = getAgent(f.agent_id);
-    try {
-      assertDifferentLineage(generatorDef.llm.model, validatorModel);
-    } catch (err) {
-      return {
-        reviewerAgentId,
-        validations: [],
-        error: `Lineage violation: ${err instanceof Error ? err.message : String(err)}`,
-      };
-    }
-  }
 
   let response;
   try {
@@ -98,7 +91,11 @@ export async function runCrossValidation(
     };
   }
 
-  await insertValidations(sessionId, validations);
+  // Models sometimes mistype a finding UUID; one bad ID made the whole batch's
+  // insert fail. Keep only reviews of findings this reviewer was actually given.
+  const reviewedIds = new Set(toReview.map((f) => (f as { id: string }).id));
+  validations = validations.filter((v) => reviewedIds.has((v as { finding_id?: string }).finding_id ?? ''));
+  if (validations.length) await insertValidations(sessionId, validations);
 
   return { reviewerAgentId, validations };
 }

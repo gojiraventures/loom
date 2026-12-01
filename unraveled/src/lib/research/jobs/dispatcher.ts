@@ -7,6 +7,7 @@ import { handleSynthesisOutline } from './handlers/synthesis-outline';
 import { handleSynthesisSection } from './handlers/synthesis-section';
 import { handleSynthesisAssembly } from './handlers/synthesis-assembly';
 import { handleEditorPass } from './handlers/editor-pass';
+import { handleQualityCheck } from './handlers/quality-check';
 import type { ResearchJob, JobType } from '@/lib/research/storage/jobs';
 
 type Handler = (job: ResearchJob) => Promise<Record<string, unknown>>;
@@ -21,6 +22,7 @@ const HANDLERS: Record<JobType, Handler> = {
   synthesis_section: handleSynthesisSection,
   synthesis_assembly: handleSynthesisAssembly,
   editor_pass: handleEditorPass,
+  quality_check: handleQualityCheck,
 };
 
 export async function dispatch(job: ResearchJob): Promise<Record<string, unknown>> {

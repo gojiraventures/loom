@@ -21,7 +21,12 @@ export async function handleCrossValidation(job: ResearchJob): Promise<Record<st
 
   const crossValPlan = buildCrossValidationPlan(job.session_id, topic, research_questions, findings);
   const reviewerIds = [...new Set(crossValPlan.map((p) => p.reviewerAgentId))];
-  await runAllCrossValidation(job.session_id, topic, findings, reviewerIds);
+  const results = await runAllCrossValidation(job.session_id, topic, findings, reviewerIds);
+  const stored = results.reduce((n, r) => n + r.validations.length, 0);
+  const errors = results.filter((r) => r.error).map((r) => `${r.reviewerAgentId}: ${r.error}`);
+  if (errors.length) console.warn(`[cross-validation] ${errors.length} reviewer(s) failed:`, errors.slice(0, 5));
+  // Reviews are the pipeline's skeptic layer; a run with none must not proceed silently
+  if (stored === 0) throw new Error(`Cross-validation produced no reviews (${errors.length} reviewer errors: ${errors.slice(0, 3).join(' | ')})`);
 
-  return { validation_count: crossValPlan.length, reviewer_count: reviewerIds.length };
+  return { planned: crossValPlan.length, reviewer_count: reviewerIds.length, validations_stored: stored, reviewer_errors: errors.length };
 }

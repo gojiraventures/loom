@@ -1477,7 +1477,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                   <div>
                     <MonoLabel>Quality check</MonoLabel>
                     <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', marginTop: '4px', maxWidth: '70ch' }}>
-                      Fact-checks every section against the web, looks for contradictions, cut-off text, internal codes and bad citations, fixes what it can, then re-checks. Each run takes a few minutes; run it again if issues remain.
+                      Fact-checks every section against the web, looks for contradictions, cut-off text, internal codes and bad citations, fixes what it can, then re-checks, for up to six rounds. Runs in the background; usually 10 to 30 minutes.
                     </p>
                     <div className="flex items-center gap-2 flex-wrap mt-2">
                       <ActionBtn onClick={() => void runQa()} disabled={dossier.editorial_review?.status === 'running'} variant="gold">

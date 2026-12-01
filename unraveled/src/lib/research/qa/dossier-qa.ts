@@ -208,12 +208,16 @@ export async function modelIssues(d: DossierRow): Promise<QaIssue[]> {
   const valid = new Set(fields.map((f) => f.path));
   // Fail closed: a check that didn't run must never read as "no problems".
   const failures: string[] = [];
-  // Fact-check chunks run one at a time (Perplexity rate limits); the
+  // Fact-check chunks run one at a time (Perplexity rate limits, two at a time); the
   // contradiction check (Gemini) runs alongside.
   const contradictions = contradictionCheck(d.title, fields).catch((e) => { failures.push(`contradiction check: ${e.message}`); return [] as RawFlag[]; });
+  // Two at a time: fits a round inside the cloud function limit while staying
+  // under Perplexity's burst rate limit (429s are retried with backoff).
+  const chunks = chunkFields(fields);
   const factFlags: RawFlag[][] = [];
-  for (const c of chunkFields(fields)) {
-    factFlags.push(await factCheckChunk(d.title, c).catch((e) => { failures.push(`fact-check: ${e.message}`); return [] as RawFlag[]; }));
+  for (let i = 0; i < chunks.length; i += 2) {
+    factFlags.push(...await Promise.all(chunks.slice(i, i + 2).map((c) =>
+      factCheckChunk(d.title, c).catch((e) => { failures.push(`fact-check: ${e.message}`); return [] as RawFlag[]; }))));
   }
   const results = [...factFlags, await contradictions];
   const issues = results.flat().map((f) => toIssue(f, valid)).filter((i): i is QaIssue => i !== null);
@@ -390,7 +394,7 @@ export interface QaResult {
 // (a model reviewer surfaces slightly different minor nits each pass, so zero-medium never converges).
 const blocking = (i: QaIssue) => i.severity === 'high';
 
-export async function runDossierQa(topic: string, { maxRounds = 6 } = {}): Promise<QaResult> {
+async function loadDossier(topic: string): Promise<DossierRow> {
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('topic_dossiers')
@@ -398,23 +402,42 @@ export async function runDossierQa(topic: string, { maxRounds = 6 } = {}): Promi
     .eq('topic', topic)
     .single();
   if (error || !data) throw new Error(`QA: dossier "${topic}" not found`);
-  const d = data as DossierRow;
-  const log: string[] = [];
-  let remaining: QaIssue[] = [];
-  let round = 0;
+  return data as DossierRow;
+}
 
-  let passed = false;
-  for (round = 1; round <= maxRounds; round++) {
-    await fillMissing(d);
-    const det = deterministicIssues(d);
-    const model = await modelIssues(d);
-    remaining = [...det, ...model];
-    const blockers = remaining.filter(blocking);
-    log.push(`round ${round}: ${det.length} deterministic, ${model.length} model (${blockers.length} blocking)`);
-    // Pass as soon as a full review finds nothing blocking. (A fresh extra
-    // review after that would always surface some new nit on a long article.)
-    if (blockers.length === 0) { passed = true; break; }
-    if (round === maxRounds) break;
+export interface QaRoundResult {
+  passed: boolean;
+  /** True when no further round should run (passed, or final round failed). */
+  done: boolean;
+  remaining: QaIssue[];
+  log: string[];
+}
+
+/**
+ * One check-and-fix round, persisted. Runs standalone so the cloud pipeline
+ * can execute each round as its own job inside the function time limit.
+ *   round 1-2: fix blocking + medium issues; later rounds: blockers only.
+ *   final round: if blockers remain, remove them (last resort) or fail.
+ */
+export async function runQaRound(topic: string, round: number, maxRounds: number): Promise<QaRoundResult> {
+  const d = await loadDossier(topic);
+  const log: string[] = [];
+  await fillMissing(d);
+  const det = deterministicIssues(d);
+  const model = await modelIssues(d);
+  let remaining = [...det, ...model];
+  const blockers = remaining.filter(blocking);
+  log.push(`round ${round}: ${det.length} deterministic, ${model.length} model (${blockers.length} blocking)`);
+
+  // Pass as soon as a full review finds nothing blocking. (A fresh extra
+  // review after that would always surface some new nit on a long article.)
+  if (blockers.length === 0) {
+    await save(d, remaining, true);
+    log.push(`final: PASS with 0 blocking, ${remaining.length} total`);
+    return { passed: true, done: true, remaining, log };
+  }
+
+  if (round < maxRounds) {
     // Early rounds fix minor issues too; later rounds touch only blockers, to
     // stop churn (every rewrite risks introducing a new error).
     const toFix = round <= 2
@@ -422,38 +445,50 @@ export async function runDossierQa(topic: string, { maxRounds = 6 } = {}): Promi
       : remaining.filter((i) => blocking(i) || i.kind === 'truncated' || i.kind === 'dash');
     const changed = await applyFixes(d, toFix);
     log.push(`round ${round}: applied fixes to ${changed} field(s)`);
-    await save(d, remaining, false);
+    await save(d, remaining, false, true);
+    return { passed: false, done: false, remaining, log };
   }
 
-  // Last resort when rewriting can't satisfy the fact-checker (typically an
-  // unsupported claim that softer wording doesn't fix): REMOVE the flagged
-  // material instead. Removal never adds an error. Only applies when every
+  // Final round. Last resort when rewriting can't satisfy the fact-checker
+  // (typically an unsupported claim that softer wording doesn't fix): REMOVE
+  // the flagged material. Removal never adds an error. Only applies when every
   // remaining blocker is removable; otherwise the article fails.
-  if (!passed) {
-    const removal = planRemovals(d.synthesized_output, remaining.filter(blocking));
-    if (removal) {
-      removal.apply();
+  let passed = false;
+  const removal = planRemovals(d.synthesized_output, blockers);
+  if (removal) {
+    removal.apply();
+    d.synthesized_output = sanitizeProseDeep(d.synthesized_output);
+    if (deterministicIssues(d).some(blocking)) {
+      log.push('removal left the article failing hard checks');
+    } else {
       remaining = remaining.filter((i) => !blocking(i));
-      d.synthesized_output = sanitizeProseDeep(d.synthesized_output);
-      if (deterministicIssues(d).some(blocking)) {
-        log.push('removal left the article failing hard checks');
-      } else {
-        passed = true;
-        log.push(`removed material that kept failing fact-check: ${removal.summary}`);
-      }
+      passed = true;
+      log.push(`removed material that kept failing fact-check: ${removal.summary}`);
     }
   }
-
   await save(d, remaining, passed);
   log.push(`final: ${passed ? 'PASS' : 'FAIL'} with ${remaining.filter(blocking).length} blocking, ${remaining.length} total`);
-  return { topic, passed, rounds: Math.min(round, maxRounds), remaining, log };
+  return { passed, done: true, remaining, log };
 }
 
-async function save(d: DossierRow, issues: QaIssue[], passed: boolean): Promise<void> {
+/** The whole loop in one process (local scripts). The cloud runs rounds as jobs. */
+export async function runDossierQa(topic: string, { maxRounds = 6 } = {}): Promise<QaResult> {
+  const log: string[] = [];
+  let result: QaRoundResult = { passed: false, done: false, remaining: [], log: [] };
+  let round = 0;
+  for (round = 1; round <= maxRounds && !result.done; round++) {
+    result = await runQaRound(topic, round, maxRounds);
+    log.push(...result.log);
+  }
+  return { topic, passed: result.passed, rounds: round - 1, remaining: result.remaining, log };
+}
+
+/** inProgress: more rounds are coming, so the article reads as 'running', not failed. */
+async function save(d: DossierRow, issues: QaIssue[], passed: boolean, inProgress = false): Promise<void> {
   const supabase = createServerSupabaseClient();
   const review = {
     reviewed_at: new Date().toISOString(),
-    model: 'qa-loop: perplexity sonar-pro (facts) + gemini (contradictions) + deterministic',
+    model: 'qa-loop: perplexity (facts) + gemini (contradictions) + deterministic',
     overall_quality: passed ? 'high' : issues.some((i) => i.severity === 'high') ? 'low' : 'medium',
     editorial_summary: passed ? 'Passed automated QA.' : `${issues.filter(blocking).length} blocking issue(s) remain.`,
     flags: issues.map((i, n) => ({
@@ -466,7 +501,8 @@ async function save(d: DossierRow, issues: QaIssue[], passed: boolean): Promise<
       suggested_fix: i.fix ?? '',
       status: 'pending',
     })),
-    status: passed ? 'passed' : 'pending_review',
+    status: passed ? 'passed' : inProgress ? 'running' : 'pending_review',
+    ...(inProgress ? { started_at: new Date().toISOString() } : {}),
   };
   const { error } = await supabase.from('topic_dossiers').update({
     synthesized_output: d.synthesized_output,
