@@ -53,6 +53,12 @@ interface Dossier {
   title: string;
   slug: string | null;
   related_slugs?: string[] | null;
+  editorial_review?: {
+    status?: string;
+    editorial_summary?: string;
+    error?: string;
+    flags?: { severity: string; type: string; section: string; excerpt: string; issue: string }[];
+  } | null;
   published: boolean;
   featured: boolean;
   best_convergence_score: number;
@@ -575,6 +581,17 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   };
 
   const [slugSaveMsg, setSlugSaveMsg] = useState('');
+  const [qaMsg, setQaMsg] = useState('');
+  const runQa = async () => {
+    setQaMsg('');
+    setDossier((d) => d && { ...d, editorial_review: { ...(d.editorial_review ?? {}), status: 'running' } });
+    try {
+      const res = await fetch('/api/admin/dossier/qa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic }) });
+      if (!res.ok) { const data = await safeJson(res); throw new Error(data.error as string); }
+    } catch (err) {
+      setQaMsg(`error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
   const [relatedInput, setRelatedInput] = useState<string | null>(null);
   const [relatedMsg, setRelatedMsg] = useState('');
   const saveRelated = async () => {
@@ -1266,6 +1283,14 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   const nextStep = nextStepId(steps);
   const stepsSettled = steps !== null && !Object.values(steps).some((st) => st.state === 'loading');
 
+  // Refresh while the quality check runs in the background
+  const qaRunning = dossier?.editorial_review?.status === 'running';
+  useEffect(() => {
+    if (!qaRunning) return;
+    const t = setInterval(() => { void loadDossier(); }, 8000);
+    return () => clearInterval(t);
+  }, [qaRunning, loadDossier]);
+
   // Open on the suggested next step once everything has loaded (unless deep-linked)
   useEffect(() => {
     if (!stepsSettled || deepLinkedRef.current) return;
@@ -1422,6 +1447,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                 { id: 'research', label: 'Research synthesis exists', ok: steps.research.state === 'done', note: steps.research.note },
                 { id: 'overview', label: 'URL is set', ok: Boolean(slugInput.trim()) },
                 { id: 'research', label: 'Article is about the topic, not our research process', ok: !isAboutOwnProcess(output as Parameters<typeof isAboutOwnProcess>[0]), note: 'The research agents mostly declined this topic; re-research it before publishing' },
+                { id: 'publish', label: 'Passed the quality check', ok: dossier.editorial_review?.status === 'passed', note: dossier.editorial_review?.status === 'running' ? 'running now' : dossier.editorial_review?.editorial_summary ?? 'not run yet' },
               ];
               const recommended: { id: WorkshopTab; label: string; ok: boolean; note?: string }[] = [
                 { id: 'overview', label: 'Driving question and summary written', ok: steps.overview.state === 'done', note: steps.overview.note },
@@ -1447,6 +1473,29 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                   <div>
                     <MonoLabel>Recommended</MonoLabel>
                     <ul className="space-y-2 mt-2">{recommended.map((r) => row(r, 'recommended'))}</ul>
+                  </div>
+                  <div>
+                    <MonoLabel>Quality check</MonoLabel>
+                    <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', marginTop: '4px', maxWidth: '70ch' }}>
+                      Fact-checks every section against the web, looks for contradictions, cut-off text, internal codes and bad citations, fixes what it can, then re-checks. Each run takes a few minutes; run it again if issues remain.
+                    </p>
+                    <div className="flex items-center gap-2 flex-wrap mt-2">
+                      <ActionBtn onClick={() => void runQa()} disabled={dossier.editorial_review?.status === 'running'} variant="gold">
+                        {dossier.editorial_review?.status === 'running' ? 'Checking…' : dossier.editorial_review?.status === 'passed' ? 'Run again' : 'Run quality check'}
+                      </ActionBtn>
+                      {qaMsg && <StatusMsg msg={qaMsg} />}
+                    </div>
+                    {dossier.editorial_review?.status !== 'running' && (dossier.editorial_review?.flags ?? []).filter((f) => f.severity !== 'low').length > 0 && (
+                      <ul className="space-y-1 mt-3">
+                        {(dossier.editorial_review?.flags ?? []).filter((f) => f.severity !== 'low').slice(0, 12).map((f, i) => (
+                          <li key={i} style={{ fontSize: '12px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>
+                            <span style={{ fontFamily: 'var(--font-mono)', color: f.severity === 'high' ? 'var(--status-failed)' : 'var(--color-gold)' }}>{f.severity}</span>{' '}
+                            <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--color-text-tertiary)' }}>{f.section}</span>: {f.issue}
+                            {f.excerpt && <span style={{ color: 'var(--color-text-tertiary)' }}> (&ldquo;{f.excerpt.slice(0, 120)}&rdquo;)</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                   <div style={{ border: `1px solid ${dossier.published ? 'var(--status-complete)' : 'var(--color-gold)'}`, borderRadius: '3px', padding: '14px' }}>
                     {dossier.published ? (

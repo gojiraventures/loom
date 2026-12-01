@@ -38,7 +38,7 @@ async function resynthesize(topic, title, index) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-admin-secret': 'unraveled-local-admin-script-2026',
+        'x-admin-secret': process.env.ADMIN_SCRIPT_SECRET,
       },
       body: JSON.stringify({ topic, title }),
       signal: AbortSignal.timeout(180_000), // 3 min timeout per topic

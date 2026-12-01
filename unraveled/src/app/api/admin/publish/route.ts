@@ -28,9 +28,15 @@ export async function POST(req: NextRequest) {
   // (agents declining the topic) instead of the topic itself.
   const { data: content } = await supabase
     .from('topic_dossiers')
-    .select('synthesized_output')
+    .select('synthesized_output, editorial_review')
     .eq('topic', topic.trim())
     .maybeSingle();
+  // Nothing goes live without passing the QA loop (facts, truncation, internals, sources).
+  if ((content?.editorial_review as { status?: string } | null)?.status !== 'passed') {
+    return NextResponse.json({
+      error: 'Blocked: this article has not passed the quality check. Run it from Review & publish and fix what it reports.',
+    }, { status: 422 });
+  }
   if (isAboutOwnProcess(content?.synthesized_output ?? null)) {
     return NextResponse.json({
       error: `Blocked: this article is about our research agents rather than the topic (${selfReferenceCount(content?.synthesized_output ?? null)} mentions of agents/pipeline in the summary and findings). Re-research it with a better-suited approach before publishing.`,
