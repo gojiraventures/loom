@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { syncAnchorsForTopic } from '@/lib/media/anchor-sync';
+import { isAboutOwnProcess, selfReferenceCount } from '@/lib/research/scope-gate';
 
 // POST /api/admin/publish  { topic, slug }
 export async function POST(req: NextRequest) {
@@ -22,9 +23,30 @@ export async function POST(req: NextRequest) {
 
   const supabase = createServerSupabaseClient();
   const now = new Date().toISOString();
+
+  // Never publish an article whose subject is our own research process
+  // (agents declining the topic) instead of the topic itself.
+  const { data: content } = await supabase
+    .from('topic_dossiers')
+    .select('synthesized_output')
+    .eq('topic', topic.trim())
+    .maybeSingle();
+  if (isAboutOwnProcess(content?.synthesized_output ?? null)) {
+    return NextResponse.json({
+      error: `Blocked: this article is about our research agents rather than the topic (${selfReferenceCount(content?.synthesized_output ?? null)} mentions of agents/pipeline in the summary and findings). Re-research it with a better-suited approach before publishing.`,
+    }, { status: 422 });
+  }
+
+  // Re-publishing (the "Update" button) keeps the original publish date.
+  const { data: existing } = await supabase
+    .from('topic_dossiers')
+    .select('published, published_at')
+    .eq('topic', topic.trim())
+    .maybeSingle();
+  const publishedAt = existing?.published && existing.published_at ? existing.published_at : now;
   const { error } = await supabase
     .from('topic_dossiers')
-    .update({ slug: cleanSlug, published: true, published_at: now, updated_at: now })
+    .update({ slug: cleanSlug, published: true, published_at: publishedAt, updated_at: now })
     .eq('topic', topic.trim());
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

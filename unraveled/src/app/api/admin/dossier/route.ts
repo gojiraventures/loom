@@ -25,6 +25,8 @@ export async function PATCH(req: NextRequest) {
     featured?: boolean;
     selected_components?: unknown[];
     driving_question?: string;
+    slug?: string;
+    related_slugs?: string[];
   };
   const { topic } = body;
   if (!topic) return NextResponse.json({ error: 'topic required' }, { status: 400 });
@@ -33,6 +35,15 @@ export async function PATCH(req: NextRequest) {
   if (typeof body.featured === 'boolean') updates.featured = body.featured;
   if (Array.isArray(body.selected_components)) updates.selected_components = body.selected_components;
   if (typeof body.driving_question === 'string') updates.driving_question = body.driving_question.trim() || null;
+  if (Array.isArray(body.related_slugs)) {
+    updates.related_slugs = [...new Set(body.related_slugs.map((s) => String(s).trim().replace(/^.*\/topics\//, '').replace(/[?#].*$/, '')).filter(Boolean))];
+  }
+  if (typeof body.slug === 'string') {
+    // Same normalization as /api/admin/publish. Saving a slug never publishes.
+    const cleanSlug = body.slug.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+    if (!cleanSlug) return NextResponse.json({ error: 'slug is invalid' }, { status: 400 });
+    updates.slug = cleanSlug;
+  }
 
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });

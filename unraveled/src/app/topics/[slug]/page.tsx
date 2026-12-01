@@ -26,6 +26,7 @@ import { ShareButtons } from '@/components/ShareButtons';
 import { DrivingQuestion } from '@/components/DrivingQuestion';
 import type { SynthesizedOutput } from '@/lib/research/types';
 import { normalizeWhitespace } from '@/lib/text';
+import { pagePlacement } from '@/lib/topic-image-slots';
 import type { TocSection } from '@/components/TopicTOC';
 import type { ComponentRecord } from '@/lib/interactive/types';
 import { ViewToggle } from '@/components/topic/ViewToggle';
@@ -59,17 +60,17 @@ export async function generateMetadata({
   const description = normalizeWhitespace(dossier.summary ?? output?.executive_summary ?? '').slice(0, 155);
   const canonicalUrl = `${BASE_URL}/topics/${slug}`;
 
-  // Try to get hero image for OG
+  // OG image = the page's hero image (same placement as the page body). Social
+  // design variants are never used: they bake in a headline that goes stale when
+  // the dossier is retitled, and they're square post graphics, not link cards.
   const { createServerSupabaseClient } = await import('@/lib/supabase');
   const supabase = createServerSupabaseClient();
-  const { data: heroImg } = await supabase
+  const { data: ogCandidates } = await supabase
     .from('topic_images')
-    .select('image_url, cropped_url')
+    .select('id, status, featured, source, sort_order, quality_score, image_url, cropped_url')
     .eq('topic', topic)
-    .eq('status', 'approved')
-    .eq('featured', true)
-    .limit(1)
-    .single();
+    .eq('status', 'approved');
+  const heroImg = pagePlacement(ogCandidates ?? []).hero;
 
   const ogImageFallback = heroImg?.cropped_url ?? heroImg?.image_url;
   const scoreForOg = output?.convergence_score ?? 0;
@@ -149,10 +150,11 @@ export default async function TopicPage({
   const [{ data: topicImages }, { data: dossierMeta }] = await Promise.all([
     supabase
       .from('topic_images')
-      .select('id, title, description, image_url, thumbnail_url, cropped_url, source_page_url, license, license_url, attribution, author, width, height, featured, hero_position, gemini_caption, source')
+      .select('id, status, title, description, image_url, thumbnail_url, cropped_url, source_page_url, license, license_url, attribution, author, width, height, featured, hero_position, gemini_caption, source, sort_order, quality_score')
       .eq('topic', topic)
       .eq('status', 'approved')
       .order('featured', { ascending: false })
+      .order('sort_order', { ascending: true })
       .order('quality_score', { ascending: false })
       .limit(12),
     supabase
@@ -162,13 +164,11 @@ export default async function TopicPage({
       .single(),
   ]);
 
-  const approvedImages = topicImages ?? [];
-  // Hero: featured editorial image only — never a social design variant (those are for OG/Twitter cards only)
-  const editorialImages = approvedImages.filter((i) => i.source !== 'social_design_variant');
-  const heroImage = editorialImages.find((i) => i.featured) ?? editorialImages[0] ?? null;
-  const galleryImages = heroImage
-    ? editorialImages.filter((i) => i.id !== heroImage.id)
-    : [];
+  // Hero, inline images and gallery; same placement the admin Media tab shows.
+  const placement = pagePlacement(topicImages ?? []);
+  const heroImage = placement.hero;
+  const galleryImages = [placement.inline1, placement.inline2, placement.inline3, ...placement.gallery]
+    .filter((i) => i !== null);
   const audioUrl = dossierMeta?.audio_url ?? null;
   const llmPerspectives = (dossierMeta?.llm_perspectives ?? null) as LLMPerspective[] | null;
   const quickBrief = (dossierMeta?.quick_brief as string | null) ?? null;

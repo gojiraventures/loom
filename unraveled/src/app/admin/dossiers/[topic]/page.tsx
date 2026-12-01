@@ -8,10 +8,11 @@
  */
 
 import { useState, useEffect, useCallback, useRef, use } from 'react';
+import { pagePlacement, isPageCandidate, SLOTS, SLOT_INFO, type Slot } from '@/lib/topic-image-slots';
+import { isAboutOwnProcess } from '@/lib/research/scope-gate';
 import { AdminShell } from '../../_components/AdminShell';
 import { AdminSidebar, type SidebarGroup } from '../../_components/AdminSidebar';
 import { StatusBadge } from '../../_components/StatusBadge';
-import { ReadinessChecklist } from '../../_components/ReadinessChecklist';
 
 // ── Sidebar (same as list page) ──────────────────────────────────────────────
 const SIDEBAR_GROUPS: SidebarGroup[] = [
@@ -51,6 +52,7 @@ interface Dossier {
   topic: string;
   title: string;
   slug: string | null;
+  related_slugs?: string[] | null;
   published: boolean;
   featured: boolean;
   best_convergence_score: number;
@@ -117,6 +119,7 @@ interface TopicImage {
   status: 'suggested' | 'approved' | 'rejected' | 'pending_review';
   featured: boolean;
   quality_score: number;
+  sort_order?: number | null;
   gemini_verdict: 'approve' | 'approve_with_tweaks' | 'reject' | null;
   gemini_aesthetic_score: number | null;
   gemini_caption: string | null;
@@ -144,18 +147,21 @@ interface SocialPiece {
   scheduled_at: string | null;
 }
 
-type WorkshopTab = 'overview' | 'research' | 'editorial' | 'media' | 'entities' | 'audio' | 'social' | 'settings';
+type WorkshopTab = 'research' | 'overview' | 'media' | 'entities' | 'publish' | 'editorial' | 'audio' | 'social' | 'settings';
 
-const TABS: { id: WorkshopTab; label: string }[] = [
-  { id: 'overview',  label: 'Overview' },
-  { id: 'research',  label: 'Research' },
-  { id: 'editorial', label: 'Editorial' },
-  { id: 'media',     label: 'Media' },
-  { id: 'entities',  label: 'Entities' },
-  { id: 'audio',     label: 'Audio' },
-  { id: 'social',    label: 'Social' },
-  { id: 'settings',  label: 'Settings' },
+// The workshop is a guided sequence. Tab ids are kept stable for ?tab= deep links.
+const STEPS: { id: WorkshopTab; label: string; group: string; blurb: string }[] = [
+  { id: 'research',  label: 'Research',          group: 'Before publishing', blurb: 'The research behind the article. This is done once a synthesis exists; add a research round here if something is missing.' },
+  { id: 'overview',  label: 'Framing',           group: 'Before publishing', blurb: 'The URL, the driving question and the summary readers see first.' },
+  { id: 'media',     label: 'Images',            group: 'Before publishing', blurb: 'Choose the hero image and the images that appear in the article.' },
+  { id: 'entities',  label: 'People & groups',   group: 'Before publishing', blurb: 'People and institutions named in the research. Research and publish their profiles, or skip them.' },
+  { id: 'publish',   label: 'Review & publish',  group: 'Go live',           blurb: 'Check everything is ready, then put the article live.' },
+  { id: 'editorial', label: 'Editorial check',   group: 'After publishing',  blurb: 'An AI review of the live article for errors and weak spots. Apply or dismiss each flag.' },
+  { id: 'audio',     label: 'Audio',             group: 'After publishing',  blurb: 'A narrated podcast version of the article.' },
+  { id: 'social',    label: 'Social',            group: 'After publishing',  blurb: 'Posts that promote the article. Approve and schedule them in the Social Queue.' },
+  { id: 'settings',  label: 'Advanced',          group: 'Advanced',          blurb: 'Hero image prompts for outside tools, and interactive components on the article.' },
 ];
+const ALIASES: Record<string, WorkshopTab> = { overview: 'overview', framing: 'overview', images: 'media', people: 'entities' };
 
 const SESSION_STATUS_LABELS: Record<string, string> = {
   pending:         'Queued',
@@ -185,27 +191,46 @@ async function safeJson(res: Response): Promise<Record<string, unknown>> {
 
 // ── Readiness computation ────────────────────────────────────────────────────
 
-function computeReadiness(
+type StepState = 'done' | 'todo' | 'optional' | 'locked' | 'loading';
+
+function computeSteps(
   dossier: Dossier | null,
   entities: { people: EntityRecord[]; institutions: EntityRecord[] } | null,
   images: TopicImage[] | null,
   audioUrl: string | null | undefined,
   socialCount: number,
-) {
+  hasSession: boolean,
+): Record<WorkshopTab, { state: StepState; note?: string }> | null {
   const d = dossier;
-  if (!d) return [];
-  const hasHero = images !== null && images.some((i) => i.status === 'approved');
-  const hasEntities = entities !== null && (entities.people.length + entities.institutions.length) > 0;
-  return [
-    { id: 'slug',           label: 'Slug',           status: d.slug ? 'pass' as const : 'fail' as const,    note: d.slug ?? undefined },
-    { id: 'driving_question', label: 'Driving Question', status: d.driving_question ? 'pass' as const : 'fail' as const },
-    { id: 'overview',       label: 'Overview Summary', status: d.overview_summary ? 'pass' as const : 'fail' as const },
-    { id: 'synthesis',      label: 'Synthesis',       status: d.synthesized_output ? 'pass' as const : 'fail' as const },
-    { id: 'hero_image',     label: 'Hero Image',      status: images === null ? 'pending' as const : hasHero ? 'pass' as const : 'fail' as const },
-    { id: 'entities',       label: 'Entities',        status: entities === null ? 'pending' as const : hasEntities ? 'pass' as const : 'fail' as const },
-    { id: 'editorial',      label: 'Editorial Review', status: d.llm_perspectives ? 'pass' as const : 'pending' as const },
-    { id: 'social',         label: 'Social Package',  status: socialCount > 0 ? 'pass' as const : 'pending' as const, note: socialCount > 0 ? `${socialCount} posts` : undefined },
-  ];
+  if (!d) return null;
+  const framingMissing = [!d.slug && 'URL', !d.driving_question && 'driving question', !d.overview_summary && 'summary'].filter(Boolean);
+  const allEntities = entities ? [...entities.people, ...entities.institutions] : [];
+  const toReview = allEntities.filter((e) => e.status === 'needs_review').length;
+  const unpublishedDrafts = allEntities.filter((e) => e.status === 'draft').length;
+  const hero = images ? pagePlacement(images).hero : null;
+  return {
+    research:  d.synthesized_output ? { state: 'done' } : { state: 'todo', note: 'No synthesis yet' },
+    overview:  framingMissing.length === 0 ? { state: 'done' } : { state: 'todo', note: `Missing ${framingMissing.join(', ')}` },
+    media:     images === null ? { state: 'loading' } : hero ? { state: 'done' } : { state: 'todo', note: 'No hero image' },
+    entities:  !hasSession ? { state: 'optional', note: 'No research session' }
+             : entities === null ? { state: 'loading' }
+             : toReview > 0 ? { state: 'todo', note: `${toReview} to review` }
+             : { state: 'done', note: unpublishedDrafts > 0 ? `${unpublishedDrafts} draft${unpublishedDrafts === 1 ? '' : 's'} not published` : undefined },
+    publish:   d.published ? { state: 'done', note: 'Live' } : { state: 'todo', note: 'Not live yet' },
+    editorial: d.published ? { state: 'optional' } : { state: 'locked', note: 'After publishing' },
+    audio:     audioUrl ? { state: 'done' } : { state: 'optional' },
+    social:    socialCount > 0 ? { state: 'done', note: `${socialCount} posts` } : { state: 'optional' },
+    settings:  { state: 'optional' },
+  };
+}
+
+/** The step to suggest next: the first unfinished required step, else the first untouched after-publish step. */
+function nextStepId(steps: ReturnType<typeof computeSteps>): WorkshopTab | null {
+  if (!steps) return null;
+  const order = STEPS.filter((st) => st.id !== 'settings');
+  return order.find((st) => steps[st.id].state === 'todo')?.id
+    ?? order.find((st) => steps[st.id].state === 'optional' && st.group === 'After publishing' && st.id !== 'editorial')?.id
+    ?? null;
 }
 
 // ── Small shared UI atoms ────────────────────────────────────────────────────
@@ -355,11 +380,15 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   const { topic: rawTopic } = use(params);
   const topic = decodeURIComponent(rawTopic);
 
-  const [activeTab, setActiveTab] = useState<WorkshopTab>('overview');
-  // Deep links (e.g. Studio "Needs you") can open a tab directly: ?tab=entities
+  const [activeTab, setActiveTab] = useState<WorkshopTab>('research');
+  const dossierLoadedRef = useRef(false);
+  // Deep links (e.g. Studio "Needs you") open a step directly: ?tab=entities.
+  // Without one, the workshop opens on the suggested next step once data is in.
+  const deepLinkedRef = useRef(false);
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t && TABS.some((tab) => tab.id === t)) setActiveTab(t as WorkshopTab);
+    const id = t ? (ALIASES[t] ?? (STEPS.some((st) => st.id === t) ? t as WorkshopTab : null)) : null;
+    if (id) { setActiveTab(id); deepLinkedRef.current = true; }
   }, []);
   const [dossier, setDossier]   = useState<Dossier | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -372,6 +401,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   const [audioUrl, setAudioUrl] = useState<string | null | undefined>(undefined); // undefined = not yet loaded
   const [socialPieces, setSocialPieces] = useState<SocialPiece[] | null>(null);
   const [modalImage, setModalImage] = useState<TopicImage | null>(null);
+  const [placementMsg, setPlacementMsg] = useState('');
 
   // Overview tab state
   const [slugInput,   setSlugInput]   = useState('');
@@ -438,7 +468,8 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   // ── Data loading ───────────────────────────────────────────────────────────
 
   const loadDossier = useCallback(async () => {
-    setLoading(true);
+    // Only the first load shows the skeleton; reloads after actions update in place.
+    if (!dossierLoadedRef.current) setLoading(true);
     setError('');
     try {
       // Load dossier + find session ID in parallel
@@ -452,6 +483,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       if (!dossierData.dossier) { setError('Dossier not found'); setLoading(false); return; }
       const d = dossierData.dossier;
       setDossier(d);
+      dossierLoadedRef.current = true;
       setSlugInput(d.slug ?? '');
       setDqValue(d.driving_question ?? '');
       // Auto-suggest an SEO/GEO slug when none exists yet, so publish isn't blocked.
@@ -539,6 +571,45 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       loadDossier();
     } catch (err) {
       setPublishStatus(`error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const [slugSaveMsg, setSlugSaveMsg] = useState('');
+  const [relatedInput, setRelatedInput] = useState<string | null>(null);
+  const [relatedMsg, setRelatedMsg] = useState('');
+  const saveRelated = async () => {
+    if (relatedInput === null) return;
+    setRelatedMsg('saving…');
+    try {
+      const res = await fetch('/api/admin/dossier', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, related_slugs: relatedInput.split(',').map((x) => x.trim()).filter(Boolean) }),
+      });
+      const data = await safeJson(res);
+      if (!res.ok) throw new Error(data.error as string);
+      setDossier((d) => d && { ...d, related_slugs: data.related_slugs as string[] });
+      setRelatedInput(null);
+      setRelatedMsg('saved ✓');
+    } catch (err) {
+      setRelatedMsg(`error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const saveSlug = async () => {
+    setSlugSaveMsg('saving…');
+    try {
+      const res = await fetch('/api/admin/dossier', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, slug: slugInput.trim() }),
+      });
+      const data = await safeJson(res);
+      if (!res.ok) throw new Error(data.error as string);
+      setDossier((d) => d && { ...d, slug: data.slug as string });
+      setSlugInput(data.slug as string);
+      setSlugSaveMsg('saved ✓');
+    } catch (err) {
+      setSlugSaveMsg(`error: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -822,6 +893,18 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
     if (res.ok) loadEntities();
   };
 
+  const setEntityPublished = async (type: EntityType, id: string, publish: boolean) => {
+    setEntityStatuses((s) => ({ ...s, [id]: publish ? 'publishing…' : 'unpublishing…' }));
+    const res = await fetch('/api/admin/dossier/entities', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, id, action: publish ? 'publish' : 'draft' }),
+    });
+    setEntityStatuses((s) => { const n = { ...s }; delete n[id]; return n; });
+    if (res.ok) patchEntity(id, { status: publish ? 'published' : 'draft' });
+    else setEntityStatuses((s) => ({ ...s, [id]: 'error' }));
+  };
+
   const skipEntity = async (type: EntityType, id: string) => {
     await fetch('/api/admin/dossier/entities', {
       method: 'POST',
@@ -864,9 +947,6 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
     setConfirmSkipAll(false);
     await Promise.all(pendingEntities().map(({ type, e }) => skipEntity(type, e.id)));
   };
-
-  const entityPendingCount = [...(entities?.people ?? []), ...(entities?.institutions ?? [])]
-    .filter((e) => e.status === 'needs_review').length;
 
   const anyEntityResearching = [...(entities?.people ?? []), ...(entities?.institutions ?? [])]
     .some((e) => researchPhase(e, entityNow) === 'running');
@@ -967,6 +1047,57 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       body: JSON.stringify({ id, ...patch }),
     });
     setImages((imgs) => imgs?.map((img) => img.id === id ? { ...img, ...patch } : img) ?? null);
+  };
+
+  // ── Page placement (Media tab) ────────────────────────────────────────────
+  type ImageLocation = Slot | 'gallery' | 'off';
+
+  const LOCATION_LABEL: Record<ImageLocation, string> = {
+    hero: 'Hero (top + share preview)',
+    inline1: 'Inline 1 (after Evidence)',
+    inline2: 'Inline 2 (after Summary)',
+    inline3: 'Inline 3 (after Debate)',
+    gallery: 'Primary Sources gallery',
+    off: 'Not on the page',
+  };
+
+  const moveImage = async (id: string, to: ImageLocation) => {
+    if (!images) return;
+    const pl = pagePlacement(images);
+    const slots: Record<Slot, string | null> = { hero: pl.hero?.id ?? null, inline1: pl.inline1?.id ?? null, inline2: pl.inline2?.id ?? null, inline3: pl.inline3?.id ?? null };
+    const gallery = pl.gallery.map((i) => i.id);
+    const from: ImageLocation = SLOTS.find((sl) => slots[sl] === id) ?? (gallery.includes(id) ? 'gallery' : 'off');
+    if (from === to) return;
+
+    // Take the image out of where it was
+    const galleryIdx = gallery.indexOf(id);
+    if (from === 'gallery') gallery.splice(galleryIdx, 1);
+    else if (from !== 'off') slots[from] = null;
+
+    // Put it in its new spot; whatever was there swaps into the old spot
+    if (to === 'gallery') gallery.push(id);
+    else if (to !== 'off') {
+      const occupant = slots[to];
+      slots[to] = id;
+      if (occupant) {
+        if (from === 'gallery') gallery.splice(galleryIdx, 0, occupant);
+        else if (from !== 'off') slots[from] = occupant;
+      }
+    }
+
+    setPlacementMsg('saving…');
+    try {
+      const res = await fetch('/api/admin/images/placement', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, slots, gallery }),
+      });
+      if (!res.ok) { const d = await safeJson(res); throw new Error((d.error as string) ?? `save ${res.status}`); }
+      await reloadImages();
+      setPlacementMsg('');
+    } catch (err) {
+      setPlacementMsg(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    }
   };
 
   const uploadFile = async (file: File) => {
@@ -1129,12 +1260,18 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
     }
   };
 
-  // ── Readiness checklist (computed live) ───────────────────────────────────
+  // ── Steps (computed live) ─────────────────────────────────────────────────
 
-  const checklist = computeReadiness(
-    dossier, entities, images, audioUrl, socialPieces?.length ?? 0,
-  );
-  const allPass = checklist.length > 0 && checklist.every((c) => c.status === 'pass');
+  const steps = computeSteps(dossier, entities, images, audioUrl, socialPieces?.length ?? 0, Boolean(sessionId));
+  const nextStep = nextStepId(steps);
+  const stepsSettled = steps !== null && !Object.values(steps).some((st) => st.state === 'loading');
+
+  // Open on the suggested next step once everything has loaded (unless deep-linked)
+  useEffect(() => {
+    if (!stepsSettled || deepLinkedRef.current) return;
+    deepLinkedRef.current = true;
+    if (nextStep) setActiveTab(nextStep);
+  }, [stepsSettled, nextStep]);
 
   // ── Rendering ──────────────────────────────────────────────────────────────
 
@@ -1184,95 +1321,163 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
         sidebar={<AdminSidebar groups={SIDEBAR_GROUPS} activeView="dossiers" onSelect={() => {}} />}
       >
         <div className="flex min-h-screen">
+          {/* Step rail: the workshop in order */}
+          <nav
+            aria-label="Workshop steps"
+            style={{ width: '236px', flexShrink: 0, borderRight: '1px solid var(--color-border)', padding: '24px 14px', position: 'sticky', top: 0, height: '100vh', overflowY: 'auto', background: 'var(--color-ground-light)' }}
+          >
+            {(() => {
+              let n = 0;
+              const groups = [...new Set(STEPS.map((st) => st.group))];
+              const ICON: Record<StepState, { sym: string; color: string }> = {
+                done:     { sym: '✓', color: 'var(--status-complete)' },
+                todo:     { sym: '●', color: 'var(--color-gold)' },
+                optional: { sym: '○', color: 'var(--color-text-tertiary)' },
+                locked:   { sym: '○', color: 'var(--color-border)' },
+                loading:  { sym: '…', color: 'var(--color-text-tertiary)' },
+              };
+              return groups.map((g) => (
+                <div key={g} style={{ marginBottom: '18px' }}>
+                  <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-text-tertiary)', marginBottom: '6px' }}>{g}</p>
+                  {STEPS.filter((st) => st.group === g).map((st) => {
+                    const num = st.id === 'settings' ? null : ++n;
+                    const info = steps?.[st.id] ?? { state: 'loading' as StepState };
+                    const active = activeTab === st.id;
+                    const icon = ICON[info.state];
+                    return (
+                      <button
+                        key={st.id}
+                        onClick={() => setActiveTab(st.id)}
+                        style={{ display: 'flex', gap: '8px', width: '100%', textAlign: 'left', alignItems: 'flex-start', padding: '7px 8px', marginBottom: '2px', borderRadius: '3px', cursor: 'pointer',
+                          background: active ? 'var(--color-gold-dim)' : 'transparent', border: `1px solid ${active ? 'var(--color-gold)' : 'transparent'}`, opacity: info.state === 'locked' ? 0.6 : 1 }}
+                      >
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: icon.color, width: '12px', flexShrink: 0, lineHeight: '18px' }}>{icon.sym}</span>
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <span style={{ display: 'block', fontFamily: 'var(--font-sans)', fontSize: '13px', lineHeight: '18px', color: active ? 'var(--color-gold)' : 'var(--color-text-primary)', fontWeight: nextStep === st.id ? 600 : 400 }}>
+                            {num !== null && <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 400 }}>{num}. </span>}{st.label}
+                          </span>
+                          {(info.note || nextStep === st.id) && (
+                            <span style={{ display: 'block', fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: nextStep === st.id ? 'var(--color-gold)' : 'var(--color-text-tertiary)', marginTop: '1px' }}>
+                              {nextStep === st.id ? `Next${info.note ? ` · ${info.note}` : ''}` : info.note}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ));
+            })()}
+          </nav>
+
           {/* Main content */}
-          <div className="flex-1 min-w-0 px-6 py-6 max-w-3xl">
+          <div className="flex-1 min-w-0 px-8 py-6" style={{ maxWidth: '1040px' }}>
 
             {/* Breadcrumb */}
-            <div className="flex items-center gap-2 mb-4" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)' }}>
-              <a href="/admin/dossiers" style={{ color: 'var(--color-text-tertiary)', textDecoration: 'none' }}
-                onMouseEnter={(e) => { (e.currentTarget as HTMLAnchorElement).style.color = 'var(--color-gold)'; }}
-                onMouseLeave={(e) => { (e.currentTarget as HTMLAnchorElement).style.color = 'var(--color-text-tertiary)'; }}
-              >
-                Dossiers
-              </a>
-              <span>›</span>
-              <span style={{ color: 'var(--color-text-secondary)' }}>{dossier.title}</span>
+            <div className="flex items-center gap-2 mb-3" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)' }}>
+              <a href="/admin/dossiers" style={{ color: 'var(--color-text-tertiary)', textDecoration: 'none' }}>← All dossiers</a>
             </div>
 
-            {/* Title + meta row */}
-            <div className="flex items-start justify-between gap-4 mb-2">
-              <div className="flex-1 min-w-0">
-                <h1 className="font-serif text-2xl text-text-primary leading-tight">{dossier.title}</h1>
-                <div className="flex items-center gap-3 mt-1 flex-wrap">
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-text-tertiary)', border: '1px solid var(--color-border)', padding: '2px 6px', borderRadius: '3px' }}>
-                    {topic}
-                  </span>
-                  {dossier.best_convergence_score > 0 && (
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label)', color: 'var(--color-gold)' }}>
-                      {dossier.best_convergence_score} score
-                    </span>
+            {/* Title: full width, never squeezed by buttons */}
+            <h1 className="font-serif text-2xl text-text-primary leading-tight" style={{ maxWidth: '60ch' }}>{dossier.title}</h1>
+            <div className="flex items-center gap-3 mt-2 flex-wrap">
+              <StatusBadge status={dossier.published ? 'published' : 'draft'} label={dossier.published ? 'Live' : 'Draft, not live'} />
+              {dossier.featured && <StatusBadge status="complete" label="Featured" />}
+              {dossier.best_convergence_score > 0 && (
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-gold)' }}>{dossier.best_convergence_score} score</span>
+              )}
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: 'var(--color-text-tertiary)' }}>{topic}</span>
+              {dossier.published && dossier.slug && (
+                <a href={`/topics/${dossier.slug}`} target="_blank" rel="noopener noreferrer"
+                  style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--status-complete)', textDecoration: 'none' }}>
+                  View live →
+                </a>
+              )}
+            </div>
+
+            {/* Step intro */}
+            {(() => {
+              const idx = STEPS.findIndex((st) => st.id === activeTab);
+              const st = STEPS[idx];
+              const info = steps?.[st.id];
+              return (
+                <div style={{ marginTop: '22px', marginBottom: '18px', paddingBottom: '14px', borderBottom: '1px solid var(--color-border)' }}>
+                  <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-text-tertiary)' }}>
+                    {st.id === 'settings' ? st.group : `Step ${idx + 1} of ${STEPS.length - 1} · ${st.group}`}
+                  </p>
+                  <h2 className="font-serif text-xl text-text-primary" style={{ marginTop: '2px' }}>{st.label}</h2>
+                  <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', marginTop: '4px', maxWidth: '70ch', lineHeight: 1.5 }}>{st.blurb}</p>
+                  {info?.state === 'locked' && (
+                    <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-gold)', marginTop: '6px' }}>
+                      This step opens after the article is published. <button onClick={() => setActiveTab('publish')} style={{ color: 'var(--color-gold)', textDecoration: 'underline' }}>Go to Review &amp; publish →</button>
+                    </p>
                   )}
-                  <StatusBadge status={dossier.published ? 'published' : 'draft'} />
-                  {dossier.featured && <StatusBadge status="complete" label="Featured" />}
                 </div>
-              </div>
-              {/* Publish / Update button */}
-              <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-                {dossier.published ? (
-                  <>
-                    <ActionBtn onClick={publishOrUpdate} disabled={!slugInput.trim() || publishStatus.endsWith('…')} variant="gold">
-                      {publishStatus === 'updating…' ? 'Updating…' : 'Update →'}
-                    </ActionBtn>
-                    <ActionBtn onClick={unpublish} disabled={publishStatus === 'unpublishing…'} variant="danger">
-                      Unpublish
-                    </ActionBtn>
-                  </>
-                ) : (
-                  <ActionBtn onClick={publishOrUpdate} disabled={!slugInput.trim() || publishStatus.endsWith('…')} variant="publish">
-                    {publishStatus === 'publishing…' ? 'Publishing…' : '↑ Publish Dossier'}
-                  </ActionBtn>
-                )}
-                {dossier.published && dossier.slug && (
-                  <a
-                    href={`/topics/${dossier.slug}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--status-complete)', textDecoration: 'none' }}
-                  >
-                    View Live →
-                  </a>
-                )}
-                {publishStatus && <StatusMsg msg={publishStatus} />}
-              </div>
-            </div>
+              );
+            })()}
 
-            {/* Tab bar */}
-            <div className="flex border-b border-border mt-4 mb-5" style={{ overflowX: 'auto' }}>
-              {TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  style={{
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: 'var(--admin-label-sm)',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.06em',
-                    padding: '8px 14px',
-                    borderBottom: '2px solid',
-                    marginBottom: '-1px',
-                    background: 'transparent',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    transition: 'color 0.15s',
-                    borderBottomColor: activeTab === tab.id ? 'var(--color-gold)' : 'transparent',
-                    color: activeTab === tab.id ? 'var(--color-gold)' : 'var(--color-text-tertiary)',
-                  }}
-                >
-                  {tab.label}
-                  {tab.id === 'entities' && entityPendingCount > 0 && ` (${entityPendingCount})`}
-                </button>
-              ))}
-            </div>
+            {/* ── REVIEW & PUBLISH STEP ───────────────────────────────────── */}
+            {activeTab === 'publish' && steps && (() => {
+              const required: { id: WorkshopTab; label: string; ok: boolean; note?: string }[] = [
+                { id: 'research', label: 'Research synthesis exists', ok: steps.research.state === 'done', note: steps.research.note },
+                { id: 'overview', label: 'URL is set', ok: Boolean(slugInput.trim()) },
+                { id: 'research', label: 'Article is about the topic, not our research process', ok: !isAboutOwnProcess(output as Parameters<typeof isAboutOwnProcess>[0]), note: 'The research agents mostly declined this topic; re-research it before publishing' },
+              ];
+              const recommended: { id: WorkshopTab; label: string; ok: boolean; note?: string }[] = [
+                { id: 'overview', label: 'Driving question and summary written', ok: steps.overview.state === 'done', note: steps.overview.note },
+                { id: 'media', label: 'Hero image chosen', ok: steps.media.state === 'done', note: steps.media.note },
+                { id: 'entities', label: 'People & groups reviewed', ok: steps.entities.state !== 'todo', note: steps.entities.note },
+              ];
+              const requiredOk = required.every((r) => r.ok);
+              const row = (r: { id: WorkshopTab; label: string; ok: boolean; note?: string }, kind: 'required' | 'recommended') => (
+                <li key={r.label} className="flex items-center gap-3" style={{ padding: '8px 10px', border: '1px solid var(--color-border)', borderRadius: '3px', background: 'var(--color-ground-light)' }}>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', width: '14px', color: r.ok ? 'var(--status-complete)' : kind === 'required' ? 'var(--status-failed)' : 'var(--color-gold)' }}>{r.ok ? '✓' : kind === 'required' ? '✕' : '!'}</span>
+                  <span style={{ flex: 1, fontSize: '13px', color: 'var(--color-text-primary)' }}>
+                    {r.label}{!r.ok && r.note && <span style={{ color: 'var(--color-text-tertiary)' }}> · {r.note}</span>}
+                  </span>
+                  {!r.ok && <ActionBtn onClick={() => setActiveTab(r.id)}>Fix →</ActionBtn>}
+                </li>
+              );
+              return (
+                <div className="space-y-6">
+                  <div>
+                    <MonoLabel>Required</MonoLabel>
+                    <ul className="space-y-2 mt-2">{required.map((r) => row(r, 'required'))}</ul>
+                  </div>
+                  <div>
+                    <MonoLabel>Recommended</MonoLabel>
+                    <ul className="space-y-2 mt-2">{recommended.map((r) => row(r, 'recommended'))}</ul>
+                  </div>
+                  <div style={{ border: `1px solid ${dossier.published ? 'var(--status-complete)' : 'var(--color-gold)'}`, borderRadius: '3px', padding: '14px' }}>
+                    {dossier.published ? (
+                      <>
+                        <p style={{ fontSize: '13px', color: 'var(--color-text-primary)' }}>
+                          This article is live at <a href={`/topics/${dossier.slug}`} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--status-complete)' }}>/topics/{dossier.slug}</a>. Edits you make in the other steps show up on the live page straight away; there is nothing to re-publish.
+                        </p>
+                        <div className="flex items-center gap-2 flex-wrap mt-3">
+                          <ActionBtn onClick={unpublish} disabled={publishStatus === 'unpublishing…'} variant="danger">Unpublish</ActionBtn>
+                          {publishStatus && <StatusMsg msg={publishStatus} />}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p style={{ fontSize: '13px', color: 'var(--color-text-primary)' }}>
+                          {requiredOk
+                            ? recommended.every((r) => r.ok) ? 'Everything is ready.' : 'Ready to publish. The recommended items above are still open; you can publish now and finish them later.'
+                            : 'Finish the required items above to publish.'}
+                        </p>
+                        <div className="flex items-center gap-2 flex-wrap mt-3">
+                          <ActionBtn onClick={publishOrUpdate} disabled={!requiredOk || publishStatus.endsWith('…')} variant="publish">
+                            {publishStatus === 'publishing…' ? 'Publishing…' : `↑ Publish to /topics/${slugInput.trim() || '…'}`}
+                          </ActionBtn>
+                          {publishStatus && <StatusMsg msg={publishStatus} />}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* ── OVERVIEW TAB ─────────────────────────────────────────────── */}
             {activeTab === 'overview' && (
@@ -1292,10 +1497,40 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                     <ActionBtn onClick={suggestSlug} disabled={slugSuggesting} variant="teal">
                       {slugSuggesting ? '…' : '✦ Suggest'}
                     </ActionBtn>
-                    <ActionBtn onClick={publishOrUpdate} disabled={!slugInput.trim() || publishStatus.endsWith('…')}>
-                      {dossier.published ? 'Update Slug' : 'Save Slug'}
-                    </ActionBtn>
+                    {dossier.published ? (
+                      <ActionBtn onClick={publishOrUpdate} disabled={!slugInput.trim() || slugInput.trim() === dossier.slug || publishStatus.endsWith('…')} title="Changes the live article's URL.">
+                        Change live URL
+                      </ActionBtn>
+                    ) : (
+                      <ActionBtn onClick={() => void saveSlug()} disabled={!slugInput.trim() || slugInput.trim() === dossier.slug || slugSaveMsg === 'saving…'} title="Saves the URL. Does not publish.">
+                        Save URL
+                      </ActionBtn>
+                    )}
+                    {slugSaveMsg && <StatusMsg msg={slugSaveMsg} />}
                   </div>
+                  <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: 'var(--color-text-tertiary)', marginTop: '4px' }}>
+                    {dossier.published ? `Live at /topics/${dossier.slug}` : `Will be /topics/${slugInput.trim() || '…'} once published.`}
+                  </p>
+                </div>
+
+                {/* Companion articles */}
+                <div>
+                  <label style={{ display: 'block', fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', marginBottom: '6px' }}>
+                    Companion articles
+                  </label>
+                  <div className="flex gap-2 items-center">
+                    <input
+                      value={relatedInput ?? (dossier.related_slugs ?? []).join(', ')}
+                      onChange={(e) => setRelatedInput(e.target.value)}
+                      placeholder="Paste article URLs or slugs, comma-separated"
+                      style={{ flex: 1, maxWidth: '520px', background: 'var(--color-ground)', border: '1px solid var(--color-border)', borderRadius: '3px', padding: '6px 10px', fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--color-text-primary)', outline: 'none' }}
+                    />
+                    <ActionBtn onClick={() => void saveRelated()} disabled={relatedInput === null || relatedMsg === 'saving…'}>Save</ActionBtn>
+                    {relatedMsg && <StatusMsg msg={relatedMsg} />}
+                  </div>
+                  <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: 'var(--color-text-tertiary)', marginTop: '4px' }}>
+                    Shown first under &quot;Related research&quot; on this article, and this article shows on theirs.
+                  </p>
                 </div>
 
                 {/* Featured toggle */}
@@ -1759,101 +1994,147 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                   </p>
                 )}
                 {images !== null && images.length > 0 && (() => {
-                  const suggested = images.filter((i) => i.status === 'suggested');
-                  const approved  = images.filter((i) => i.status === 'approved');
-                  const held      = images.filter((i) => i.status === 'pending_review');
-                  const sections: Array<{ label: string; items: TopicImage[] }> = [
-                    { label: `Approved (${approved.length})`, items: approved },
-                    { label: `Suggested (${suggested.length})`, items: suggested },
-                    { label: `Needs review, AI could not judge (${held.length})`, items: held },
-                  ].filter((s) => s.items.length > 0);
-                  return sections.map((section) => (
-                    <div key={section.label}>
-                      <MonoLabel>{section.label}</MonoLabel>
-                      <div className="space-y-2 mt-2">
-                        {section.items.map((img) => (
-                          <div key={img.id} style={{ display: 'flex', gap: '12px', border: '1px solid var(--color-border)', background: 'var(--color-ground-light)', borderRadius: '3px', padding: '10px', alignItems: 'flex-start' }}>
-                            {(img.thumbnail_url || img.image_url) && (
-                              <button
-                                onClick={() => setModalImage(img)}
-                                title="Click to enlarge and see prompt + context"
-                                style={{ position: 'relative', padding: 0, border: 0, background: 'none', cursor: 'zoom-in', flexShrink: 0, borderRadius: '2px', overflow: 'hidden' }}
+                  const pl = pagePlacement(images);
+                  const locationOf = (img: TopicImage): ImageLocation =>
+                    SLOTS.find((sl) => pl[sl]?.id === img.id) ?? (pl.gallery.some((g) => g.id === img.id) ? 'gallery' : 'off');
+                  const offPage = images
+                    .filter((i) => isPageCandidate(i) && locationOf(i) === 'off')
+                    .sort((a, b) => Number(b.status === 'pending_review') - Number(a.status === 'pending_review') || (b.quality_score ?? 0) - (a.quality_score ?? 0));
+                  const socialGraphics = images.filter((i) => !isPageCandidate(i));
+                  const smallMono = { fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: 'var(--color-text-tertiary)' } as const;
+
+                  const imageCard = (img: TopicImage) => {
+                    const loc = locationOf(img);
+                    return (
+                      <div key={img.id} style={{ display: 'flex', gap: '12px', border: `1px solid ${loc === 'off' ? 'var(--color-border)' : 'var(--color-gold)'}`, background: 'var(--color-ground-light)', borderRadius: '3px', padding: '10px', alignItems: 'flex-start' }}>
+                        {(img.thumbnail_url || img.image_url) && (
+                          <button
+                            onClick={() => setModalImage(img)}
+                            title="Click to enlarge and see prompt + context"
+                            style={{ position: 'relative', padding: 0, border: 0, background: 'none', cursor: 'zoom-in', flexShrink: 0, borderRadius: '2px', overflow: 'hidden' }}
+                          >
+                            <img
+                              src={img.cropped_url || img.thumbnail_url || img.image_url}
+                              alt={img.title}
+                              style={{ width: '120px', height: '80px', objectFit: 'cover', display: 'block', borderRadius: '2px' }}
+                            />
+                            <span style={{ position: 'absolute', bottom: 2, right: 2, background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: '9px', lineHeight: 1, padding: '2px 3px', borderRadius: '2px' }}>⤢</span>
+                          </button>
+                        )}
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <p style={{ fontFamily: 'var(--font-sans)', fontSize: '12px', fontWeight: 500, color: 'var(--color-text-primary)', marginBottom: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {img.title}
+                          </p>
+                          <p style={{ ...smallMono, marginBottom: '4px' }}>
+                            {img.source}{img.width && img.height ? ` · ${img.width}×${img.height}` : ''}{img.quality_score ? ` · Q${img.quality_score}` : ''}
+                            {img.status === 'pending_review' && <span style={{ color: 'var(--status-running)' }}> · AI couldn&apos;t judge this one, check it yourself</span>}
+                          </p>
+                          {img.gemini_caption && (
+                            <p style={{ fontFamily: 'var(--font-sans)', fontSize: 'var(--admin-label)', color: 'var(--color-text-secondary)', fontStyle: 'italic', marginBottom: '4px' }}>{img.gemini_caption}</p>
+                          )}
+                          {img.curator_version === 2 && (
+                            <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', marginBottom: '4px',
+                              color: img.accuracy_verdict === 'match' ? 'var(--status-complete)' : img.accuracy_verdict === 'partial' ? 'var(--color-text-secondary)' : 'var(--color-text-tertiary)' }}>
+                              {(img.tier ?? 'untiered').toUpperCase()}
+                              {img.is_real_object === false ? ' · not a real object' : ''}
+                              {img.depicted_culture ? ` · ${img.depicted_culture}` : ''}
+                              {img.depicted_period ? ` · ${img.depicted_period}` : ''}
+                              {img.accuracy_verdict ? ` · accuracy: ${img.accuracy_verdict}` : ''}
+                              {img.accuracy_reason ? ` — ${img.accuracy_reason}` : ''}
+                            </p>
+                          )}
+                          <div className="flex gap-2 flex-wrap items-center mt-1">
+                            <label style={{ ...smallMono, display: 'flex', alignItems: 'center', gap: '6px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                              Shows on page:
+                              <select
+                                value={loc}
+                                onChange={(e) => void moveImage(img.id, e.target.value as ImageLocation)}
+                                disabled={placementMsg === 'saving…'}
+                                style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: loc === 'off' ? 'var(--color-text-secondary)' : 'var(--color-gold)', background: 'var(--color-ground)', border: `1px solid ${loc === 'off' ? 'var(--color-border)' : 'var(--color-gold)'}`, borderRadius: '3px', padding: '4px 6px', textTransform: 'none', letterSpacing: 0 }}
                               >
-                                <img
-                                  src={img.cropped_url || img.thumbnail_url || img.image_url}
-                                  alt={img.title}
-                                  style={{ width: '80px', height: '60px', objectFit: 'cover', display: 'block', borderRadius: '2px' }}
-                                />
-                                <span style={{ position: 'absolute', bottom: 2, right: 2, background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: '9px', lineHeight: 1, padding: '2px 3px', borderRadius: '2px' }}>⤢</span>
-                              </button>
+                                {(['off', ...SLOTS, 'gallery'] as ImageLocation[]).map((o) => (
+                                  <option key={o} value={o} disabled={o === 'hero' && img.tier === 'illustration'}>
+                                    {LOCATION_LABEL[o]}{o === 'hero' && img.tier === 'illustration' ? ' (not for illustrations)' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            {img.gemini_tweaks && img.gemini_tweaks.includes('crop:') && (
+                              <ActionBtn onClick={() => applyCrop(img)} disabled={cropStatus[img.id] === 'cropping…'}>
+                                {cropStatus[img.id] ?? '✂ Apply Crop Hint'}
+                              </ActionBtn>
                             )}
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <p style={{ fontFamily: 'var(--font-sans)', fontSize: '12px', fontWeight: 500, color: 'var(--color-text-primary)', marginBottom: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {img.title}
+                            {loc === 'off' && (
+                              <ActionBtn onClick={() => updateImage(img.id, { status: 'rejected' })} title="Remove from this list. It will not be suggested again.">
+                                ✕ Discard
+                              </ActionBtn>
+                            )}
+                            {img.source_page_url && (
+                              <a href={img.source_page_url} target="_blank" rel="noopener noreferrer"
+                                style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', textDecoration: 'none', border: '1px solid var(--color-border)', padding: '5px 10px', borderRadius: '3px' }}>
+                                Source →
+                              </a>
+                            )}
+                          </div>
+                          {img.license && (
+                            <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: img.license.toLowerCase().includes('public domain') ? 'var(--status-complete)' : 'var(--color-text-tertiary)', marginTop: '4px' }}>
+                              {img.license}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  };
+
+                  return (
+                    <>
+                      <div>
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <MonoLabel>On the page, top to bottom</MonoLabel>
+                          {placementMsg && <StatusMsg msg={placementMsg} />}
+                        </div>
+                        <p style={{ ...smallMono, marginTop: '4px' }}>
+                          This is exactly what readers see. The article opens in Overview, which shows only the hero; everything below the hero appears when a reader switches to Deep Dive. Use the &quot;Shows on page&quot; menu on any image to put it in a spot; whatever was there swaps to the image&apos;s old spot.
+                        </p>
+                        <div className="space-y-3 mt-3">
+                          {SLOTS.map((sl) => (
+                            <div key={sl}>
+                              <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-gold)', marginBottom: '4px' }}>
+                                {SLOT_INFO[sl].label} <span style={{ color: 'var(--color-text-tertiary)', textTransform: 'none', letterSpacing: 0 }}>· {SLOT_INFO[sl].where}</span>
                               </p>
-                              <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: 'var(--color-text-tertiary)', marginBottom: '4px' }}>
-                                {img.source}{img.width && img.height ? ` · ${img.width}×${img.height}` : ''}{img.quality_score ? ` · Q${img.quality_score}` : ''}
-                              </p>
-                              {img.gemini_caption && (
-                                <p style={{ fontFamily: 'var(--font-sans)', fontSize: 'var(--admin-label)', color: 'var(--color-text-secondary)', fontStyle: 'italic', marginBottom: '4px' }}>{img.gemini_caption}</p>
-                              )}
-                              {img.curator_version === 2 && (
-                                <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', marginBottom: '4px',
-                                  color: img.accuracy_verdict === 'match' ? 'var(--status-complete)' : img.accuracy_verdict === 'partial' ? 'var(--color-text-secondary)' : 'var(--color-text-tertiary)' }}>
-                                  {(img.tier ?? 'untiered').toUpperCase()}
-                                  {img.is_real_object === false ? ' · not a real object' : ''}
-                                  {img.depicted_culture ? ` · ${img.depicted_culture}` : ''}
-                                  {img.depicted_period ? ` · ${img.depicted_period}` : ''}
-                                  {img.accuracy_verdict ? ` · accuracy: ${img.accuracy_verdict}` : ''}
-                                  {img.accuracy_reason ? ` — ${img.accuracy_reason}` : ''}
-                                </p>
-                              )}
-                              {img.gemini_tweaks && img.gemini_tweaks.includes('crop:') && (
-                                <div style={{ marginBottom: '4px' }}>
-                                  <ActionBtn onClick={() => applyCrop(img)} disabled={cropStatus[img.id] === 'cropping…'}>
-                                    {cropStatus[img.id] ?? '✂ Apply Crop Hint'}
-                                  </ActionBtn>
+                              {pl[sl] ? imageCard(pl[sl]) : (
+                                <div style={{ ...smallMono, border: '1px dashed var(--color-border)', borderRadius: '3px', padding: '14px 10px' }}>
+                                  Empty. Pick an image below and choose &quot;{LOCATION_LABEL[sl]}&quot;.
                                 </div>
                               )}
-                              <div className="flex gap-2 flex-wrap mt-1">
-                                {(img.status === 'suggested' || img.status === 'pending_review') && (
-                                  <ActionBtn onClick={() => updateImage(img.id, { status: 'approved' })} variant="gold">
-                                    ✓ Approve
-                                  </ActionBtn>
-                                )}
-                                {img.status === 'pending_review' && (
-                                  <ActionBtn onClick={() => updateImage(img.id, { status: 'rejected' })}>
-                                    ✕ Reject
-                                  </ActionBtn>
-                                )}
-                                {img.status === 'approved' && (
-                                  <ActionBtn onClick={() => updateImage(img.id, { status: 'suggested' })}>
-                                    ↩ Unset
-                                  </ActionBtn>
-                                )}
-                                {img.tier !== 'illustration' && (
-                                  <ActionBtn onClick={() => updateImage(img.id, { featured: !img.featured })} variant={img.featured ? 'gold' : 'default'}>
-                                    {img.featured ? '★ Hero' : '☆ Set Hero'}
-                                  </ActionBtn>
-                                )}
-                                {img.source_page_url && (
-                                  <a href={img.source_page_url} target="_blank" rel="noopener noreferrer"
-                                    style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', textDecoration: 'none', border: '1px solid var(--color-border)', padding: '5px 10px', borderRadius: '3px' }}>
-                                    Source →
-                                  </a>
-                                )}
-                              </div>
-                              {img.license && (
-                                <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: img.license.toLowerCase().includes('public domain') ? 'var(--status-complete)' : 'var(--color-text-tertiary)', marginTop: '4px' }}>
-                                  {img.license}
-                                </p>
-                              )}
                             </div>
-                          </div>
-                        ))}
+                          ))}
+                          {pl.gallery.length > 0 && (
+                            <div>
+                              <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-gold)', marginBottom: '4px' }}>
+                                Primary Sources gallery ({pl.gallery.length}) <span style={{ color: 'var(--color-text-tertiary)', textTransform: 'none', letterSpacing: 0 }}>· Deep Dive view only, small grid near the end</span>
+                              </p>
+                              <div className="space-y-2">{pl.gallery.map(imageCard)}</div>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ));
+
+                      {offPage.length > 0 && (
+                        <div>
+                          <MonoLabel>Not on the page ({offPage.length})</MonoLabel>
+                          <p style={{ ...smallMono, marginTop: '4px' }}>Candidates from searches and AI generation. Readers don&apos;t see these.</p>
+                          <div className="space-y-2 mt-2">{offPage.map(imageCard)}</div>
+                        </div>
+                      )}
+
+                      {socialGraphics.length > 0 && (
+                        <p style={smallMono}>
+                          {socialGraphics.length} social graphic{socialGraphics.length === 1 ? '' : 's'} for this topic {socialGraphics.length === 1 ? 'is' : 'are'} used for social posts only and never shown in the article. Manage them in the Social tab.
+                        </p>
+                      )}
+                    </>
+                  );
                 })()}
               </div>
             )}
@@ -1944,10 +2225,20 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                               {(e.status === 'draft' || e.status === 'published') && e.slug && (
                                 <a href={`${g.publicBase}/${e.slug}`} target="_blank" rel="noopener noreferrer"
                                   style={{ ...linkStyle, color: e.status === 'draft' ? 'var(--color-teal)' : 'var(--status-complete)', border: `1px solid ${e.status === 'draft' ? 'var(--color-teal)' : 'var(--status-complete)'}` }}>
-                                  {e.status === 'draft' ? 'Preview draft →' : 'View →'}
+                                  {e.status === 'draft' ? 'Preview draft →' : 'View live →'}
                                 </a>
                               )}
-                              {phase !== 'running' && <ActionBtn onClick={() => skipEntity(g.type, e.id)} variant="danger">Skip</ActionBtn>}
+                              {e.status === 'draft' && (
+                                <ActionBtn onClick={() => void setEntityPublished(g.type, e.id, true)} disabled={Boolean(entityStatuses[e.id])} variant="gold" title="Make this profile public and linkable from dossiers.">
+                                  {entityStatuses[e.id] ?? 'Publish'}
+                                </ActionBtn>
+                              )}
+                              {e.status === 'published' && (
+                                <ActionBtn onClick={() => void setEntityPublished(g.type, e.id, false)} disabled={Boolean(entityStatuses[e.id])} title="Take this profile off the public site (back to draft).">
+                                  {entityStatuses[e.id] ?? 'Unpublish'}
+                                </ActionBtn>
+                              )}
+                              {phase !== 'running' && e.status !== 'published' && <ActionBtn onClick={() => skipEntity(g.type, e.id)} variant="danger">Skip</ActionBtn>}
                             </div>
                           </div>
                         );
@@ -2146,59 +2437,26 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
               </div>
             )}
 
+            {/* Next step */}
+            {(() => {
+              const idx = STEPS.findIndex((st) => st.id === activeTab);
+              const following = STEPS[idx + 1];
+              const target = nextStep && nextStep !== activeTab ? nextStep : following && following.id !== 'settings' ? following.id : null;
+              if (!target) return null;
+              const t = STEPS.find((st) => st.id === target)!;
+              return (
+                <div className="flex items-center justify-end gap-3" style={{ marginTop: '32px', paddingTop: '16px', borderTop: '1px solid var(--color-border)' }}>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: 'var(--color-text-tertiary)' }}>
+                    {target === nextStep ? 'Suggested next' : 'Next'}
+                  </span>
+                  <ActionBtn onClick={() => { setActiveTab(target); window.scrollTo({ top: 0 }); }} variant="gold">
+                    {STEPS.findIndex((st) => st.id === target) + 1}. {t.label} →
+                  </ActionBtn>
+                </div>
+              );
+            })()}
           </div>
 
-          {/* Right panel: Publish Readiness Checklist */}
-          <div
-            style={{
-              width: '220px',
-              flexShrink: 0,
-              borderLeft: '1px solid var(--color-border)',
-              padding: '24px 16px',
-              position: 'sticky',
-              top: 0,
-              height: '100vh',
-              overflowY: 'auto',
-              background: 'var(--color-ground-light)',
-            }}
-          >
-            <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', marginBottom: '12px' }}>
-              Publish Readiness
-            </p>
-            <ReadinessChecklist items={checklist} />
-            {checklist.length > 0 && (
-              <div style={{ marginTop: '16px', padding: '8px 10px', background: allPass ? 'var(--status-complete-bg)' : 'var(--color-ground)', border: `1px solid ${allPass ? 'var(--status-complete)' : 'var(--color-border)'}`, borderRadius: '3px' }}>
-                <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: allPass ? 'var(--status-complete)' : 'var(--color-text-tertiary)' }}>
-                  {allPass ? 'All systems go.' : 'Review items above before publishing.'}
-                </p>
-              </div>
-            )}
-
-            {/* Quick links */}
-            <div style={{ marginTop: '24px', borderTop: '1px solid var(--color-border)', paddingTop: '16px' }}>
-              <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', marginBottom: '8px' }}>
-                Actions
-              </p>
-              {[
-                ['overview',  'Edit Overview'],
-                ['research',  'Research'],
-                ['media',     'Media'],
-                ['entities',  'Entities'],
-                ['audio',     'Audio'],
-                ['social',    'Social'],
-              ].map(([tab, label]) => (
-                <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab as WorkshopTab)}
-                  style={{ display: 'block', width: '100%', textAlign: 'left', fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: activeTab === tab ? 'var(--color-gold)' : 'var(--color-text-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', padding: '3px 0', transition: 'color 0.1s' }}
-                  onMouseEnter={(e) => { if (activeTab !== tab) (e.currentTarget as HTMLButtonElement).style.color = 'var(--color-text-primary)'; }}
-                  onMouseLeave={(e) => { if (activeTab !== tab) (e.currentTarget as HTMLButtonElement).style.color = 'var(--color-text-secondary)'; }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
       </AdminShell>
     </div>

@@ -18,23 +18,38 @@ interface RelatedDossier {
 }
 
 export async function RelatedResearch({ currentSlug, traditions }: RelatedResearchProps) {
-  if (traditions.length === 0) return null;
-
   const supabase = createServerSupabaseClient();
 
-  const { data: rows } = await supabase
-    .from('topic_dossiers')
-    .select('topic, slug, title, summary, synthesized_output')
-    .eq('published', true)
-    .neq('slug', currentSlug)
-    .limit(30);
+  // Hand-picked companions (related_slugs) link both ways and always come first.
+  const [{ data: self }, { data: pinnedBack }, { data: rows }] = await Promise.all([
+    supabase.from('topic_dossiers').select('related_slugs').eq('slug', currentSlug).maybeSingle(),
+    supabase.from('topic_dossiers').select('slug').eq('published', true).contains('related_slugs', [currentSlug]),
+    supabase
+      .from('topic_dossiers')
+      .select('topic, slug, title, summary, synthesized_output')
+      .eq('published', true)
+      .neq('slug', currentSlug)
+      .limit(30),
+  ]);
+  const pinned = new Set<string>([
+    ...((self?.related_slugs as string[] | null) ?? []),
+    ...(pinnedBack ?? []).map((r) => r.slug as string),
+  ]);
+  pinned.delete(currentSlug);
 
-  if (!rows || rows.length === 0) return null;
+  // The overlap scan above is capped, so fetch pinned rows explicitly.
+  const missing = [...pinned].filter((sl) => !(rows ?? []).some((r) => r.slug === sl));
+  const { data: pinnedRows } = missing.length
+    ? await supabase.from('topic_dossiers').select('topic, slug, title, summary, synthesized_output').eq('published', true).in('slug', missing)
+    : { data: [] };
+  const allRows = [...(rows ?? []), ...(pinnedRows ?? [])];
+
+  if (allRows.length === 0 || (traditions.length === 0 && pinned.size === 0)) return null;
 
   // Compute overlap score
   const currentSet = new Set(traditions.map((t) => t.toLowerCase()));
 
-  const candidates: RelatedDossier[] = rows
+  const candidates: RelatedDossier[] = allRows
     .map((row) => {
       const output = row.synthesized_output as SynthesizedOutput | null;
       if (!output) return null;
@@ -51,8 +66,8 @@ export async function RelatedResearch({ currentSlug, traditions }: RelatedResear
         imageUrl: null as string | null,
       };
     })
-    .filter((r): r is RelatedDossier => r !== null && r.overlap > 0)
-    .sort((a, b) => b.overlap - a.overlap || b.score - a.score)
+    .filter((r): r is RelatedDossier => r !== null && (r.overlap > 0 || pinned.has(r.slug)))
+    .sort((a, b) => Number(pinned.has(b.slug)) - Number(pinned.has(a.slug)) || b.overlap - a.overlap || b.score - a.score)
     .slice(0, 4);
 
   if (candidates.length === 0) return null;

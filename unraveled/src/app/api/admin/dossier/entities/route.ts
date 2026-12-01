@@ -4,8 +4,8 @@
  *   Queries both source_session_id stubs and people_topics/institution_topics links.
  *
  * POST /api/admin/dossier/entities
- *   Body: { type: 'person'|'institution', id: string, action: 'draft'|'skip' }
- *   Promotes a needs_review entity to draft, or archives it.
+ *   Body: { type: 'person'|'institution', id: string, action: 'draft'|'publish'|'skip' }
+ *   Moves an entity to draft or published, or archives it.
  *
  * PUT /api/admin/dossier/entities
  *   Body: { session_id: string, topic: string }
@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json() as { type: 'person' | 'institution'; id: string; action: 'draft' | 'skip' };
+  const body = await req.json() as { type: 'person' | 'institution'; id: string; action: 'draft' | 'publish' | 'skip' };
   const { type, id, action } = body;
 
   if (!type || !id || !action) {
@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
   }
 
   const supabase = createServerSupabaseClient();
-  const newStatus = action === 'draft' ? 'draft' : 'archived';
+  const newStatus = action === 'publish' ? 'published' : action === 'draft' ? 'draft' : 'archived';
   const table = type === 'person' ? 'people' : 'institutions';
 
   const { error } = await supabase
