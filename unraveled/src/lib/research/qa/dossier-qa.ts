@@ -359,7 +359,9 @@ export function planRemovals(output: SynthesizedOutput, blockers: QaIssue[]): { 
   const sentenceDrops: [string, string][] = [];
 
   for (const i of blockers) {
-    if (!['factual', 'unsupported', 'off_topic', 'contradiction'].includes(i.kind)) return null;
+    // Content problems and leftover internals (method names, meta-talk) can be
+    // removed; structural ones (truncation, missing fields, citations) cannot.
+    if (!['factual', 'unsupported', 'off_topic', 'contradiction', 'artifact', 'self_reference'].includes(i.kind)) return null;
     const arr = i.path.match(ARRAY_ITEM) ?? (i.path.match(LEGENDARY) ? [i.path, 'legendary_patterns', i.path.match(LEGENDARY)![1]] : null);
     const map = i.path.match(MAP_ENTRY);
     if (arr) {

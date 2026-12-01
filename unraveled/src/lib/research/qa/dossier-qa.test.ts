@@ -65,3 +65,13 @@ describe('planRemovals', () => {
     expect(planRemovals(out(), [0, 1].map((n) => ({ path: `key_findings.${n}.finding`, kind: 'factual' as const, severity: 'high' as const, issue: 'x' })))).toBeNull();
   });
 });
+
+describe('planRemovals (internals)', () => {
+  it('removes a per-tradition entry that still carries a pipeline method name', () => {
+    const o = { how_cultures_describe: { 'U.S. intelligence history': 'They fail the Control Text Test.', Other: 'Fine.' } } as unknown as SynthesizedOutput;
+    const plan = planRemovals(o, [{ path: 'how_cultures_describe.U.S. intelligence history', kind: 'artifact', severity: 'high', excerpt: 'Control Text Test', issue: 'x' }]);
+    expect(plan).not.toBeNull();
+    plan!.apply();
+    expect(Object.keys(o.how_cultures_describe as object)).toEqual(['Other']);
+  });
+});
