@@ -22,6 +22,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { xApiAvailable, postTweet, uploadMedia } from '@/lib/external/x-api';
 import { articleUrlFor, selectedImageUrls, tagArticleLinks } from '@/lib/social/buffer-queue';
+import { recordPublishedPost } from '@/lib/social/published-posts';
 
 export const maxDuration = 60;
 
@@ -143,6 +144,7 @@ export async function GET(req: NextRequest) {
         })
         .eq('id', piece.id);
 
+      await recordPublishedPost(supabase, { topic: piece.topic, platform: 'x', contentPieceId: piece.id, platformPostId: postedIds[0] });
       results.push({ id: piece.id, ok: true, url: tweetUrl });
       console.log(`[social-cron] X ${isThread ? 'thread' : 'post'} published → ${tweetUrl}`);
 

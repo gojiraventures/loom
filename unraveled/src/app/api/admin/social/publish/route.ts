@@ -14,6 +14,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { recordPublishedPost } from '@/lib/social/published-posts';
 import { xApiAvailable, uploadMedia, postTweet, postThread, deleteTweet } from '@/lib/external/x-api';
 
 export const maxDuration = 60;
@@ -140,6 +141,8 @@ export async function POST(req: NextRequest) {
       scheduled_at: new Date().toISOString(),
     })
     .eq('id', body.piece_id);
+
+  await recordPublishedPost(supabase, { topic: piece.topic, platform: 'x', contentPieceId: piece.id, platformPostId: tweetIds[0] });
 
   return NextResponse.json({
     ok: true,

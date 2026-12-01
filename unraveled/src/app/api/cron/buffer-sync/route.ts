@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { getBufferPostStatus } from '@/lib/external/buffer-api';
+import { recordPublishedPost } from '@/lib/social/published-posts';
 
 export const maxDuration = 60;
 
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
   // Find all scheduled pieces that have been handed off to Buffer
   const { data: pieces, error } = await supabase
     .from('social_content_pieces')
-    .select('id, platform, supplementary')
+    .select('id, topic, platform, supplementary')
     .eq('status', 'scheduled')
     .not('supplementary->buffer_post_id', 'is', null);
 
@@ -57,6 +58,7 @@ export async function GET(req: NextRequest) {
         })
         .eq('id', piece.id);
 
+      await recordPublishedPost(supabase, { topic: piece.topic, platform: piece.platform, contentPieceId: piece.id, platformPostId: bufferPostId });
       published++;
       console.log(`[buffer-sync] Marked ${piece.platform} piece ${piece.id} as published (Buffer post ${bufferPostId})`);
     } else if (bufferStatus === 'error') {

@@ -171,33 +171,61 @@ export async function deleteBufferPost(postId: string): Promise<void> {
   }
 }
 
-// ── Get post status ───────────────────────────────────────────────────────────
+// ── Get post status / metrics ─────────────────────────────────────────────────
+// The current schema takes post(input: { id }) — the old post(id:) form errors,
+// which made every status check come back 'unknown'.
 
 const GET_POST_QUERY = `
-  query GetPost($id: String!) {
-    post(id: $id) {
+  query GetPost($input: PostInput!) {
+    post(input: $input) {
       id
       status
       sentAt
+      externalLink
+      metrics { type value }
     }
   }
 `;
 
 interface GetPostResult {
-  post: { id: string; status: string; sentAt?: string } | null;
+  post: {
+    id: string;
+    status: string;
+    sentAt?: string;
+    externalLink?: string | null;
+    metrics?: { type: string; value: number }[] | null;
+  } | null;
 }
 
-export type BufferPostStatus = 'sent' | 'scheduled' | 'draft' | 'error' | 'unknown';
+export type BufferPostStatus = 'sent' | 'scheduled' | 'sending' | 'draft' | 'error' | 'unknown';
+
+export interface BufferPostInfo {
+  status: BufferPostStatus;
+  externalLink: string | null;
+  /** metric type → value; Buffer refreshes these about once a day */
+  metrics: Record<string, number>;
+}
+
+export async function getBufferPost(postId: string): Promise<BufferPostInfo> {
+  const data = await gql<GetPostResult>(GET_POST_QUERY, { input: { id: postId } });
+  const raw = data.post?.status?.toLowerCase() ?? 'unknown';
+  const status: BufferPostStatus =
+    raw === 'sent' ? 'sent'
+    : raw === 'scheduled' ? 'scheduled'
+    : raw === 'sending' ? 'sending'
+    : raw === 'draft' || raw === 'needs_approval' ? 'draft'
+    : raw === 'error' ? 'error'
+    : 'unknown';
+  const metrics: Record<string, number> = {};
+  for (const m of data.post?.metrics ?? []) metrics[m.type] = m.value;
+  return { status, externalLink: data.post?.externalLink ?? null, metrics };
+}
 
 export async function getBufferPostStatus(postId: string): Promise<BufferPostStatus> {
   try {
-    const data = await gql<GetPostResult>(GET_POST_QUERY, { id: postId });
-    const status = data.post?.status?.toLowerCase() ?? 'unknown';
-    if (status === 'sent' || status === 'service_update_sent') return 'sent';
-    if (status === 'scheduled' || status === 'buffer') return 'scheduled';
-    if (status === 'error' || status === 'failed') return 'error';
-    return status as BufferPostStatus;
-  } catch {
+    return (await getBufferPost(postId)).status;
+  } catch (err) {
+    console.warn(`[buffer] status check failed for ${postId}:`, String(err));
     return 'unknown';
   }
 }

@@ -12,6 +12,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import Anthropic from '@anthropic-ai/sdk';
 import type { SynthesizedOutput } from '@/lib/research/types';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { engagementScore, type Engagement } from '@/lib/social/published-posts';
 
 export const maxDuration = 300;
 
@@ -44,7 +46,48 @@ SOCIAL WRITER voice (X/Twitter threads, short hooks):
 
 Return ONLY valid JSON — no markdown fences, no commentary.`;
 
-function buildPrompt(output: SynthesizedOutput, url: string): string {
+/**
+ * Our own best-performing recent posts, for the writer to learn format and
+ * hook style from. Empty until there are enough posts with metrics to mean
+ * anything.
+ */
+async function pastPerformanceBlock(supabase: SupabaseClient): Promise<string> {
+  const since = new Date(Date.now() - 120 * 86_400_000).toISOString();
+  const { data: posts } = await supabase
+    .from('social_published_posts')
+    .select('platform, content_piece_id, metrics')
+    .gte('published_at', since)
+    .not('metrics', 'eq', '{}');
+  const scored = (posts ?? [])
+    .map((p) => ({ ...p, score: engagementScore((p.metrics ?? {}) as Partial<Engagement>) }))
+    .filter((p) => p.score > 0);
+  if (scored.length < 5) return '';
+
+  const top = scored.sort((a, b) => b.score - a.score).slice(0, 6);
+  const { data: pieces } = await supabase
+    .from('social_content_pieces')
+    .select('id, content_type, text_content')
+    .in('id', top.map((p) => p.content_piece_id));
+  const byId = new Map((pieces ?? []).map((p) => [p.id, p]));
+  const lines = top
+    .map((p) => {
+      const piece = byId.get(p.content_piece_id);
+      if (!piece?.text_content) return null;
+      const m = p.metrics as Partial<Engagement>;
+      const text = piece.text_content.replace(/https?:\/\/\S+/g, '').trim().slice(0, 220);
+      return `- [${p.platform} · ${piece.content_type}] ${m.likes ?? 0} likes, ${m.reposts ?? 0} reposts, ${m.replies ?? 0} replies, ${m.bookmarks ?? 0} saves — "${text}"`;
+    })
+    .filter(Boolean);
+  if (lines.length === 0) return '';
+
+  return `
+
+OUR BEST-PERFORMING RECENT POSTS (other articles, ranked by engagement):
+${lines.join('\n')}
+Use these only to learn what kinds of hooks, formats and angles our audience responds to. Never copy their wording or carry over their claims. Every claim must still come from THIS article, at the confidence the article gives it — engagement never justifies overstating.`;
+}
+
+function buildPrompt(output: SynthesizedOutput, url: string, pastPerformance = ''): string {
   const surprises = (output.jaw_drop_layers ?? []).slice(0, 5);
   const voices = Object.entries(output.how_cultures_describe ?? {}).slice(0, 6);
   const openQs = (output.open_questions ?? []).slice(0, 5);
@@ -237,7 +280,7 @@ The instagram.advocate_skeptic_carousel slides must NOT declare a winner. Presen
 The launch thread must be 10 posts. Final post must contain the URL: ${url}
 ALL standalone X posts (surprise_posts, tradition_voice_posts, debate_posts, open_question_posts, score_reveal) must end with \n\n${url}
 HARD RULE: Every X text_content (body + \n\n + URL) must be ≤ 280 characters. The URL alone is ${urlLen} chars.
-HARD RULE: No raw convergence score numbers (e.g. "42/100") in X post text.
+HARD RULE: No raw convergence score numbers (e.g. "42/100") in X post text.${pastPerformance}
 Return ONLY the JSON object.`;
 }
 
@@ -367,19 +410,14 @@ export async function POST(req: NextRequest) {
   const slug = dossier.slug ?? topic.toLowerCase().replace(/\s+/g, '-');
   const url = `https://www.unraveledtruth.com/topics/${slug}`;
 
-  // Delete existing draft/rejected pieces (leave approved/scheduled/published)
-  await supabase
-    .from('social_content_pieces')
-    .delete()
-    .eq('topic', topic)
-    .in('status', ['draft', 'rejected']);
+  const pastPerformance = await pastPerformanceBlock(supabase).catch(() => '');
 
   // Generate all content with Claude
   const message = await anthropic.messages.create({
     model: 'claude-opus-4-6',
     max_tokens: 8192,
     system: SYSTEM,
-    messages: [{ role: 'user', content: buildPrompt(output, url) }],
+    messages: [{ role: 'user', content: buildPrompt(output, url, pastPerformance) }],
   });
 
   const raw = (message.content[0] as { type: string; text: string }).text.trim();
@@ -392,6 +430,15 @@ export async function POST(req: NextRequest) {
   }
 
   const pieces = normalizePieces(topic, generated);
+
+  // Replace old drafts only now that new content parsed — a failed generation
+  // used to leave the topic with no drafts at all.
+  // (approved/scheduled/published pieces are left alone)
+  await supabase
+    .from('social_content_pieces')
+    .delete()
+    .eq('topic', topic)
+    .in('status', ['draft', 'rejected']);
 
   const { data: inserted, error: insertErr } = await supabase
     .from('social_content_pieces')

@@ -215,6 +215,41 @@ export async function getMentions(userId: string, sinceId?: string): Promise<XTw
   }));
 }
 
+// ── Engagement metrics for our own tweets ──────────────────────────────────────
+// GET /2/tweets?ids=… (max 100 per call) with public_metrics.
+
+export interface TweetMetrics {
+  id: string;
+  like_count: number;
+  retweet_count: number;
+  reply_count: number;
+  quote_count: number;
+  bookmark_count: number;
+  impression_count: number;
+}
+
+export async function getTweetMetrics(ids: string[]): Promise<TweetMetrics[]> {
+  const out: TweetMetrics[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const data = await xGet<{
+      data?: { id: string; public_metrics?: Omit<TweetMetrics, 'id'> }[];
+    }>('tweets', { ids: ids.slice(i, i + 100).join(','), 'tweet.fields': 'public_metrics' });
+    for (const t of data.data ?? []) {
+      const m = t.public_metrics;
+      out.push({
+        id: t.id,
+        like_count: m?.like_count ?? 0,
+        retweet_count: m?.retweet_count ?? 0,
+        reply_count: m?.reply_count ?? 0,
+        quote_count: m?.quote_count ?? 0,
+        bookmark_count: m?.bookmark_count ?? 0,
+        impression_count: m?.impression_count ?? 0,
+      });
+    }
+  }
+  return out;
+}
+
 // ── Search for replies to a specific tweet ────────────────────────────────────
 
 export async function getReplies(tweetId: string): Promise<XTweetWithAuthor[]> {
