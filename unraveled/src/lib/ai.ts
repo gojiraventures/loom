@@ -1,5 +1,5 @@
+import { queryPerplexityLLM } from '@/lib/research/llm/perplexity';
 const ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages";
-const PERPLEXITY_API_URL = "https://api.perplexity.ai/chat/completions";
 const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
 const XAI_API_URL = "https://api.x.ai/v1/chat/completions";
 const GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
@@ -40,30 +40,14 @@ export async function queryAnthropic(
 export async function queryPerplexity(
   prompt: string
 ): Promise<AIResponse> {
-  const response = await fetch(PERPLEXITY_API_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.PERPLEXITY_API_KEY!}`,
-    },
-    body: JSON.stringify({
-      model: "sonar",
-      messages: [
-        {
-          role: "system",
-          content: "You are a fact-checking research assistant. Cite sources.",
-        },
-        { role: "user", content: prompt },
-      ],
-    }),
+  // Agent API (the old chat/completions endpoint now returns 403)
+  const res = await queryPerplexityLLM({
+    provider: "perplexity",
+    systemPrompt: "You are a fact-checking research assistant. Cite sources.",
+    userPrompt: prompt,
+    maxTokens: 4096,
   });
-
-  const data = await response.json();
-  if (data.error) throw new Error(`Perplexity API error: ${data.error.message ?? JSON.stringify(data.error)}`);
-  return {
-    content: data.choices?.[0]?.message?.content || "",
-    model: "perplexity",
-  };
+  return { content: res.text, model: "perplexity" };
 }
 
 export async function queryOpenAI(

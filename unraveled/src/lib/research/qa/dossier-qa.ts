@@ -193,11 +193,18 @@ function toIssue(f: RawFlag, validPaths: Set<string>): QaIssue | null {
 export async function modelIssues(d: DossierRow): Promise<QaIssue[]> {
   const fields = proseFields(d.synthesized_output).filter((f) => !f.isTitle || f.text.length > 40);
   const valid = new Set(fields.map((f) => f.path));
+  // Fail closed: a check that didn't run must never read as "no problems".
+  const failures: string[] = [];
   const results = await Promise.all([
-    ...chunkFields(fields).map((c) => factCheckChunk(d.title, c).catch((e) => { console.warn('[qa] fact-check chunk failed:', e.message); return [] as RawFlag[]; })),
-    contradictionCheck(d.title, fields).catch((e) => { console.warn('[qa] contradiction check failed:', e.message); return [] as RawFlag[]; }),
+    ...chunkFields(fields).map((c) => factCheckChunk(d.title, c).catch((e) => { failures.push(`fact-check: ${e.message}`); return [] as RawFlag[]; })),
+    contradictionCheck(d.title, fields).catch((e) => { failures.push(`contradiction check: ${e.message}`); return [] as RawFlag[]; }),
   ]);
-  return results.flat().map((f) => toIssue(f, valid)).filter((i): i is QaIssue => i !== null);
+  const issues = results.flat().map((f) => toIssue(f, valid)).filter((i): i is QaIssue => i !== null);
+  for (const msg of failures) {
+    console.warn('[qa]', msg.slice(0, 300));
+    issues.push({ path: '@checks', kind: 'missing', severity: 'high', issue: `A check failed to run, so the article is not verified: ${msg.slice(0, 200)}` });
+  }
+  return issues;
 }
 
 // ── Fixing ──────────────────────────────────────────────────────────────────
@@ -209,7 +216,8 @@ async function rewriteField(text: string, issues: QaIssue[]): Promise<string> {
     model: 'claude-opus-5-5',
     systemPrompt: `You are a precise copy editor. Apply ONLY the listed corrections to the text, making the smallest edits that resolve each one. Do not change anything else: keep every other sentence, fact, citation marker [n] and the overall length. Never add new sources, citation markers, facts or claims beyond what a correction states. If a correction says to remove something, remove it cleanly. Never use em dashes or en dashes. Never mention scores, confidence values, IDs, agents or the research process. Return ONLY the corrected text.`,
     userPrompt: `TEXT:\n${text}\n\nCORRECTIONS:\n${list}\n\nReturn the full corrected text.`,
-    maxTokens: Math.min(16000, Math.ceil(text.length / 2) + 2048),
+    // Generous: the model may reason before answering, and a cut-off reply is discarded
+    maxTokens: Math.min(32000, Math.ceil(text.length / 2) + 8000),
     temperature: 0.1,
   });
   const out = (res.text ?? '').trim();
@@ -283,7 +291,7 @@ async function fillMissing(d: DossierRow): Promise<void> {
       model: 'claude-opus-5-5',
       systemPrompt: 'Write the single driving question for a research article: one sentence, under 30 words, ending in a question mark, that names the real tension the article investigates. Only ask what the article actually addresses. No em or en dashes. Return only the question.',
       userPrompt: `Title: ${d.title}\n\nSummary:\n${summary.slice(0, 3000)}`,
-      maxTokens: 200,
+      maxTokens: 4000,
       temperature: 0.4,
     });
     const q = stripTypographicDashes(r.text.trim().replace(/^["']|["']$/g, ''));
@@ -295,7 +303,7 @@ async function fillMissing(d: DossierRow): Promise<void> {
       model: 'claude-opus-5-5',
       systemPrompt: 'Write a quick brief: a 250 to 350 word summary a busy reader can absorb in 90 seconds. Confident, precise, no filler. Lead with the most important finding. Only state what the summary supports. Never use em or en dashes. Never mention scores, confidence values, IDs, agents or how the research was produced. Return only the text.',
       userPrompt: `Title: ${d.title}\n\nSummary:\n${summary}\n\nKey findings:\n${(d.synthesized_output.key_findings ?? []).map((k) => `- ${k.finding}`).join('\n')}`,
-      maxTokens: 1500,
+      maxTokens: 8000,
       temperature: 0.4,
     });
     const brief = stripPipelineArtifacts(stripTypographicDashes(r.text.trim()));

@@ -208,16 +208,16 @@ async function checkPerplexity(): Promise<ServiceStatus> {
     usedFor: 'Fact-checking (Sonar lineage)',
     detail: '',
     checkedAt,
-    expectedModels: [{ model: 'sonar-pro', present: false }],
+    expectedModels: [{ model: 'perplexity/sonar', present: false }],
   };
   if (!key) return { ...base, detail: 'PERPLEXITY_API_KEY is not set' };
 
   try {
-    // No models list endpoint — send a minimal 1-token completion to verify auth + model.
-    const { res, ms } = await timedFetch('https://api.perplexity.ai/chat/completions', {
+    // No models list endpoint: send a minimal Agent API request to verify auth + model.
+    const { res, ms } = await timedFetch('https://api.perplexity.ai/v1/agent', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'sonar-pro', messages: [{ role: 'user', content: 'ping' }], max_tokens: 16 }),
+      body: JSON.stringify({ model: 'perplexity/sonar', input: 'ping', max_output_tokens: 16 }),
     });
     const text = await res.text();
     if (!res.ok) {
@@ -229,7 +229,7 @@ async function checkPerplexity(): Promise<ServiceStatus> {
         ...base,
         httpStatus: res.status,
         latencyMs: ms,
-        detail: modelGone ? `sonar-pro rejected — possible deprecation: ${msg}` : `HTTP ${res.status}: ${msg}`,
+        detail: modelGone ? `perplexity/sonar rejected — possible deprecation: ${msg}` : `HTTP ${res.status}: ${msg}`,
       };
     }
     return {
@@ -237,7 +237,7 @@ async function checkPerplexity(): Promise<ServiceStatus> {
       ok: true,
       httpStatus: res.status,
       latencyMs: ms,
-      expectedModels: [{ model: 'sonar-pro', present: true }],
+      expectedModels: [{ model: 'perplexity/sonar', present: true }],
       detail: 'Reachable · sonar-pro responding',
     };
   } catch (err) {

@@ -27,10 +27,13 @@ export async function queryClaude(request: LLMRequest): Promise<LLMResponse> {
 
   // Use streaming so long responses don't hit SDK or platform timeouts.
   // Extended output beta allows up to 64k output tokens for large synthesis jobs.
+  const model = request.model ?? 'claude-sonnet-4-6';
+  // Newer models (Claude 5 family) reject the temperature parameter.
+  const acceptsTemperature = !/^claude-(opus|sonnet|fable)-5/.test(model);
   const stream = ai.messages.stream({
-    model: request.model ?? 'claude-sonnet-4-6',
+    model,
     max_tokens: request.maxTokens ?? 8192,
-    temperature: request.temperature ?? 0.4,
+    ...(acceptsTemperature ? { temperature: request.temperature ?? 0.4 } : {}),
     system: systemPrompt,
     messages: [{ role: 'user', content: userPrompt }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
