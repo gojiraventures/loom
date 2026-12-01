@@ -48,6 +48,15 @@ export interface DossierRow {
   synthesized_output: SynthesizedOutput;
   quick_brief: string | null;
   driving_question: string | null;
+  editorial_review?: { qa_best?: QaBest } | null;
+}
+
+/** Best version seen across rounds (fewest blockers), so a round can't leave things worse. */
+interface QaBest {
+  blockers: number;
+  synthesized_output: SynthesizedOutput;
+  quick_brief: string | null;
+  issues: QaIssue[];
 }
 
 // ── Prose field access ───────────────────────────────────────────────────────
@@ -398,7 +407,7 @@ async function loadDossier(topic: string): Promise<DossierRow> {
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('topic_dossiers')
-    .select('id, topic, title, slug, published, synthesized_output, quick_brief, driving_question')
+    .select('id, topic, title, slug, published, synthesized_output, quick_brief, driving_question, editorial_review')
     .eq('topic', topic)
     .single();
   if (error || !data) throw new Error(`QA: dossier "${topic}" not found`);
@@ -426,8 +435,15 @@ export async function runQaRound(topic: string, round: number, maxRounds: number
   const det = deterministicIssues(d);
   const model = await modelIssues(d);
   let remaining = [...det, ...model];
-  const blockers = remaining.filter(blocking);
+  let blockers = remaining.filter(blocking);
   log.push(`round ${round}: ${det.length} deterministic, ${model.length} model (${blockers.length} blocking)`);
+
+  // Remember the best reviewed version (fewest blockers). Fixes can introduce
+  // new errors; the final round falls back to the best version, never worse.
+  const prevBest = round > 1 ? d.editorial_review?.qa_best : undefined;
+  const best: QaBest = prevBest && prevBest.blockers <= blockers.length
+    ? prevBest
+    : { blockers: blockers.length, synthesized_output: structuredClone(d.synthesized_output), quick_brief: d.quick_brief, issues: remaining };
 
   // Pass as soon as a full review finds nothing blocking. (A fresh extra
   // review after that would always surface some new nit on a long article.)
@@ -445,8 +461,16 @@ export async function runQaRound(topic: string, round: number, maxRounds: number
       : remaining.filter((i) => blocking(i) || i.kind === 'truncated' || i.kind === 'dash');
     const changed = await applyFixes(d, toFix);
     log.push(`round ${round}: applied fixes to ${changed} field(s)`);
-    await save(d, remaining, false, true);
+    await save(d, remaining, false, true, best);
     return { passed: false, done: false, remaining, log };
+  }
+
+  if (best.blockers < blockers.length) {
+    log.push(`reverted to the best earlier version (${best.blockers} blocking instead of ${blockers.length})`);
+    d.synthesized_output = best.synthesized_output;
+    d.quick_brief = best.quick_brief;
+    remaining = best.issues;
+    blockers = remaining.filter(blocking);
   }
 
   // Final round. Last resort when rewriting can't satisfy the fact-checker
@@ -484,7 +508,7 @@ export async function runDossierQa(topic: string, { maxRounds = 6 } = {}): Promi
 }
 
 /** inProgress: more rounds are coming, so the article reads as 'running', not failed. */
-async function save(d: DossierRow, issues: QaIssue[], passed: boolean, inProgress = false): Promise<void> {
+async function save(d: DossierRow, issues: QaIssue[], passed: boolean, inProgress = false, best?: QaBest): Promise<void> {
   const supabase = createServerSupabaseClient();
   const review = {
     reviewed_at: new Date().toISOString(),
@@ -502,7 +526,7 @@ async function save(d: DossierRow, issues: QaIssue[], passed: boolean, inProgres
       status: 'pending',
     })),
     status: passed ? 'passed' : inProgress ? 'running' : 'pending_review',
-    ...(inProgress ? { started_at: new Date().toISOString() } : {}),
+    ...(inProgress ? { started_at: new Date().toISOString(), qa_best: best } : {}),
   };
   const { error } = await supabase.from('topic_dossiers').update({
     synthesized_output: d.synthesized_output,
