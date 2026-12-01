@@ -506,6 +506,81 @@ function LaunchForm({ onRefresh }: { onRefresh: () => void }) {
 
 // ── Session Detail Panel ──────────────────────────────────────────────────────
 
+// ── Approval preview ──────────────────────────────────────────────────────────
+// What the operator is actually approving at each gate, from the job's output.
+
+function PreviewList({ label, items, tone }: { label: string; items: unknown; tone?: string }) {
+  const list = Array.isArray(items) ? items.filter((x) => typeof x === 'string' && x.trim()) as string[] : [];
+  if (list.length === 0) return null;
+  return (
+    <div>
+      <div className={`font-mono text-[var(--admin-label-xs)] uppercase tracking-widest mb-1 ${tone ?? 'text-text-tertiary'}`}>{label}</div>
+      <ul className="space-y-1 list-disc pl-4">
+        {list.slice(0, 6).map((t, i) => <li key={i} className="text-xs text-text-secondary leading-snug">{t}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+function ApprovalPreview({ job, topic }: { job: ResearchJob; topic: string }) {
+  const o = (job.output_data ?? {}) as Record<string, unknown>;
+  const draftLink = (
+    <a href={`/admin/dossiers/${encodeURIComponent(topic)}`} target="_blank" rel="noopener noreferrer"
+      className="font-mono text-[var(--admin-label-sm)] text-gold hover:underline">Read the draft ↗</a>
+  );
+
+  let body: React.ReactNode = null;
+  if (job.job_type === 'adversarial_debate') {
+    body = (
+      <>
+        <div className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">
+          Advocate confidence {String(o.advocate_confidence ?? '–')} · Skeptic confidence {String(o.skeptic_confidence ?? '–')}
+        </div>
+        <PreviewList label="Advocate's strongest points" items={o.advocate_strongest_points} tone="text-emerald-400/80" />
+        <PreviewList label="Skeptic's strongest points" items={o.skeptic_strongest_points} tone="text-red-400/80" />
+        <PreviewList label="Unresolved" items={o.unresolved_tensions} />
+      </>
+    );
+  } else if (job.job_type === 'synthesis_outline') {
+    const outline = (o.outline ?? {}) as { title?: string; subtitle?: string; convergence_score?: number; traditions_analyzed?: string[] };
+    body = (
+      <>
+        <div className="text-sm text-text-primary font-serif">{outline.title ?? '(no title)'}</div>
+        {outline.subtitle && <div className="text-xs text-text-secondary">{outline.subtitle}</div>}
+        <div className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">
+          Convergence {outline.convergence_score ?? '–'} · {String(o.finding_count ?? 0)} findings · {String(o.tradition_count ?? 0)} traditions
+        </div>
+        {outline.traditions_analyzed?.length ? (
+          <div className="text-xs text-text-tertiary">{outline.traditions_analyzed.join(' · ')}</div>
+        ) : null}
+      </>
+    );
+  } else if (job.job_type === 'synthesis_assembly') {
+    const missing = Array.isArray(o.missing_sections) ? o.missing_sections as string[] : [];
+    body = (
+      <>
+        <div className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">
+          {String(o.section_count ?? 0)} sections assembled
+          {missing.length > 0 && <span className="text-amber-400"> · missing: {missing.join(', ')}</span>}
+        </div>
+        {draftLink}
+      </>
+    );
+  } else if (job.job_type === 'editor_pass') {
+    body = (
+      <>
+        <div className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">
+          Edited: {Array.isArray(o.sections_edited) ? (o.sections_edited as string[]).join(', ') : '–'}
+          {o.visual_strategy_generated ? ' · visual strategy ✓' : ''}{o.quick_brief_generated ? ' · quick brief ✓' : ''}
+        </div>
+        {draftLink}
+      </>
+    );
+  }
+  if (!body) return null;
+  return <div className="mt-2 ml-2 p-3 border border-border rounded bg-ground-light/20 space-y-2">{body}</div>;
+}
+
 function SessionDetailPanel({
   session,
   jobs,
@@ -521,6 +596,8 @@ function SessionDetailPanel({
   const [actionStatus, setActionStatus] = useState<Record<string, string>>({});
   const [continueStatus, setContinueStatus] = useState('');
   const [rerunStatus, setRerunStatus] = useState('');
+  const [redoJobId, setRedoJobId] = useState<string | null>(null);
+  const [redoNotes, setRedoNotes] = useState('');
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
@@ -592,9 +669,11 @@ function SessionDetailPanel({
     }
   };
 
-  const rejectJob = async (jobId: string) => {
-    const notes = prompt('Rejection notes (optional):') ?? '';
-    setActionStatus((s) => ({ ...s, [jobId]: 'rejecting…' }));
+  // "Reject" re-runs the step with the operator's notes — it doesn't discard it
+  const rejectJob = async (jobId: string, notes: string) => {
+    setRedoJobId(null);
+    setRedoNotes('');
+    setActionStatus((s) => ({ ...s, [jobId]: 'sending back…' }));
     try {
       const res = await fetch(`/api/jobs/${jobId}/approve?action=reject`, {
         method: 'POST',
@@ -602,7 +681,7 @@ function SessionDetailPanel({
         body: JSON.stringify({ notes }),
       });
       if (!res.ok) throw new Error(`${res.status}`);
-      setActionStatus((s) => ({ ...s, [jobId]: 'rejected' }));
+      setActionStatus((s) => ({ ...s, [jobId]: 'redoing with your notes' }));
       onRefresh();
     } catch (err) {
       setActionStatus((s) => ({ ...s, [jobId]: `error: ${err instanceof Error ? err.message : String(err)}` }));
@@ -736,7 +815,9 @@ function SessionDetailPanel({
                     </div>
                     {/* Awaiting approval jobs */}
                     {phaseJobs.filter((j) => j.status === 'awaiting_approval').map((j) => (
-                      <div key={j.id} className="mt-1.5 flex items-center gap-2 pl-2 flex-wrap">
+                      <div key={j.id}>
+                      <ApprovalPreview job={j} topic={session.topic} />
+                      <div className="mt-1.5 flex items-center gap-2 pl-2 flex-wrap">
                         <span className="font-mono text-[var(--admin-label-sm)] text-gold">{JOB_TYPE_LABELS[j.job_type] ?? j.job_type}</span>
                         {actionStatus[j.id] ? (
                           <span className={`font-mono text-[var(--admin-label-sm)] ${actionStatus[j.id].startsWith('error') ? 'text-red-400' : 'text-emerald-400'}`}>
@@ -751,13 +832,41 @@ function SessionDetailPanel({
                               Approve
                             </button>
                             <button
-                              onClick={() => rejectJob(j.id)}
-                              className="font-mono text-[var(--admin-label-sm)] text-red-400 border border-red-400/30 hover:bg-red-400/10 px-2 py-0.5 rounded transition-colors"
+                              onClick={() => { setRedoJobId(redoJobId === j.id ? null : j.id); setRedoNotes(''); }}
+                              className="font-mono text-[var(--admin-label-sm)] text-amber-400 border border-amber-400/30 hover:bg-amber-400/10 px-2 py-0.5 rounded transition-colors"
                             >
-                              Reject
+                              Redo with notes
                             </button>
                           </div>
                         )}
+                      </div>
+                      {redoJobId === j.id && (
+                        <div className="mt-2 ml-2 space-y-1.5">
+                          <textarea
+                            value={redoNotes}
+                            onChange={(e) => setRedoNotes(e.target.value)}
+                            rows={3}
+                            autoFocus
+                            placeholder="What should change? This step re-runs with your notes."
+                            className="w-full bg-ground border border-border px-2 py-1.5 text-xs text-text-primary focus:outline-none focus:border-gold/50 rounded"
+                          />
+                          <div className="flex gap-1.5">
+                            <button
+                              onClick={() => rejectJob(j.id, redoNotes.trim())}
+                              disabled={!redoNotes.trim()}
+                              className="font-mono text-[var(--admin-label-sm)] text-amber-400 border border-amber-400/30 hover:bg-amber-400/10 disabled:opacity-40 px-2 py-0.5 rounded transition-colors"
+                            >
+                              Send back
+                            </button>
+                            <button
+                              onClick={() => setRedoJobId(null)}
+                              className="font-mono text-[var(--admin-label-sm)] text-text-tertiary hover:text-text-secondary px-2 py-0.5"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       </div>
                     ))}
                     {/* Failed jobs */}
@@ -992,6 +1101,8 @@ export default function StudioPage() {
   const [showAllComplete, setShowAllComplete] = useState(false);
   const [showAllFailed, setShowAllFailed] = useState(false);
   const [actionStatus, setActionStatus] = useState<Record<string, string>>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [lastLoaded, setLastLoaded] = useState<Date | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -1001,6 +1112,9 @@ export default function StudioPage() {
         fetch('/api/admin/backlog'),
         fetch('/api/admin/jobs'),
       ]);
+      // A failed load must not look like an empty board
+      const bad = [sessRes, queueRes, backlogRes, jobsRes].find((r) => !r.ok);
+      if (bad) throw new Error(`${bad.status} ${bad.statusText || 'error'} from ${new URL(bad.url).pathname}`);
       const [sessData, queueData, backlogData, jobsData] = await Promise.all([
         sessRes.json() as Promise<{ sessions?: Session[] }>,
         queueRes.json() as Promise<{ items?: QueueItem[] }>,
@@ -1011,6 +1125,10 @@ export default function StudioPage() {
       setQueueItems(queueData.items ?? []);
       setBacklogItems(backlogData.items ?? []);
       setJobs(jobsData.jobs ?? []);
+      setLoadError(null);
+      setLastLoaded(new Date());
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -1134,6 +1252,53 @@ export default function StudioPage() {
     void refresh();
   };
 
+  // ── Needs you ───────────────────────────────────────────────────────────────
+  // Everything waiting on a human, oldest first, so nothing hides in a column.
+
+  type NeedsItem = { key: string; session: Session; what: string; tone: string; since: string };
+  const STALL_MS = 30 * 60 * 1000;
+  const needsYou: NeedsItem[] = [];
+  for (const s of approvalCol) {
+    const gate = jobs.find((j) => j.session_id === s.id && j.status === 'awaiting_approval');
+    needsYou.push({
+      key: `a-${s.id}`, session: s, tone: 'text-gold',
+      what: gate ? `Approve ${JOB_TYPE_LABELS[gate.job_type] ?? gate.job_type}` : 'Review session',
+      since: gate?.updated_at ?? s.created_at,
+    });
+  }
+  for (const s of sessions) {
+    if (isTerminal(s) || approvalIds.has(s.id)) continue;
+    const sj = jobs.filter((j) => j.session_id === s.id);
+    const failedJobs = sj.filter((j) => j.status === 'failed');
+    if (failedJobs.length > 0) {
+      needsYou.push({
+        key: `f-${s.id}`, session: s, tone: 'text-red-400',
+        what: `${failedJobs.length} failed step${failedJobs.length !== 1 ? 's' : ''} — retry`,
+        since: failedJobs[0].updated_at,
+      });
+      continue;
+    }
+    if (runningIds.has(s.id) && sj.length > 0) {
+      const lastMove = Math.max(...sj.map((j) => new Date(j.updated_at).getTime()));
+      if (Date.now() - lastMove > STALL_MS) {
+        needsYou.push({
+          key: `s-${s.id}`, session: s, tone: 'text-amber-400',
+          what: `Stalled — last progress ${timeAgo(new Date(lastMove).toISOString())}`,
+          since: new Date(lastMove).toISOString(),
+        });
+      }
+    }
+  }
+  needsYou.sort((a, b) => new Date(a.since).getTime() - new Date(b.since).getTime());
+
+  // Auto-refresh while anything is in flight; pauses when the tab is hidden
+  const hasActive = runningSessionItems.length + runningQueueItems.length + queuedSessions.length + queuedCol.length + approvalCol.length > 0;
+  useEffect(() => {
+    if (!hasActive) return;
+    const id = setInterval(() => { if (!document.hidden) void refresh(); }, 15_000);
+    return () => clearInterval(id);
+  }, [hasActive, refresh]);
+
   // ── Render ──────────────────────────────────────────────────────────────────
 
   const sidebar = (
@@ -1170,11 +1335,44 @@ export default function StudioPage() {
             >
               ↻ refresh
             </button>
+            {lastLoaded && (
+              <span className="ml-3 text-text-tertiary/60">
+                updated {lastLoaded.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}{hasActive ? ' · auto-refreshing' : ''}
+              </span>
+            )}
           </p>
         </div>
 
-        {/* Job processor controls */}
-        <TickControl />
+        {loadError && (
+          <div className="mb-4 border border-red-400/40 bg-red-400/5 rounded px-4 py-3 flex items-center gap-3">
+            <span className="font-mono text-[var(--admin-label-sm)] text-red-400">Couldn&apos;t load the board ({loadError}). What you see may be out of date.</span>
+            <button onClick={() => void refresh()} className="font-mono text-[var(--admin-label-sm)] text-red-400 border border-red-400/40 px-2 py-0.5 rounded hover:bg-red-400/10">Retry</button>
+          </div>
+        )}
+
+        {/* Needs you */}
+        {needsYou.length > 0 && (
+          <div className="mb-6 border border-gold/30 rounded">
+            <div className="px-4 py-2 border-b border-gold/20 font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-gold">
+              Needs you · {needsYou.length}
+            </div>
+            <ul>
+              {needsYou.map((n) => (
+                <li key={n.key}>
+                  <button
+                    onClick={() => setSelectedSession(n.session)}
+                    className="w-full text-left px-4 py-2 flex items-center gap-3 hover:bg-gold/5 transition-colors border-b border-border/40 last:border-b-0"
+                  >
+                    <span className={`font-mono text-[var(--admin-label-sm)] shrink-0 w-56 ${n.tone}`}>{n.what}</span>
+                    <span className="text-sm text-text-primary truncate flex-1">{n.session.title || n.session.topic}</span>
+                    <span className="font-mono text-[var(--admin-label-xs)] text-text-tertiary shrink-0">{timeAgo(n.since)}</span>
+                    <span className="font-mono text-[var(--admin-label-sm)] text-gold shrink-0">Open →</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* Launch Form */}
         <LaunchForm onRefresh={() => void refresh()} />
@@ -1433,6 +1631,16 @@ export default function StudioPage() {
           </KanbanColumn>
 
         </div>
+
+        {/* The Vercel cron ticks every minute; manual ticking is only for debugging */}
+        <details className="mt-2">
+          <summary className="font-mono text-[var(--admin-label-sm)] text-text-tertiary cursor-pointer hover:text-text-secondary">
+            Advanced: job processor
+          </summary>
+          <div className="mt-3">
+            <TickControl />
+          </div>
+        </details>
 
         {/* Session Detail Panel */}
         {selectedSession && (
