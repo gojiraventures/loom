@@ -14,7 +14,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { runQA } from '@/lib/social/qa-agent';
+import { runQA, articleFactSheet } from '@/lib/social/qa-agent';
+import type { SynthesizedOutput } from '@/lib/research/types';
 
 export const maxDuration = 60;
 
@@ -45,12 +46,13 @@ export async function POST(req: NextRequest) {
   // Load the dossier for article metadata
   const { data: dossier } = await supabase
     .from('topic_dossiers')
-    .select('title, best_convergence_score')
+    .select('title, best_convergence_score, synthesized_output')
     .eq('topic', piece.topic)
     .single();
 
   const articleTitle = dossier?.title ?? piece.topic;
   const convergenceScore = dossier?.best_convergence_score ?? 0;
+  const articleFacts = articleFactSheet(dossier?.synthesized_output as SynthesizedOutput | null);
 
   // ── Hard rule checks (platform limits, no AI needed) ─────────────────────────
   const X_LIMIT = 280;
@@ -121,6 +123,7 @@ export async function POST(req: NextRequest) {
       supplementary: piece.supplementary ?? null,
       article_title: articleTitle,
       convergence_score: convergenceScore,
+      article_facts: articleFacts,
       image_base64: body.image_base64,
       image_mime: body.image_mime,
     });

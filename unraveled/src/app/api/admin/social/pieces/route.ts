@@ -50,7 +50,7 @@ export async function PATCH(req: NextRequest) {
 
   const { data: current, error: loadErr } = await supabase
     .from('social_content_pieces')
-    .select('id, topic, platform, text_content, supplementary, status, scheduled_at')
+    .select('id, topic, platform, content_type, text_content, supplementary, status, scheduled_at')
     .eq('id', body.id)
     .single();
   if (loadErr || !current) return NextResponse.json({ error: 'Piece not found' }, { status: 404 });

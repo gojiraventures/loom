@@ -53,12 +53,12 @@ TONE & BALANCE
 - "Audience test": appropriate for a) an academic researcher, b) a member of the referenced cultural community, c) a casual reader
 
 FACTUAL ACCURACY
-- Claims must not contradict or overstate the source article
-- Dates, names, and specific claims must be accurate
+- Check every specific claim in the post against SOURCE ARTICLE FACTS. A claim that contradicts them is a "block"; a specific claim they don't support (a date, number, name or "X shows Y" not in the facts) is a "flag" — quote the claim.
+- Confidence words must match: don't let the post state as established something the article marks low-confidence or contested
 - Convergence score (if mentioned) must match reference
 
 PLATFORM COMPLIANCE
-- X/Twitter: no single post over 280 chars
+- X/Twitter: no single post over 280 chars; no raw convergence score numbers (e.g. "42/100") in X post text
 - Instagram captions: first line hooks before truncation (~125 chars)
 - Facebook: no hashtag spam
 
@@ -89,6 +89,7 @@ function buildQAPrompt(opts: {
   supplementary: Record<string, unknown> | null;
   article_title: string;
   convergence_score: number;
+  article_facts?: string;
   has_image: boolean;
 }): string {
   const threadPosts = opts.supplementary?.posts as string[] | undefined;
@@ -108,10 +109,37 @@ function buildQAPrompt(opts: {
 REFERENCE ARTICLE: "${opts.article_title}"
 REFERENCE CONVERGENCE SCORE: ${opts.convergence_score}/100
 PLATFORM: ${opts.platform}
+${opts.article_facts ? `\nSOURCE ARTICLE FACTS:\n${opts.article_facts}\n` : '\nSOURCE ARTICLE FACTS: (unavailable — flag any specific factual claim you cannot verify)\n'}
 ${opts.has_image ? 'NOTE: An image has been provided — evaluate visual brand consistency too.\n' : ''}
 ${content}
 
 Return the JSON QA assessment.`;
+}
+
+/** Compact fact sheet from the article for the QA fact-check (~2-3K tokens). */
+export function articleFactSheet(output: {
+  executive_summary?: string;
+  key_findings?: { finding: string; confidence: number }[];
+  jaw_drop_layers?: { title?: string; content?: string }[];
+  advocate_case?: string;
+  skeptic_case?: string;
+  traditions_analyzed?: string[];
+} | null | undefined): string | undefined {
+  if (!output) return undefined;
+  const parts: string[] = [];
+  if (output.executive_summary) parts.push(`Summary: ${output.executive_summary.slice(0, 1200)}`);
+  if (output.key_findings?.length) {
+    parts.push('Key findings (confidence 0-1):\n' + output.key_findings.slice(0, 12)
+      .map((f) => `- ${f.finding} (${f.confidence})`).join('\n'));
+  }
+  if (output.jaw_drop_layers?.length) {
+    parts.push('Notable layers:\n' + output.jaw_drop_layers.slice(0, 5)
+      .map((l) => `- ${l.title ?? ''}: ${(l.content ?? '').slice(0, 300)}`).join('\n'));
+  }
+  if (output.advocate_case) parts.push(`Advocate case: ${output.advocate_case.slice(0, 600)}`);
+  if (output.skeptic_case) parts.push(`Skeptic case: ${output.skeptic_case.slice(0, 600)}`);
+  if (output.traditions_analyzed?.length) parts.push(`Traditions: ${output.traditions_analyzed.join(', ')}`);
+  return parts.length ? parts.join('\n\n') : undefined;
 }
 
 export async function runQA(opts: {
@@ -121,6 +149,7 @@ export async function runQA(opts: {
   supplementary: Record<string, unknown> | null;
   article_title: string;
   convergence_score: number;
+  article_facts?: string;
   image_base64?: string;
   image_mime?: string;
 }): Promise<QAResult> {
@@ -142,7 +171,7 @@ export async function runQA(opts: {
 
   const response = await anthropic.messages.create({
     model: 'claude-haiku-4-5-20251001',
-    max_tokens: 1024,
+    max_tokens: 2048,
     system: QA_SYSTEM,
     messages: [{ role: 'user', content: contentBlocks }],
   });

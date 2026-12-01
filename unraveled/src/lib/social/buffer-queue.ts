@@ -16,12 +16,72 @@ export type QueueablePiece = {
   id: string;
   topic: string;
   platform: string;
+  content_type?: string;
   text_content: string | null;
   supplementary: Record<string, unknown> | null;
 };
 
 export function articleUrlFor(slug: string | null | undefined, topic: string): string {
   return `https://www.unraveledtruth.com/topics/${slug ?? topic.toLowerCase().replace(/\s+/g, '-')}`;
+}
+
+const ARTICLE_LINK_RE = /https?:\/\/(?:www\.)?unraveledtruth\.com\/topics\/[^\s?#)]+/g;
+
+/** Tag an article link so analytics can tell which platform and post sent the reader. */
+export function withUtm(url: string, platform: string, contentType?: string): string {
+  const u = new URL(url);
+  u.searchParams.set('utm_source', platform === 'x' ? 'twitter' : platform);
+  u.searchParams.set('utm_medium', 'social');
+  u.searchParams.set('utm_campaign', u.pathname.split('/').filter(Boolean).pop() ?? 'article');
+  if (contentType) u.searchParams.set('utm_content', contentType);
+  return u.toString();
+}
+
+/** Add UTM tags to every untagged article link in a post's text. */
+export function tagArticleLinks(text: string, platform: string, contentType?: string): string {
+  return text.replace(ARTICLE_LINK_RE, (m, offset: number, whole: string) =>
+    whole[offset + m.length] === '?' ? m : withUtm(m, platform, contentType));
+}
+
+/**
+ * Final caption for a Buffer platform. Instagram captions can't hold a
+ * clickable link, so links are replaced with a "link in bio" line; Facebook
+ * gets the tagged article link.
+ */
+export function bufferCaption(piece: QueueablePiece, articleUrl: string): string {
+  const sup = piece.supplementary as { posts?: string[]; caption?: string } | null;
+  let text = sup?.caption ?? sup?.posts?.[0] ?? piece.text_content ?? '';
+  if (piece.platform === 'instagram') {
+    text = text
+      .replace(ARTICLE_LINK_RE, '')
+      .split('\n')
+      // drop lead-ins the link leaves behind ("Read more:", "Full article →")
+      .filter((line) => !/^\s*[\w\s'’-]{0,40}[:→]\s*$/.test(line))
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (!/link in (our )?bio/i.test(text)) text = `${text}\n\nFull research: link in bio.`;
+    return text;
+  }
+  if (!text.includes('unraveledtruth.com')) text = `${text}\n\n${articleUrl}`;
+  return tagArticleLinks(text, piece.platform, piece.content_type);
+}
+
+/**
+ * Alt text for each image, built from the piece's own slide or post text —
+ * no extra model call. Screen readers get what the card says.
+ */
+export function altTexts(piece: QueueablePiece, count: number): string[] {
+  const sup = piece.supplementary as { slides?: { header?: string; body?: string }[]; caption?: string } | null;
+  const clip = (t: string) => (t.length > 400 ? `${t.slice(0, 397)}…` : t);
+  const fallback = clip(`UnraveledTruth card: ${(piece.text_content ?? sup?.caption ?? '').replace(ARTICLE_LINK_RE, '').trim()}`);
+  return Array.from({ length: count }, (_, i) => {
+    const slide = sup?.slides?.[i];
+    if (slide && (slide.header || slide.body)) {
+      return clip(`Slide ${i + 1} of ${count}. ${slide.header ? `${slide.header}. ` : ''}${slide.body ?? ''}`.trim());
+    }
+    return fallback;
+  });
 }
 
 /**
@@ -62,12 +122,14 @@ export async function queuePieceInBuffer(
   if (!bufferAvailable(piece.platform as BufferPlatform)) {
     throw new Error(`Buffer not configured for ${piece.platform} (token or channel ID missing)`);
   }
-  const sup = piece.supplementary as { posts?: string[]; caption?: string } | null;
-  let text = sup?.caption ?? sup?.posts?.[0] ?? piece.text_content ?? '';
-  if (!text.includes('unraveledtruth.com')) text = `${text}\n\n${articleUrl}`;
-
   const images = await selectedImageUrls(supabase, piece.id);
-  return postViaBuffer(piece.platform as BufferPlatform, text, images, scheduledAt);
+  const alts = altTexts(piece, images.length);
+  return postViaBuffer(
+    piece.platform as BufferPlatform,
+    bufferCaption(piece, articleUrl),
+    images.map((url, i) => ({ url, altText: alts[i] })),
+    scheduledAt,
+  );
 }
 
 /**

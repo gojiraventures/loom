@@ -775,9 +775,10 @@ function SocialKanbanCard({
 }
 
 function SocialKanbanColumn({
-  title, count, accentClass, emptyText, children,
+  title, count, accentClass, emptyText, children, action,
 }: {
   title: string; count: number; accentClass: string; emptyText: string; children: React.ReactNode;
+  action?: React.ReactNode;
 }) {
   return (
     <div className="flex flex-col min-w-[240px] flex-1">
@@ -785,6 +786,7 @@ function SocialKanbanColumn({
         <span className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest">{title}</span>
         <span className="font-mono text-[var(--admin-label-sm)] opacity-60">{count}</span>
       </div>
+      {action && <div className="mb-2">{action}</div>}
       <div className="space-y-2 flex-1">
         {count === 0
           ? <p className="font-mono text-[var(--admin-label-xs)] text-text-tertiary/40 text-center py-6">{emptyText}</p>
@@ -866,6 +868,18 @@ function SocialQueueView() {
       body: JSON.stringify({ id, status }),
     });
     if (res.ok) updatePiece(id, { status });
+    return res.ok;
+  }
+
+  // Approve every designed piece in QA at once; QA-blocked pieces are left for a human
+  const [bulkStatus, setBulkStatus] = useState('');
+  async function approveAll(list: ContentPiece[]) {
+    const eligible = list.filter(p => p._qa?.result !== 'block');
+    const skipped = list.length - eligible.length;
+    let ok = 0;
+    setBulkStatus(`Approving ${eligible.length}…`);
+    for (const p of eligible) if (await setStatus(p.id, 'approved')) ok++;
+    setBulkStatus(`Approved ${ok}${ok < eligible.length ? ` (${eligible.length - ok} failed)` : ''}${skipped ? ` · ${skipped} QA-blocked left for review` : ''}`);
   }
 
   async function schedulePiece(id: string, scheduledAt: string) {
@@ -990,7 +1004,16 @@ function SocialQueueView() {
           </SocialKanbanColumn>
 
           <SocialKanbanColumn title="QA" count={colQA.length}
-            accentClass="border-amber-400/30 text-amber-400" emptyText="No pieces in QA">
+            accentClass="border-amber-400/30 text-amber-400" emptyText="No pieces in QA"
+            action={colQA.length > 1 ? (
+              <div className="space-y-1">
+                <button onClick={() => void approveAll(colQA)}
+                  className="w-full font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-emerald-400/30 text-emerald-400 hover:bg-emerald-400/10">
+                  Approve all {colQA.length}
+                </button>
+                {bulkStatus && <p className="font-mono text-[var(--admin-label-xs)] text-text-tertiary">{bulkStatus}</p>}
+              </div>
+            ) : undefined}>
             {colQA.map(p => <SocialKanbanCard key={p.id} piece={p} {...sharedCardProps} />)}
           </SocialKanbanColumn>
 

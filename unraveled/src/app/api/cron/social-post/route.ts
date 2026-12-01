@@ -21,7 +21,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { xApiAvailable, postTweet, uploadMedia } from '@/lib/external/x-api';
-import { articleUrlFor, selectedImageUrls } from '@/lib/social/buffer-queue';
+import { articleUrlFor, selectedImageUrls, tagArticleLinks } from '@/lib/social/buffer-queue';
 
 export const maxDuration = 60;
 
@@ -102,7 +102,9 @@ export async function GET(req: NextRequest) {
         .select('slug')
         .eq('topic', piece.topic)
         .single();
-      const threadPosts = withArticleLink(rawPosts, articleUrlFor(dossier?.slug, piece.topic));
+      // X counts every link as 23 chars, so UTM tags don't affect length
+      const threadPosts = withArticleLink(rawPosts, articleUrlFor(dossier?.slug, piece.topic))
+        .map((t) => tagArticleLinks(t, 'x', piece.content_type));
 
       // Attach the design card to the first tweet (only if it hasn't gone out yet)
       let mediaId: string | undefined;

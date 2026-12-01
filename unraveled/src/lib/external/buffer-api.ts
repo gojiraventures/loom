@@ -93,13 +93,14 @@ interface CreatePostResult {
  *
  * @param platform    - instagram | facebook | twitter
  * @param text        - caption / tweet text
- * @param imageUrls   - images in order (required for Instagram); several make a carousel
+ * @param images      - images in order (required for Instagram); several make a carousel.
+ *                      Each may carry altText for screen readers.
  * @param scheduledAt - ISO 8601 UTC string; omit to post immediately (shareNow)
  */
 export async function postViaBuffer(
   platform: BufferPlatform,
   text: string,
-  imageUrls?: string | string[],
+  images?: string | (string | { url: string; altText?: string })[],
   scheduledAt?: string,
 ): Promise<string> {
   const chId = channelId(platform);
@@ -114,9 +115,13 @@ export async function postViaBuffer(
   if (scheduledAt) input.dueAt = scheduledAt;
 
   // assets is an ordered list; each entry holds exactly one of image/video/document.
-  const urls = (Array.isArray(imageUrls) ? imageUrls : imageUrls ? [imageUrls] : []).filter(Boolean);
-  if (urls.length > 0) {
-    input.assets = urls.map((url) => ({ image: { url } }));
+  const list = (Array.isArray(images) ? images : images ? [images] : [])
+    .map((img) => (typeof img === 'string' ? { url: img } : img))
+    .filter((img) => img.url);
+  if (list.length > 0) {
+    input.assets = list.map(({ url, altText }) => ({
+      image: { url, ...(altText ? { metadata: { altText } } : {}) },
+    }));
   }
 
   if (platform === 'instagram') {
