@@ -138,7 +138,11 @@ export async function POST(req: NextRequest) {
       content_piece_id: body.piece_id,
       result: qaResult.result,
       issues: qaResult.issues,
-      summary: qaResult.summary,
+      // A suspected error in the article itself is surfaced for the editor only;
+      // it never feeds result/status.
+      summary: qaResult.article_note
+        ? `${qaResult.summary} · Note for editor (about the article, not this post): ${qaResult.article_note}`
+        : qaResult.summary,
       checked_at: new Date().toISOString(),
       overridden_by_human: false,
     }, { onConflict: 'content_piece_id' })

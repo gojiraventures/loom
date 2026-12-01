@@ -1,13 +1,18 @@
 /**
- * Claude QA Agent — brand safety and quality gate for social content.
+ * Social QA Agent — brand safety and quality gate for social content.
  *
  * Evaluates post text (and optionally a design image) against the
  * UnraveledTruth brand checklist. Returns structured PASS / FLAG / BLOCK.
+ *
+ * Runs on Gemini: posts are written by Claude, and the checker must not be
+ * the same model family as the writer (lineage separation).
+ *
+ * The article is the only source of truth. QA checks that a post faithfully
+ * represents the article; it never uses outside knowledge to dispute or
+ * "correct" the article's findings or conclusions.
  */
 
-import Anthropic from '@anthropic-ai/sdk';
-
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+import { GoogleGenerativeAI } from '@google/generative-ai';
 
 export type QASeverity = 'pass' | 'flag' | 'block';
 
@@ -22,6 +27,8 @@ export interface QAResult {
   result: QASeverity;
   issues: QAIssue[];
   summary: string;
+  /** Suspected problem with the article itself, for a human editor. Never affects result. */
+  article_note?: string;
 }
 
 const QA_SYSTEM = `You are the brand quality assurance agent for UnraveledTruth, a research publication examining cross-cultural convergence patterns in mythology, archaeology, and ancient history.
@@ -52,10 +59,13 @@ TONE & BALANCE
 - Must treat all cultural traditions with equal respect (no exoticizing, no dismissiveness)
 - "Audience test": appropriate for a) an academic researcher, b) a member of the referenced cultural community, c) a casual reader
 
-FACTUAL ACCURACY
-- Check every specific claim in the post against SOURCE ARTICLE FACTS. A claim that contradicts them is a "block"; a specific claim they don't support (a date, number, name or "X shows Y" not in the facts) is a "flag" — quote the claim.
-- Confidence words must match: don't let the post state as established something the article marks low-confidence or contested
-- Convergence score (if mentioned) must match reference
+FIDELITY TO THE ARTICLE (category "factual")
+The article is the ONLY source of truth for this check. Your job is to confirm the post faithfully represents what the article says — not to judge whether the article is right.
+- A post claim that contradicts SOURCE ARTICLE FACTS is a "block". Quote the claim and the article line it contradicts.
+- A specific claim (date, number, name, "X shows Y") that the article facts don't contain is a "flag": the post may be adding something the article didn't say.
+- Confidence must match: the post must not state as established what the article marks low-confidence or contested, and must not drop the skeptic side the article gives.
+- Convergence score (if mentioned) must match reference.
+- NEVER use your own outside knowledge to dispute, correct, or reframe the article's findings or conclusions, and never suggest wording that changes what the article concluded. If you believe the article itself may be wrong, do NOT raise it as an issue — put it only in "article_note" for a human editor. It must not affect "result".
 
 PLATFORM COMPLIANCE
 - X/Twitter: no single post over 280 chars; no raw convergence score numbers (e.g. "42/100") in X post text
@@ -73,7 +83,8 @@ OUTPUT FORMAT — return ONLY valid JSON:
       "suggestion": "how to fix it"
     }
   ],
-  "summary": "one-sentence overall assessment"
+  "summary": "one-sentence overall assessment",
+  "article_note": "optional — only if you suspect the ARTICLE itself has an error; never affects result"
 }
 
 Rules:
@@ -155,28 +166,29 @@ export async function runQA(opts: {
 }): Promise<QAResult> {
   const prompt = buildQAPrompt({ ...opts, has_image: !!opts.image_base64 });
 
-  type ContentBlock = Anthropic.TextBlockParam | Anthropic.ImageBlockParam;
-  const contentBlocks: ContentBlock[] = [{ type: 'text', text: prompt }];
-
-  if (opts.image_base64 && opts.image_mime) {
-    contentBlocks.unshift({
-      type: 'image',
-      source: {
-        type: 'base64',
-        media_type: opts.image_mime as 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp',
-        data: opts.image_base64,
-      },
-    });
-  }
-
-  const response = await anthropic.messages.create({
-    model: 'claude-haiku-4-5-20251001',
-    max_tokens: 2048,
-    system: QA_SYSTEM,
-    messages: [{ role: 'user', content: contentBlocks }],
+  const apiKey = process.env.GOOGLE_AI_API_KEY;
+  if (!apiKey) throw new Error('GOOGLE_AI_API_KEY is not set');
+  const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({
+    model: 'gemini-2.5-flash',
+    systemInstruction: QA_SYSTEM,
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.1,
+      // Thinking shares the output cap — give it a fixed allowance on top
+      maxOutputTokens: 4096,
+      thinkingConfig: { thinkingBudget: 1024 },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any,
   });
 
-  const raw = response.content[0].type === 'text' ? response.content[0].text.trim() : '';
+  const parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] = [];
+  if (opts.image_base64 && opts.image_mime) {
+    parts.push({ inlineData: { mimeType: opts.image_mime, data: opts.image_base64 } });
+  }
+  parts.push({ text: prompt });
+
+  const response = await model.generateContent(parts);
+  const raw = response.response.text().trim();
 
   try {
     // Strip markdown code fences if present
