@@ -61,6 +61,8 @@ export async function POST(req: NextRequest) {
   const topicStr = topic.trim();
   const titleStr = title.trim();
   const questionsArr = research_questions.map(String);
+  // Studio sends a list; older callers send newline-separated text. Accept both.
+  const sourceUrlsStr = (Array.isArray(source_urls) ? source_urls.map(String).join('\n') : typeof source_urls === 'string' ? source_urls : '').trim();
 
   // Reject duplicate launches — block if any non-terminal session already exists for this topic
   const supabase = createServerSupabaseClient();
@@ -81,8 +83,8 @@ export async function POST(req: NextRequest) {
   const contextParts: string[] = [];
   if (typeof description === 'string' && description.trim())
     contextParts.push(`TOPIC DESCRIPTION:\n${description.trim()}`);
-  if (typeof source_urls === 'string' && source_urls.trim())
-    contextParts.push(`SUPPLEMENTARY SOURCES:\n${source_urls.trim()}`);
+  if (sourceUrlsStr)
+    contextParts.push(`SUPPLEMENTARY SOURCES:\n${sourceUrlsStr}`);
   // Freshness Gate: steer agents away from rehashing an existing article toward the approved fresh angle.
   if (typeof differentiation_context === 'string' && differentiation_context.trim())
     contextParts.push(`FRESHNESS DIRECTIVE — this topic overlaps existing published work. Do NOT rehash it. Pursue this distinct angle:\n${differentiation_context.trim()}`);
@@ -96,7 +98,7 @@ export async function POST(req: NextRequest) {
       title: titleStr,
       research_questions: questionsArr,
       description: typeof description === 'string' && description.trim() ? description.trim() : undefined,
-      source_urls: typeof source_urls === 'string' && source_urls.trim() ? source_urls.trim() : undefined,
+      source_urls: sourceUrlsStr || undefined,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -160,6 +162,7 @@ export async function POST(req: NextRequest) {
         topic: topicStr,
         research_questions: questionsArr,
         initial_agent_ids: agentsToRun.map((a) => a.id),
+        additional_context: additionalContext,
       },
       priority: 38,
       run_after_job_ids: agentJobIds,

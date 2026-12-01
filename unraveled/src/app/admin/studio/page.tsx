@@ -92,6 +92,7 @@ const JOB_TYPE_LABELS: Record<string, string> = {
   synthesis_outline: 'Outline',
   synthesis_section: 'Section',
   synthesis_assembly: 'Assembly',
+  editor_pass: 'Editor Pass',
 };
 
 const PHASE_JOB_TYPES: { label: string; types: string[] }[] = [
@@ -100,6 +101,7 @@ const PHASE_JOB_TYPES: { label: string; types: string[] }[] = [
   { label: 'Convergence', types: ['convergence_analysis'] },
   { label: 'Debate', types: ['adversarial_debate'] },
   { label: 'Synthesis', types: ['synthesis_outline', 'synthesis_section', 'synthesis_assembly'] },
+  { label: 'Editor Pass', types: ['editor_pass'] },
 ];
 
 const ARCHIVE_CAP = 25;
@@ -239,7 +241,7 @@ function LaunchForm({ onRefresh }: { onRefresh: () => void }) {
   };
 
   const launchNow = async () => {
-    if (!topic.trim()) { setStatus('Topic is required'); return; }
+    if (!topic.trim() || !title.trim()) { setStatus('Topic and title are required'); return; }
     setBusy(true); setStatus('Launching…');
     try {
       const res = await fetch('/api/research/v2', {
@@ -264,7 +266,7 @@ function LaunchForm({ onRefresh }: { onRefresh: () => void }) {
   };
 
   const addToQueue = async () => {
-    if (!topic.trim()) { setStatus('Topic is required'); return; }
+    if (!topic.trim() || !title.trim()) { setStatus('Topic and title are required'); return; }
     setBusy(true); setStatus('Adding to queue…');
     try {
       const res = await fetch('/api/admin/research-queue', {
@@ -275,6 +277,7 @@ function LaunchForm({ onRefresh }: { onRefresh: () => void }) {
           title: title.trim() || undefined,
           research_questions: questions.filter(Boolean),
           description: description.trim() || undefined,
+          source_urls: sourceUrls.trim() || undefined,
         }),
       });
       const data = await res.json() as { error?: string };
@@ -287,7 +290,7 @@ function LaunchForm({ onRefresh }: { onRefresh: () => void }) {
   };
 
   const saveToBacklog = async () => {
-    if (!topic.trim()) { setStatus('Topic is required'); return; }
+    if (!topic.trim() || !title.trim()) { setStatus('Topic and title are required'); return; }
     setBusy(true); setStatus('Saving…');
     try {
       const res = await fetch('/api/admin/backlog', {
@@ -347,7 +350,7 @@ function LaunchForm({ onRefresh }: { onRefresh: () => void }) {
             />
           </div>
           <div>
-            <label className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-text-tertiary block mb-1">Title</label>
+            <label className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-text-tertiary block mb-1">Title *</label>
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -653,6 +656,12 @@ function SessionDetailPanel({
         setActionStatus((s) => ({ ...s, stop: `error: ${data.error ?? res.statusText}` }));
         return;
       }
+      const data = await res.json().catch(() => ({})) as { stopping?: boolean; message?: string };
+      if (data.stopping) {
+        setActionStatus((s) => ({ ...s, stop: data.message ?? 'stopping…' }));
+        onRefresh();
+        return;
+      }
       onClose();
       onRefresh();
     } catch (err) {
@@ -917,9 +926,9 @@ function TickControl() {
     setTickStatus('ticking…');
     try {
       const res = await fetch('/api/admin/jobs/tick', { method: 'POST' });
-      const data = await res.json() as { processed?: number; error?: string };
+      const data = await res.json() as { jobs_fired?: number; error?: string };
       if (!res.ok) throw new Error(data.error ?? 'Tick failed');
-      setTickStatus(`tick ✓ — ${data.processed ?? 0} jobs processed`);
+      setTickStatus(`tick ✓ — ${data.jobs_fired ?? 0} jobs started`);
       setTimeout(() => setTickStatus(''), 4000);
     } catch (err) {
       setTickStatus(`error: ${err instanceof Error ? err.message : String(err)}`);
@@ -1066,8 +1075,10 @@ export default function StudioPage() {
     (s) => s.status === 'pending' && !runningIds.has(s.id) && !approvalIds.has(s.id) && !isTerminal(s),
   );
 
+  // Assembly marks the session complete before the assembly/editor gates are
+  // approved — those belong in Needs Approval only, not in both columns.
   const completeSessions = sessions
-    .filter((s) => s.status === 'complete')
+    .filter((s) => s.status === 'complete' && !approvalIds.has(s.id))
     .sort((a, b) =>
       new Date(b.completed_at ?? b.created_at).getTime() -
       new Date(a.completed_at ?? a.created_at).getTime(),

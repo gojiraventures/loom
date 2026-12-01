@@ -18,35 +18,33 @@ export interface AgentEvaluationPayload {
   topic: string;
   research_questions: string[];
   initial_agent_ids: string[];  // agents already run — don't re-queue
+  additional_context?: string;  // description / sources / freshness directive, passed on to expansion agents
 }
 
-// Score an agent against a body of text using keyword overlap
-function scoreAgentAgainstText(agentId: string, text: string): number {
+const MAX_EXPANSION_AGENTS = 5;
+
+function wordsOf(text: string): string[] {
+  return text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+}
+
+// Score an agent against the findings by whole-word overlap with its expertise.
+// Each word counts once (primary 2, secondary 1), and words from the topic and
+// research questions are ignored — every finding contains those, so they said
+// nothing about whether this agent's domain actually surfaced.
+function scoreAgentAgainstText(agentId: string, corpus: Set<string>, ignore: Set<string>): number {
   const agent = RESEARCH_AGENTS.find((a) => a.id === agentId);
   if (!agent) return 0;
 
-  const lc = text.toLowerCase();
+  const primary = new Set(agent.primaryExpertise.flatMap(wordsOf));
+  const secondary = new Set(agent.secondaryExpertise.flatMap(wordsOf).filter((w) => !primary.has(w)));
   let score = 0;
-  for (const expertise of agent.primaryExpertise) {
-    const e = expertise.toLowerCase();
-    // Count how many words from the expertise appear in the findings
-    const words = e.split(/\s+/).filter((w) => w.length > 3);
-    for (const word of words) {
-      if (lc.includes(word)) score += 2;
-    }
-  }
-  for (const expertise of agent.secondaryExpertise) {
-    const e = expertise.toLowerCase();
-    const words = e.split(/\s+/).filter((w) => w.length > 3);
-    for (const word of words) {
-      if (lc.includes(word)) score += 1;
-    }
-  }
+  for (const w of primary) if (!ignore.has(w) && corpus.has(w)) score += 2;
+  for (const w of secondary) if (!ignore.has(w) && corpus.has(w)) score += 1;
   return score;
 }
 
 export async function handleAgentEvaluation(job: ResearchJob): Promise<Record<string, unknown>> {
-  const { topic, research_questions, initial_agent_ids } =
+  const { topic, research_questions, initial_agent_ids, additional_context } =
     job.params as unknown as AgentEvaluationPayload;
 
   // Get all findings written so far
@@ -55,24 +53,25 @@ export async function handleAgentEvaluation(job: ResearchJob): Promise<Record<st
     return { expansion_agents: [], reason: 'No findings to evaluate against' };
   }
 
-  // Build a text corpus from the findings
-  const findingsText = findings
+  // Build a word set from the findings
+  const corpus = new Set(wordsOf(findings
     .map((f) => [
       f.claim_text,
       f.traditions.join(' '),
       f.geographic_scope.join(' '),
       f.raw_excerpts.join(' '),
     ].join(' '))
-    .join('\n');
+    .join('\n')));
+  const ignore = new Set(wordsOf([topic, ...research_questions].join(' ')));
 
   // Score all agents that weren't in the initial wave
   const initialSet = new Set(initial_agent_ids);
   const candidates = RESEARCH_AGENTS
     .filter((a) => !initialSet.has(a.id))
-    .map((a) => ({ agent: a, score: scoreAgentAgainstText(a.id, findingsText) }))
+    .map((a) => ({ agent: a, score: scoreAgentAgainstText(a.id, corpus, ignore) }))
     .filter((c) => c.score >= 6)  // Only activate if findings clearly surface their domain
     .sort((a, b) => b.score - a.score)
-    .slice(0, 10);  // Cap expansion at 10 additional agents
+    .slice(0, MAX_EXPANSION_AGENTS);
 
   if (candidates.length === 0) {
     return { expansion_agents: [], reason: 'No additional agents warranted by findings' };
@@ -88,6 +87,7 @@ export async function handleAgentEvaluation(job: ResearchJob): Promise<Record<st
         agent_id: c.agent.id,
         topic,
         research_questions,
+        additional_context,
       },
       priority: 35,  // Between initial agents (10-30) and cross_validation (40)
       run_after_job_ids: [job.id],  // Wait for agent_evaluation to complete first

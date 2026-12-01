@@ -29,17 +29,22 @@ export async function queryGemini(request: LLMRequest): Promise<LLMResponse> {
   // the entire budget and return a response truncated to a few hundred characters
   // with finishReason MAX_TOKENS, well before the model produces real output. None of
   // this pipeline's flash use cases want chain-of-thought, so disable it outright.
-  // gemini-2.5-pro REQUIRES thinking mode (budget 0 is rejected) — leave it untouched.
+  // gemini-2.5-pro REQUIRES thinking mode (budget 0 is rejected). Its thinking
+  // shares maxOutputTokens with the visible text, so callers asking for a
+  // 1-2K-token section could get it truncated. Give Pro a fixed thinking
+  // allowance on top of the requested visible budget instead.
   const isFlash = resolvedModel.includes('flash');
+  const PRO_THINKING_BUDGET = 1024;
+  const visibleBudget = request.maxTokens ?? 8192;
 
   const model = ai.getGenerativeModel({
     model: resolvedModel,
     safetySettings: SAFETY_SETTINGS,
     generationConfig: {
-      maxOutputTokens: request.maxTokens ?? 8192,
+      maxOutputTokens: isFlash ? visibleBudget : visibleBudget + PRO_THINKING_BUDGET,
       temperature: request.temperature ?? 0.4,
       ...(request.jsonMode ? { responseMimeType: 'application/json' } : {}),
-      ...(isFlash ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      thinkingConfig: { thinkingBudget: isFlash ? 0 : PRO_THINKING_BUDGET },
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any,
     systemInstruction: request.systemPrompt,
@@ -74,7 +79,8 @@ export async function queryGemini(request: LLMRequest): Promise<LLMResponse> {
     parsed,
     model: resolvedModel,
     inputTokens: usage?.promptTokenCount ?? 0,
-    outputTokens: usage?.candidatesTokenCount ?? 0,
+    // Thinking tokens are billed as output — count them so cost tracking is honest
+    outputTokens: (usage?.candidatesTokenCount ?? 0) + ((usage as { thoughtsTokenCount?: number } | undefined)?.thoughtsTokenCount ?? 0),
     provider: request.provider,
     durationMs: Date.now() - start,
   };

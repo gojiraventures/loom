@@ -137,7 +137,8 @@ export async function completeJob(
       completed_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
-    .eq('id', jobId);
+    .eq('id', jobId)
+    .eq('status', 'running'); // a job cancelled mid-run stays cancelled
   if (error) throw new Error(`completeJob: ${error.message}`);
 }
 
@@ -157,7 +158,8 @@ export async function awaitApproval(
       completed_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
-    .eq('id', jobId);
+    .eq('id', jobId)
+    .eq('status', 'running'); // a job cancelled mid-run stays cancelled
   if (error) throw new Error(`awaitApproval: ${error.message}`);
 }
 
@@ -173,7 +175,8 @@ export async function failJob(jobId: string, errorMessage: string): Promise<void
       lock_expires_at: null,
       updated_at: new Date().toISOString(),
     })
-    .eq('id', jobId);
+    .eq('id', jobId)
+    .eq('status', 'running'); // a job cancelled mid-run stays cancelled
   if (error) throw new Error(`failJob: ${error.message}`);
 }
 

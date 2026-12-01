@@ -58,9 +58,15 @@ export async function PATCH(req: NextRequest) {
 
   const leavingSchedule = body.status !== undefined && body.status !== 'scheduled' && piece.status === 'scheduled';
   const rescheduling = body.status === 'scheduled' && !!body.scheduled_at && body.scheduled_at !== piece.scheduled_at;
+  // Editing the text of a post already queued in Buffer: Buffer still holds the
+  // old copy, so replace it at the same time slot.
+  const editingQueued = !leavingSchedule && !rescheduling && piece.status === 'scheduled'
+    && !!piece.supplementary?.buffer_post_id && !!piece.scheduled_at
+    && (body.text_content !== undefined || body.supplementary !== undefined);
+  const requeueAt = rescheduling ? body.scheduled_at! : editingQueued ? piece.scheduled_at! : null;
 
-  // Pull the queued Buffer copy before unscheduling or moving it
-  if ((leavingSchedule || rescheduling) && piece.supplementary?.buffer_post_id) {
+  // Pull the queued Buffer copy before unscheduling, moving or re-texting it
+  if ((leavingSchedule || requeueAt) && piece.supplementary?.buffer_post_id) {
     try {
       await cancelBufferPost(supabase, piece);
     } catch (err) {
@@ -72,18 +78,28 @@ export async function PATCH(req: NextRequest) {
   }
 
   let bufferPostId: string | undefined;
-  if (rescheduling && BUFFER_PLATFORMS.has(piece.platform)) {
+  if (requeueAt && BUFFER_PLATFORMS.has(piece.platform)) {
     const { data: dossier } = await supabase
       .from('topic_dossiers')
       .select('slug')
       .eq('topic', piece.topic)
       .single();
     try {
-      bufferPostId = await queuePieceInBuffer(supabase, piece, body.scheduled_at!, articleUrlFor(dossier?.slug, piece.topic));
+      const edited: QueueablePiece = {
+        ...piece,
+        text_content: body.text_content ?? piece.text_content,
+        supplementary: body.supplementary ?? piece.supplementary,
+      };
+      bufferPostId = await queuePieceInBuffer(supabase, edited, requeueAt, articleUrlFor(dossier?.slug, piece.topic));
       console.log(`[pieces] Queued ${piece.platform} piece ${body.id} in Buffer → ${bufferPostId}`);
     } catch (err) {
       // Nothing else posts Instagram/Facebook — don't mark it scheduled
       console.error(`[pieces] Buffer queue failed for ${body.id}:`, err);
+      if (editingQueued) {
+        // The old copy is already gone from Buffer; take it off the schedule so the board is honest
+        await supabase.from('social_content_pieces').update({ status: 'approved', scheduled_at: null }).eq('id', body.id);
+        return NextResponse.json({ error: `Removed the old version from Buffer, but Buffer didn't accept the edited one, so the post is back in Approved: ${String(err)}` }, { status: 502 });
+      }
       return NextResponse.json({ error: `Buffer didn't accept the post: ${String(err)}` }, { status: 502 });
     }
   }

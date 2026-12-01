@@ -15,12 +15,24 @@ const OLLAMA_OVERRIDE = new Set(
   (process.env.OLLAMA_OVERRIDE_PROVIDERS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
 );
 
+/**
+ * Errors that will fail the same way on every attempt (bad request, auth,
+ * missing key, oversized input). Retrying them only re-bills the call.
+ * Rate limits, overload, 5xx, timeouts and network errors still retry.
+ */
+function isPermanentError(err: unknown): boolean {
+  const status = (err as { status?: unknown })?.status;
+  if (typeof status === 'number') return status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 429;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /\b(400|401|403|404|413|422)\b|is not set|invalid[_ ]api[_ ]key|invalid_request_error|prompt is too long/i.test(msg);
+}
+
 async function withRetry<T>(fn: () => Promise<T>, retries = MAX_RETRIES): Promise<T> {
   for (let attempt = 0; attempt < retries; attempt++) {
     try {
       return await fn();
     } catch (err) {
-      if (attempt === retries - 1) throw err;
+      if (attempt === retries - 1 || isPermanentError(err)) throw err;
       const delay = RETRY_DELAYS[attempt] ?? 4000;
       if (delay > 0) await new Promise((r) => setTimeout(r, delay));
     }

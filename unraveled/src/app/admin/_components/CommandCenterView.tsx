@@ -87,7 +87,11 @@ interface CCData {
   replyCount: number;
   approvedPieces: SocialPiece[];
   queueItems: QueueItem[];
+  awaitingSessionIds: string[];
 }
+
+// Session statuses that mean the pipeline is actively working (mirrors Studio)
+const RUNNING_STATUSES = ['researching', 'researched', 'cross_validating', 'converging', 'debating', 'synthesizing'];
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -204,6 +208,7 @@ export function CommandCenterView() {
       fetch('/api/admin/social/replies?status=pending&priority=respond').then(r => (r.ok ? r.json() : null)),
       fetch('/api/admin/social/pieces?status=approved').then(r => (r.ok ? r.json() : null)),
       fetch('/api/admin/research-queue').then(r => (r.ok ? r.json() : null)),
+      fetch('/api/admin/jobs?status=awaiting_approval').then(r => (r.ok ? r.json() : null)),
     ]);
 
     function val<T>(r: PromiseSettledResult<T | null>): T | null {
@@ -217,6 +222,7 @@ export function CommandCenterView() {
     const repliesJson = val(results[4]);
     const piecesJson = val(results[5]);
     const queueJson = val(results[6]);
+    const awaitingJobsJson = val(results[7]);
 
     setData({
       sessions: (sessionsJson as { sessions?: Session[] })?.sessions ?? [],
@@ -226,6 +232,7 @@ export function CommandCenterView() {
       replyCount: (repliesJson as { replies?: unknown[] })?.replies?.length ?? 0,
       approvedPieces: (piecesJson as { pieces?: SocialPiece[] })?.pieces ?? [],
       queueItems: (queueJson as { items?: QueueItem[] })?.items ?? [],
+      awaitingSessionIds: ((awaitingJobsJson as { jobs?: { session_id: string }[] })?.jobs ?? []).map(j => j.session_id),
     });
     setLastUpdated(new Date());
     setLoading(false);
@@ -239,13 +246,16 @@ export function CommandCenterView() {
 
   const sessions = data?.sessions ?? [];
   const activeSessions = sessions.filter(s => !['complete', 'failed'].includes(s.status));
-  const runningCount = sessions.filter(s => s.status === 'running').length;
-  const awaitingCount = sessions.filter(s => s.status === 'awaiting_approval').length;
+  // Needs approval = sessions in pending_review or with a job waiting at an approval gate
+  const awaitingIds = new Set(data?.awaitingSessionIds ?? []);
+  for (const s of sessions) if (s.status === 'pending_review') awaitingIds.add(s.id);
+  const awaitingCount = awaitingIds.size;
+  const runningCount = sessions.filter(s => RUNNING_STATUSES.includes(s.status) && !awaitingIds.has(s.id)).length;
   const failedCount = sessions.filter(s => s.status === 'failed').length;
   const completeCount = sessions.filter(s => s.status === 'complete').length;
 
   const queueItems = data?.queueItems ?? [];
-  const queuePending = queueItems.filter(q => q.status === 'pending').length;
+  const queuePending = queueItems.filter(q => q.status === 'queued').length;
   const queueRunning = queueItems.filter(q => q.status === 'running').length;
 
   const approvedPieces = data?.approvedPieces ?? [];
