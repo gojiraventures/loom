@@ -23,6 +23,8 @@ function buildDossierText(output: Record<string, unknown>): string {
   return sections.join('\n\n');
 }
 
+export const maxDuration = 300;
+
 export async function POST(req: NextRequest) {
   const { dossierId } = await req.json();
   if (!dossierId) return NextResponse.json({ error: 'dossierId required' }, { status: 400 });
@@ -47,7 +49,7 @@ export async function POST(req: NextRequest) {
 
   const message = await anthropic.messages.create({
     model: 'claude-sonnet-4-6',
-    max_tokens: 4096,
+    max_tokens: 16000,
     temperature: 0,
     system: `You are a senior editorial fact-checker reviewing research dossiers for an investigative intelligence platform called Unraveled.
 Today's date is ${today}.

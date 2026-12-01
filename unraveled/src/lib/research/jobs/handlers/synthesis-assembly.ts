@@ -1,6 +1,7 @@
 import { jsonrepair } from 'jsonrepair';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { getFindingsBySession } from '@/lib/research/storage/findings';
+import { usableFindings } from '@/lib/research/scope-gate';
 import { getConvergenceBySession } from '@/lib/research/storage/convergence';
 import { updateSessionStatus } from '@/lib/research/storage/sessions';
 import { getJobsForSession } from '@/lib/research/storage/jobs';
@@ -132,7 +133,7 @@ export async function handleSynthesisAssembly(job: ResearchJob): Promise<Record<
     const outline = outlineJob?.output_data?.outline as SynthesisOutline | undefined;
 
     const [findings, convergenceAnalyses] = await Promise.all([
-      getFindingsBySession(job.session_id),
+      getFindingsBySession(job.session_id).then(usableFindings),
       getConvergenceBySession(job.session_id),
     ]);
 

@@ -15,6 +15,7 @@ import {
 } from '@/lib/research/storage/sessions';
 import { requireAdmin } from '@/lib/auth';
 import { getFindingsBySession } from '@/lib/research/storage/findings';
+import { usableFindings } from '@/lib/research/scope-gate';
 import { getValidationsBySession } from '@/lib/research/storage/validations';
 import { getConvergenceBySession } from '@/lib/research/storage/convergence';
 import { getDebateBySession } from '@/lib/research/storage/debates';
@@ -54,7 +55,7 @@ export async function POST(
     const title = session.title as string;
 
     const [findings, allValidations, convergenceAnalyses, debateResult] = await Promise.all([
-      getFindingsBySession(sessionId) as Promise<(AgentFinding & { id: string })[]>,
+      (getFindingsBySession(sessionId) as Promise<(AgentFinding & { id: string })[]>).then(usableFindings),
       getValidationsBySession(sessionId),
       getConvergenceBySession(sessionId),
       getDebateBySession(sessionId),

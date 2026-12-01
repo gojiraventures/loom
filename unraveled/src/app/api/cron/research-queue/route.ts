@@ -35,6 +35,7 @@ import { runDebate } from '@/lib/research/agents/debate-runner';
 import { runSynthesis } from '@/lib/research/agents/synthesizer';
 import { accumulateDossier } from '@/lib/research/dossier';
 import type { AgentFinding } from '@/lib/research/types';
+import { assessResearchYield, usableFindings } from '@/lib/research/scope-gate';
 
 export const maxDuration = 300;
 
@@ -69,6 +70,12 @@ async function runPhases2to5(sessionId: string, topic: string, title: string, re
 
   try {
     const findings = await getFindingsBySession(sessionId) as (AgentFinding & { id: string })[];
+    const researchYield = assessResearchYield(findings);
+    if (findings.length > 0 && !researchYield.ok) {
+      await updateSessionStatus(sessionId, 'failed');
+      await logSessionError(sessionId, researchYield.reason!);
+      return;
+    }
     if (findings.length === 0) {
       await updateSessionStatus(sessionId, 'failed');
       await logSessionError(sessionId, 'No findings available for phases 2-5');
@@ -106,7 +113,7 @@ async function runPhases2to5(sessionId: string, topic: string, title: string, re
     if (!claimed5) return;
 
     const [allFindings, allValidations, allConvergence, debate] = await Promise.all([
-      getFindingsBySession(sessionId) as Promise<(AgentFinding & { id: string })[]>,
+      (getFindingsBySession(sessionId) as Promise<(AgentFinding & { id: string })[]>).then(usableFindings),
       getValidationsBySession(sessionId),
       getConvergenceBySession(sessionId),
       getDebateBySession(sessionId),
