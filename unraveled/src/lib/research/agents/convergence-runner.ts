@@ -105,7 +105,13 @@ async function runConvergenceAgent(
 
   let analysis: ConvergenceAnalysis;
   try {
-    const raw = parseJsonResponse(response);
+    const raw = parseJsonResponse(response) as { convergence_points?: { traditions_involved?: unknown[] }[] } | null;
+    // A convergence needs at least two traditions. Drop points that don't
+    // qualify instead of rejecting the agent's whole analysis (one such point
+    // failed every convergence agent on the Smithsonian run).
+    if (raw && Array.isArray(raw.convergence_points)) {
+      raw.convergence_points = raw.convergence_points.filter((cp) => Array.isArray(cp?.traditions_involved) && cp.traditions_involved.length >= 2);
+    }
     analysis = ConvergenceAnalysisSchema.parse(raw) as ConvergenceAnalysis;
   } catch (err) {
     return {
