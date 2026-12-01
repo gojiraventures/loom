@@ -20,6 +20,7 @@ import { LinkedText } from '@/components/LinkedText';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { normalizeWhitespace } from '@/lib/text';
+import { isAdminViewer, isPubliclyVisible } from '@/lib/auth';
 
 const TIER_LABELS: Record<string, string> = {
   academic: 'Academic', journalist: 'Journalist', independent_researcher: 'Independent Researcher',
@@ -60,6 +61,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const person = await getPersonBySlug(slug);
   if (!person) return {};
+  if (!isPubliclyVisible(person.status)) return { title: 'Draft preview', robots: { index: false, follow: false } };
 
   const title = `${normalizeWhitespace(person.full_name)} — Unraveled Truth`;
   const description = normalizeWhitespace(person.short_bio ?? '').slice(0, 155);
@@ -106,6 +108,10 @@ export default async function PersonPage({ params }: Props) {
 
   if (!person) notFound();
 
+  // Drafts and archived profiles are admin-only previews
+  const isPreview = !isPubliclyVisible(person.status);
+  if (isPreview && !(await isAdminViewer())) notFound();
+
   const entityIndex = await loadEntityIndex();
 
   const photoUrl = person.photo_storage_path
@@ -123,6 +129,14 @@ export default async function PersonPage({ params }: Props) {
             ← Dossiers
           </a>
         </div>
+
+        {isPreview && (
+          <div className="mb-8 border border-teal-400/40 bg-teal-400/5 px-4 py-3">
+            <p className="font-mono text-[9px] uppercase tracking-widest text-teal-400">
+              {person.status} preview — only admins can see this page.
+            </p>
+          </div>
+        )}
 
         {/* Disclaimer */}
         <p className="font-mono text-[0.65rem] text-text-tertiary border-l-2 border-border pl-3 mb-10">

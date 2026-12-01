@@ -40,6 +40,16 @@ function normalizePlatform(raw: string): string {
   return 'other';
 }
 
+/** Comparable form of a profile URL: twitter.com and x.com, www, case and trailing slashes don't matter. */
+function socialKey(url: string): string {
+  return url.trim().toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^(www\.|mobile\.)/, '')
+    .replace(/^twitter\.com/, 'x.com')
+    .replace(/[?#].*$/, '')
+    .replace(/\/+$/, '');
+}
+
 async function upsertSocial(
   supabase: ReturnType<typeof createServerSupabaseClient>,
   personId: string,
@@ -50,6 +60,8 @@ async function upsertSocial(
 ) {
   const normalizedPlatform = normalizePlatform(platform);
   if (!url?.trim()) return;
+  const { data: existing } = await supabase.from('people_socials').select('url').eq('person_id', personId);
+  if ((existing ?? []).some((r) => socialKey(r.url) === socialKey(url))) return;
   await supabase.from('people_socials').upsert({
     person_id: personId,
     platform: normalizedPlatform,

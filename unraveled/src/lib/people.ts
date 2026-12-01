@@ -162,7 +162,10 @@ export async function getPersonConnections(personId: string): Promise<PersonRela
   // Normalize so "source" is always this person and "target" is always the
   // other party — people_connections stores each relationship from one fixed
   // direction, but this page needs it framed relative to whichever person it's on.
+  // Bidirectional relationships come back once per direction; keep one.
+  const seen = new Set<string>();
   return ((data ?? []) as PersonRelationship[])
+    .filter((r) => !seen.has(r.id) && Boolean(seen.add(r.id)))
     .map((r) =>
       r.source_id === personId
         ? r

@@ -18,6 +18,7 @@ import { Footer } from '@/components/Footer';
 import { loadEntityIndex, segmentText } from '@/lib/entity-linker';
 import { LinkedText } from '@/components/LinkedText';
 import { normalizeWhitespace } from '@/lib/text';
+import { isAdminViewer, isPubliclyVisible } from '@/lib/auth';
 
 // All institution_type and transparency_tier badges use identical neutral styling.
 // Editorial weight belongs in public_discourse entries, not badge colors.
@@ -59,6 +60,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const institution = await getInstitutionBySlug(slug);
   if (!institution) return {};
+  if (!isPubliclyVisible(institution.status)) return { title: 'Draft preview', robots: { index: false, follow: false } };
 
   const title = `${normalizeWhitespace(institution.name)} — Unraveled Truth`;
   const description = normalizeWhitespace(institution.short_bio ?? '').slice(0, 155);
@@ -104,6 +106,10 @@ export default async function InstitutionPage({ params }: Props) {
 
   if (!institution) notFound();
 
+  // Drafts and archived profiles are admin-only previews
+  const isPreview = !isPubliclyVisible(institution.status);
+  if (isPreview && !(await isAdminViewer())) notFound();
+
   const entityIndex = await loadEntityIndex();
 
   const logoUrl = institution.logo_storage_path
@@ -125,6 +131,14 @@ export default async function InstitutionPage({ params }: Props) {
             ← Dossiers
           </a>
         </div>
+
+        {isPreview && (
+          <div className="mb-8 border border-teal-400/40 bg-teal-400/5 px-4 py-3">
+            <p className="font-mono text-[9px] uppercase tracking-widest text-teal-400">
+              {institution.status} preview — only admins can see this page.
+            </p>
+          </div>
+        )}
 
         {/* Disclaimer */}
         <p className="font-mono text-[0.65rem] text-text-tertiary border-l-2 border-border pl-3 mb-10">

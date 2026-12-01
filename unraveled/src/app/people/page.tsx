@@ -53,7 +53,7 @@ export default async function PeoplePage() {
               <div className="font-mono text-[8px] tracking-[0.15em] uppercase text-text-tertiary">People</div>
             </div>
             <div className="text-right">
-              <div className="font-serif text-2xl text-gold">{institutions.length}</div>
+              <div className="font-serif text-2xl text-gold">{institutions.filter((i) => i.status === 'published').length}</div>
               <div className="font-mono text-[8px] tracking-[0.15em] uppercase text-text-tertiary">Groups</div>
             </div>
             <div className="text-right">
@@ -69,7 +69,7 @@ export default async function PeoplePage() {
           <PeopleGrid
             people={people.filter((p) => p.slug != null).map((p) => ({ ...p, slug: p.slug! }))}
             institutions={institutions
-              .filter((i) => i.slug)
+              .filter((i) => i.slug && i.status === 'published')
               .map((i) => ({
                 ...i,
                 slug: i.slug!,
