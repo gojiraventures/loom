@@ -1,4 +1,5 @@
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { isTopicPublished } from '@/lib/research/storage/dossiers';
 import { queryClaude } from '@/lib/research/llm/claude';
 import { queryGemini } from '@/lib/research/llm/gemini';
 import { parseJsonResponse } from '@/lib/research/llm/parse';
@@ -7,7 +8,7 @@ import { extractAndQueueEntities } from '@/lib/research/entity-extractor';
 import type { ResearchJob } from '@/lib/research/storage/jobs';
 import type { SynthesizedOutput, JawDropLayer } from '@/lib/research/types';
 import { pickComponents } from '@/lib/interactive/picker';
-import { sanitizeDashesDeep } from '@/lib/text-sanitize';
+import { sanitizeProseDeep, stripPipelineArtifacts, stripTypographicDashes } from '@/lib/text-sanitize';
 import { annotateSynthesizedProse } from '@/lib/research/integrity/inline-citations';
 
 export interface EditorPassPayload {
@@ -170,6 +171,12 @@ Return this exact JSON structure:
 
 export async function handleEditorPass(job: ResearchJob): Promise<Record<string, unknown>> {
   const { topic } = job.params as unknown as EditorPassPayload;
+  const { allow_overwrite_published } = job.params as { allow_overwrite_published?: boolean };
+  // Assembly held this session's version back because the article is live;
+  // rewriting the live article here would bypass that.
+  if (!allow_overwrite_published && await isTopicPublished(topic)) {
+    return { skipped: true, reason: 'topic is published; new version held for review' };
+  }
   const supabase = createServerSupabaseClient();
 
   // Load current synthesized_output
@@ -245,7 +252,7 @@ export async function handleEditorPass(job: ResearchJob): Promise<Record<string,
   // Deterministic backstop: strip any em/en dashes the voice pass slipped in
   // despite the house-style instruction, so published text is never dependent
   // on the model actually obeying "never".
-  finalOutput = sanitizeDashesDeep(finalOutput);
+  finalOutput = sanitizeProseDeep(finalOutput);
 
   const { error: updateError } = await supabase
     .from('topic_dossiers')
@@ -273,7 +280,7 @@ export async function handleEditorPass(job: ResearchJob): Promise<Record<string,
   try {
     const briefResponse = await queryClaude({
       provider: 'claude',
-      systemPrompt: `You are a senior editor at Unraveled. Write a quick brief — a 250–350 word summary that a busy reader can absorb in 90 seconds. Style: confident, precise, no filler. Lead with the single most important finding. End with one sentence that captures why this pattern refuses to go away. Never use the word "pipeline" or "convergence score". Return only the brief text, no heading, no JSON.`,
+      systemPrompt: `You are a senior editor at Unraveled. Write a quick brief: a 250 to 350 word summary that a busy reader can absorb in 90 seconds. Style: confident, precise, no filler. Lead with the single most important finding. End with one sentence that captures why this question still matters. Never use em dashes or en dashes. Never mention scores, confidence values, finding IDs, agents, analysts or how the research was produced. Only state what the summary and findings below support. Return only the brief text, no heading, no JSON.`,
       userPrompt: `Topic: ${finalOutput.title}
 
 Executive Summary:
@@ -286,12 +293,13 @@ Traditions: ${(finalOutput.traditions_analyzed ?? []).join(', ')}
 
 Write the quick brief now.`,
       jsonMode: false,
-      maxTokens: 600,
+      maxTokens: 1500,
       temperature: 0.5,
     });
 
-    const briefText = briefResponse.text.trim();
-    if (briefText.length > 100) {
+    const briefText = stripPipelineArtifacts(stripTypographicDashes(briefResponse.text.trim()));
+    // A brief cut off mid-sentence is worse than none
+    if (briefText.length > 100 && briefResponse.stopReason !== 'max_tokens' && /[.!?"')\]]$/.test(briefText)) {
       await supabase
         .from('topic_dossiers')
         .update({ quick_brief: briefText })

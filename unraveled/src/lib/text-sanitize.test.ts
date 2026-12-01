@@ -39,3 +39,31 @@ describe('sanitizeDashesDeep', () => {
     expect(out.keep).toBe(42);
   });
 });
+
+import { stripPipelineArtifacts, sanitizeProseDeep } from './text-sanitize';
+
+describe('stripPipelineArtifacts', () => {
+  it('removes parenthetical finding ids with confidence', () => {
+    expect(stripPipelineArtifacts('The seal was broken (finding 654a5b2c, confidence 0.95).'))
+      .toBe('The seal was broken.');
+  });
+  it('removes uuid lists', () => {
+    expect(stripPipelineArtifacts('It predicts eclipses (67f9459c-225c-4070-8c7b-b81cc157c37c, faa4319c-225c-4070-8c7b-b81cc157c37d).'))
+      .toBe('It predicts eclipses.');
+  });
+  it('removes bare finding references and confidence parentheticals', () => {
+    expect(stripPipelineArtifacts('Dates hold (confidence: 0.91), as noted in finding 9dc87e0c.'))
+      .toBe('Dates hold.');
+  });
+  it('leaves ordinary prose and hex-like words alone', () => {
+    const s = 'The finding of 1923 at decade-old sites, and confidence in it, stands.';
+    expect(stripPipelineArtifacts(s)).toBe(s);
+  });
+});
+
+describe('sanitizeProseDeep', () => {
+  it('cleans nested prose but not id or url fields', () => {
+    const out = sanitizeProseDeep({ id: 'abc12345', url: 'https://x.org/a—b', items: [{ finding: 'A — B (finding deadbeef).' }] });
+    expect(out).toEqual({ id: 'abc12345', url: 'https://x.org/a—b', items: [{ finding: 'A, B.' }] });
+  });
+});

@@ -75,7 +75,8 @@ export async function POST(req: NextRequest) {
     convergenceAnalyses: [],
     debate,
     output: result.output,
-  });
+    allowPublishedOverwrite: true, // deliberate admin action
+});
 
   return NextResponse.json({
     ok: true,

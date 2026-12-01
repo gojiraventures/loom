@@ -81,6 +81,8 @@ export async function queryGemini(request: LLMRequest): Promise<LLMResponse> {
     inputTokens: usage?.promptTokenCount ?? 0,
     // Thinking tokens are billed as output — count them so cost tracking is honest
     outputTokens: (usage?.candidatesTokenCount ?? 0) + ((usage as { thoughtsTokenCount?: number } | undefined)?.thoughtsTokenCount ?? 0),
+    // Normalized so callers can detect truncation the same way as Claude's
+    stopReason: finishReason === 'MAX_TOKENS' ? 'max_tokens' : finishReason ? String(finishReason).toLowerCase() : undefined,
     provider: request.provider,
     durationMs: Date.now() - start,
   };

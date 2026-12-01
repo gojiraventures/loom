@@ -12,6 +12,8 @@ export async function accumulateDossier(params: {
   convergenceAnalyses: ConvergenceAnalysis[];
   debate: DebateRecord;
   output: SynthesizedOutput;
+  /** Deliberate admin actions only; automatic runs never replace a live article. */
+  allowPublishedOverwrite?: boolean;
 }): Promise<void> {
   const { topic, title, findings, convergenceAnalyses, output } = params;
 
@@ -38,6 +40,7 @@ export async function accumulateDossier(params: {
       convergence_score: bestScore,
       traditions: output.traditions_analyzed,
       open_questions: output.open_questions,
+      allowPublishedOverwrite: params.allowPublishedOverwrite,
     });
   } catch (err) {
     console.error('accumulateDossier failed (non-fatal):', err);

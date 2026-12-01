@@ -1,6 +1,6 @@
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { getFindingsBySession } from '@/lib/research/storage/findings';
-import { usableFindings } from '@/lib/research/scope-gate';
+import { usableFindings, isNullResult } from '@/lib/research/scope-gate';
 import { getConvergenceBySession } from '@/lib/research/storage/convergence';
 import { getDebateBySession } from '@/lib/research/storage/debates';
 import { queryClaude } from '@/lib/research/llm/claude';
@@ -26,6 +26,27 @@ const GEMINI_FLASH_SECTIONS = new Set<SectionKey>([
   'sources',
 ]);
 
+// Sections whose length grows with the number of traditions (one entry each)
+const PER_TRADITION_SECTIONS = new Set<SectionKey>([
+  'traditions_analysis',
+  'faith_perspectives',
+  'how_cultures_describe',
+  'convergence_deep_dive',
+]);
+
+/**
+ * Output budget for a section. The prompt's own maxTokens was a fixed guess
+ * that per-tradition sections overflow once a topic covers ~10+ traditions,
+ * which silently cut text mid-word. The cap is only a ceiling (billing is
+ * for tokens actually produced), so it is generous.
+ */
+function sectionBudget(sectionKey: SectionKey, promptMax: number, traditionCount: number): number {
+  const base = Math.max(promptMax * 2, 4000);
+  return PER_TRADITION_SECTIONS.has(sectionKey)
+    ? Math.min(Math.max(base, 1500 + 450 * traditionCount), 16000)
+    : base;
+}
+
 // Everything else → Gemini Pro (analytical but structured; BLOCK_NONE safety so no guardrails)
 // Includes: traditions_analysis, convergence_deep_dive, faith_perspectives,
 //           legendary_patterns, open_questions
@@ -47,7 +68,11 @@ export async function handleSynthesisSection(job: ResearchJob): Promise<Record<s
   const outline = outlineJob.output_data.outline as SynthesisOutline;
 
   const [findings, convergenceAnalyses, debate] = await Promise.all([
-    getFindingsBySession(job.session_id).then(usableFindings),
+    getFindingsBySession(job.session_id)
+      .then(usableFindings)
+      // Null results ("no Aboriginal tradition mentions the Templars") padded
+      // articles with off-topic material; only the skeptic may use them.
+      .then((fs) => section_key === 'skeptic_case' ? fs : fs.filter((f) => !isNullResult(f))),
     getConvergenceBySession(job.session_id),
     getDebateBySession(job.session_id),
   ]);
@@ -68,9 +93,21 @@ export async function handleSynthesisSection(job: ResearchJob): Promise<Record<s
     ? 'gemini-flash'
     : 'gemini';
 
-  const response = provider === 'claude'
-    ? await queryClaude({ provider: 'claude', systemPrompt, userPrompt, maxTokens, temperature: 0.45, jsonMode: false })
-    : await queryGemini({ provider, systemPrompt, userPrompt, maxTokens, temperature: 0.45, jsonMode: false });
+  const ask = (budget: number) => provider === 'claude'
+    ? queryClaude({ provider: 'claude', systemPrompt, userPrompt, maxTokens: budget, temperature: 0.45, jsonMode: false })
+    : queryGemini({ provider, systemPrompt, userPrompt, maxTokens: budget, temperature: 0.45, jsonMode: false });
+
+  // Never store a section the model was cut off in: retry once with double
+  // the budget, then fail the job (it retries) rather than save half a sentence.
+  let budget = sectionBudget(section_key, maxTokens, outline.traditions_analyzed?.length ?? 0);
+  let response = await ask(budget);
+  if (response.stopReason === 'max_tokens') {
+    budget = Math.min(budget * 2, 32000);
+    response = await ask(budget);
+    if (response.stopReason === 'max_tokens') {
+      throw new Error(`Section ${section_key} was truncated at ${budget} output tokens`);
+    }
+  }
 
   // Store section in dossier_sections table
   // content is JSONB — wrap prose in an object

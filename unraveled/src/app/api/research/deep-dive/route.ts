@@ -115,7 +115,8 @@ Do not give these topics a surface-level mention. Go deep. If you know of specif
       await accumulateDossier({
         topic: topicStr, title: titleStr, findings, convergenceAnalyses,
         debate: debateResult.debate, output: synthesisResult.output,
-      });
+        allowPublishedOverwrite: true, // deliberate admin action
+});
       await updateSessionStatus(sessionId, 'complete');
       console.log(`[deep-dive:${sessionId}] Complete ✓`);
 

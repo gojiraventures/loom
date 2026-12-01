@@ -1,5 +1,5 @@
 import { getFindingsBySession } from '@/lib/research/storage/findings';
-import { usableFindings } from '@/lib/research/scope-gate';
+import { usableFindings, isNullResult } from '@/lib/research/scope-gate';
 import { getConvergenceBySession } from '@/lib/research/storage/convergence';
 import { getDebateBySession } from '@/lib/research/storage/debates';
 import { queryClaude } from '@/lib/research/llm/claude';
@@ -59,7 +59,8 @@ export async function handleSynthesisOutline(job: ResearchJob): Promise<Record<s
   const { topic, title } = job.params as unknown as SynthesisOutlinePayload;
 
   const [findings, convergenceAnalyses, debate] = await Promise.all([
-    getFindingsBySession(job.session_id).then(usableFindings),
+    // Traditions only enter the article through a positive finding
+    getFindingsBySession(job.session_id).then(usableFindings).then((fs) => fs.filter((f) => !isNullResult(f))),
     getConvergenceBySession(job.session_id),
     getDebateBySession(job.session_id),
   ]);

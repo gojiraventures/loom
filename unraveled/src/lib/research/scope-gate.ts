@@ -46,6 +46,11 @@ function citesOnlyOwnInstructions(sources: unknown): boolean {
   });
 }
 
+/** "No documented X tradition references the topic": real for the skeptic, padding everywhere else. */
+export function isNullResult(f: FindingLike): boolean {
+  return NULL_RESULT_RE.test(f.claim_text ?? '');
+}
+
 export function isScopeRefusal(f: FindingLike): boolean {
   return citesOnlyOwnInstructions(f.sources) || REFUSAL_CLAIM_RE.test(f.claim_text ?? '');
 }

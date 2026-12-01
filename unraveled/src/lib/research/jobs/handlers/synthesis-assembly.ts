@@ -7,7 +7,10 @@ import { updateSessionStatus } from '@/lib/research/storage/sessions';
 import { getJobsForSession } from '@/lib/research/storage/jobs';
 import { resolveSourceLinks } from '@/lib/research/integrity/source-resolver';
 import { annotateSynthesizedProse } from '@/lib/research/integrity/inline-citations';
-import { sanitizeDashesDeep } from '@/lib/text-sanitize';
+import { sanitizeProseDeep, stripPipelineArtifacts, stripTypographicDashes } from '@/lib/text-sanitize';
+import { sourceCandidates } from '../section-prompts';
+import { isTopicPublished } from '@/lib/research/storage/dossiers';
+import { logSessionError } from '@/lib/research/storage/sessions';
 import { generateSeoSlug, ensureUniqueSlug } from '@/lib/slug';
 import { computeConvergence } from '@/lib/research/scoring/convergence';
 import { DEFAULT_CONVERGENCE_CONFIG } from '@/lib/research/scoring/convergence-config';
@@ -27,6 +30,19 @@ function parseSectionJson(text: string, key: string): unknown {
 }
 
 /** Extract the text string from a section's content JSONB (stored as { text: "..." }). */
+/** Card/listing summary: whole sentences up to ~500 chars, never cut mid-word. */
+function summaryFrom(text: string): string {
+  const clean = stripPipelineArtifacts(stripTypographicDashes(text)).replace(/\[\d+(?:[,\s]+\d+)*\]/g, '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= 500) return clean;
+  const sentences = clean.match(/[^.!?]+[.!?]+(\s|$)/g) ?? [];
+  let out = '';
+  for (const sentence of sentences) {
+    if ((out + sentence).length > 500) break;
+    out += sentence;
+  }
+  return out.trim() || clean.slice(0, clean.lastIndexOf(' ', 497)) + '…';
+}
+
 function sectionText(content: unknown): string {
   if (!content || typeof content !== 'object') return '';
   return (content as Record<string, unknown>).text as string ?? '';
@@ -153,7 +169,14 @@ export async function handleSynthesisAssembly(job: ResearchJob): Promise<Record<
     const circumstantialConvergence = (get('circumstantial_convergence', 'circumstantial_convergence') as CircumstantialSignal[]) || [];
     const openQuestions = (get('open_questions', 'open_questions') as string[]) || [];
     const howCulturesDescribe = (get('how_cultures_describe', 'how_cultures_describe') as Record<string, string>) || {};
-    const rawSources = (get('sources', 'sources') as SourceReference[]) || [];
+    // The sources section only picks entries (by index) and annotates them;
+    // bibliographic fields come from the research itself, never a model's retyping.
+    const candidates = sourceCandidates(findings);
+    const picks = (get('sources', 'sources') as { index?: number; annotation?: string }[]) || [];
+    const seenPick = new Set<number>();
+    const rawSources: SourceReference[] = picks
+      .filter((p) => Number.isInteger(p.index) && p.index! >= 1 && p.index! <= candidates.length && !seenPick.has(p.index!) && seenPick.add(p.index!))
+      .map((p) => ({ ...candidates[p.index! - 1], annotation: p.annotation ?? undefined }) as SourceReference);
     // Attach real, verified URLs so the bibliography links out. Never fabricates —
     // unresolvable sources keep url = null. Non-fatal if the registries are slow.
     let sources = rawSources;
@@ -217,7 +240,7 @@ export async function handleSynthesisAssembly(job: ResearchJob): Promise<Record<
     // Deterministic backstop: strip any em/en dashes that slipped past the
     // house-style instruction in every section prompt. Never rely solely on
     // the model obeying "never use dashes" — guarantee it here instead.
-    citedOutput = sanitizeDashesDeep(citedOutput);
+    citedOutput = sanitizeProseDeep(citedOutput);
 
     // Auto-generate an SEO/GEO-optimized slug for new dossiers. Never overwrite an
     // existing slug (published URLs must stay stable).
@@ -233,10 +256,18 @@ export async function handleSynthesisAssembly(job: ResearchJob): Promise<Record<
       }
     }
 
+    // A new session on a topic that already has a live article must not
+    // replace it in place; the new version stays in dossier_versions for review.
+    const { allow_overwrite_published } = job.params as { allow_overwrite_published?: boolean };
+    if (!allow_overwrite_published && await isTopicPublished(topic)) {
+      await logSessionError(job.session_id, `Not applied: "${topic}" is live. The new version was saved for review instead of replacing the published article.`);
+      return { held_for_review: true, topic };
+    }
+
     const { error: dossierError } = await supabase.from('topic_dossiers').upsert({
       topic,
-      title: synthesizedOutput.title,
-      summary: executiveSummary.slice(0, 500) || `Cross-tradition research on: ${topic}`,
+      title: citedOutput.title,
+      summary: summaryFrom(citedOutput.executive_summary) || `Cross-tradition research on: ${topic}`,
       synthesized_output: citedOutput,
       ...(slug ? { slug } : {}),
       best_convergence_score: convergenceScore,

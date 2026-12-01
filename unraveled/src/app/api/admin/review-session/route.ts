@@ -104,7 +104,8 @@ export async function POST(req: NextRequest) {
     convergenceAnalyses,
     debate,
     output: synthesisResult.output,
-  });
+    allowPublishedOverwrite: true, // deliberate admin action
+});
 
   // Mark session complete
   await supabase

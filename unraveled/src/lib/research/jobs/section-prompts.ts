@@ -1,4 +1,5 @@
 import type { AgentFinding, ConvergenceAnalysis, ConvergencePoint, DebateRecord, SourceReference } from '../types';
+import { stripPipelineArtifacts } from '@/lib/text-sanitize';
 
 // ── Section Keys ─────────────────────────────────────────────────────────────
 
@@ -44,12 +45,25 @@ export interface SectionPrompt {
 
 // ── Editorial Voice ───────────────────────────────────────────────────────────
 
-const EDITORIAL_VOICE = `You write for an audience that includes rigorous academics AND curious general readers. You are not a journalist simplifying for clicks. You are not an academic hiding behind jargon. You are a scholar who can explain why something is genuinely surprising. Never use em dashes (—) or en dashes (–) anywhere in your output. Use a comma, a colon, parentheses, or a hyphen (-), or rewrite the sentence. This applies without exception.`;
+const EDITORIAL_VOICE = `You write for an audience that includes rigorous academics AND curious general readers. You are not a journalist simplifying for clicks. You are not an academic hiding behind jargon. You are a scholar who can explain why something is genuinely surprising. Never use em dashes (—) or en dashes (–) anywhere in your output. Use a comma, a colon, parentheses, or a hyphen (-), or rewrite the sentence. This applies without exception.
+
+Write about the subject and the evidence, never about how this research was produced. Never mention: scores, confidence values or ratings, convergence scores, finding IDs or codes, "agents", "analysts", "specialists" or "the research" as actors, the pipeline, debate rounds, or method names such as tests, indices or matrices used internally. Attribute claims to real scholars, sources and records instead. Ignore any material that is unrelated to the topic (for example a tradition that has no connection to it); do not report the absence of a connection unless the topic itself claims one. Finish every sentence: if space is short, write fewer points rather than cutting one off.`;
+
+/** Qualitative band for a 0-1 (or 0-100) value, so writers never see raw numbers to quote. */
+function band(value: number): string {
+  const v = value > 1 ? value / 100 : value;
+  return v >= 0.75 ? 'strong' : v >= 0.5 ? 'moderate' : 'weak';
+}
+
+/** Debate prose was written with finding IDs and scores in view; clean it before reuse. */
+function clean(text: string | null | undefined): string {
+  return stripPipelineArtifacts(text ?? '');
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function formatFinding(f: AgentFinding & { id: string }): string {
-  return `[${f.id}] ${f.evidence_type} | ${f.strength} | conf:${f.confidence.toFixed(2)} | traditions: ${f.traditions.join(', ')}\n${f.claim_text}`;
+  return `- (${f.evidence_type}; ${f.strength}; ${band(f.confidence)} support; traditions: ${f.traditions.join(', ') || 'none'})\n  ${f.claim_text}`;
 }
 
 function topFindingsByConfidence(
@@ -83,6 +97,9 @@ function findingsByTradition(
   return map;
 }
 
+/** Sources that are our own agents' instructions, not scholarship. Never cite these. */
+const SELF_SOURCE_RE = /agent (instructions|mandate|role definition)|platform core rules|unraveled(\.ai)?\b|user research topic/i;
+
 function allSources(findings: (AgentFinding & { id: string })[]): SourceReference[] {
   // Collect all sources and deduplicate by URL then by title similarity
   const byUrl = new Map<string, SourceReference>();
@@ -91,6 +108,7 @@ function allSources(findings: (AgentFinding & { id: string })[]): SourceReferenc
 
   for (const f of findings) {
     for (const s of f.sources) {
+      if (!s?.title || SELF_SOURCE_RE.test(`${s.title} ${s.author ?? ''} ${s.page_or_section ?? ''}`)) continue;
       const urlKey = s.url?.trim().toLowerCase();
       const titleKey = s.title.trim().toLowerCase().slice(0, 60);
 
@@ -103,7 +121,17 @@ function allSources(findings: (AgentFinding & { id: string })[]): SourceReferenc
     }
   }
 
-  return deduped.sort((a, b) => a.credibility_tier - b.credibility_tier);
+  // Stable order (tier, then title) so the sources section and assembly see the same numbering
+  return deduped.sort((a, b) => a.credibility_tier - b.credibility_tier || a.title.localeCompare(b.title));
+}
+
+/**
+ * The numbered candidate list the sources section chooses from. Assembly
+ * rebuilds the bibliography from this list by index, so titles, authors,
+ * years and URLs are copied from the research, never re-typed by a model.
+ */
+export function sourceCandidates(findings: (AgentFinding & { id: string })[]): SourceReference[] {
+  return allSources(findings).slice(0, 40);
 }
 
 function topConvergencePoints(analyses: ConvergenceAnalysis[], limit: number): ConvergencePoint[] {
@@ -133,17 +161,16 @@ export function buildSectionPrompt(sectionKey: SectionKey, ctx: SectionContext):
       const userPrompt = `Topic: ${topic}
 Research title: ${outline.title}
 Subtitle: ${outline.subtitle}
-Overall convergence score: ${outline.convergence_score}/100
 Traditions covered: ${outline.traditions_analyzed.join(', ')}${sectionNotes(outline, 'executive_summary')}
 
 TOP 20 FINDINGS BY CONFIDENCE:
 ${top20.map(formatFinding).join('\n\n')}
 
 TOP CONVERGENCE POINTS:
-${topConv.map((cp) => `${cp.title} (score: ${cp.composite_score}/100)\nTraditions: ${cp.traditions_involved.join(', ')}\n${cp.notes}`).join('\n\n')}
+${topConv.map((cp) => `${cp.title} (${band(cp.composite_score)} convergence)\nTraditions: ${cp.traditions_involved.join(', ')}\n${clean(cp.notes)}`).join('\n\n')}
 
 UNRESOLVED TENSIONS FROM DEBATE:
-${debate.unresolved_tensions.map((t, i) => `${i + 1}. ${t}`).join('\n')}
+${debate.unresolved_tensions.map((t, i) => `${i + 1}. ${clean(t)}`).join('\n')}
 
 Write a 400-600 word executive summary. Return ONLY valid JSON (no markdown fences, no preamble) in this exact structure:
 {
@@ -232,7 +259,6 @@ Cover every tradition in the list. Order by evidence_strength descending.`;
       const systemPrompt = `You are writing the convergence deep-dive for a cross-tradition research dossier. ${EDITORIAL_VOICE} Focus on the specific structural parallels that appear across independent traditions — not surface resemblances. The shared_elements_matrix is a factual record; do not inflate it. Score each convergence point honestly.`;
 
       const userPrompt = `Topic: ${topic}
-Overall convergence score: ${outline.convergence_score}/100
 Traditions covered: ${outline.traditions_analyzed.join(', ')}${sectionNotes(outline, 'convergence_deep_dive')}
 
 CONVERGENCE POINTS (scored by composite):
@@ -249,6 +275,12 @@ ${agreedFacts.map((f, i) => `${i + 1}. ${f}`).join('\n')}
 Return ONLY valid JSON (no markdown fences) in this exact structure:
 {
   "convergence_deep_dive": {
+    "shared_elements_matrix": [
+      {
+        "element": "Specific structural element",
+        "traditions": { "TraditionName": true }
+      }
+    ],
     "narrative": "200-400 word narrative explaining the most significant convergence findings and what makes them notable",
     "top_convergence_points": [
       {
@@ -264,15 +296,11 @@ Return ONLY valid JSON (no markdown fences) in this exact structure:
         "explanation": "2-4 sentences on why this convergence is or isn't significant",
         "shared_elements": ["element 1", "element 2"]
       }
-    ],
-    "shared_elements_matrix": [
-      {
-        "element": "Specific structural element",
-        "traditions": { "TraditionName": true }
-      }
     ]
   }
-}`;
+}
+
+Write shared_elements_matrix FIRST and completely: it is the factual record the convergence score is computed from. Include at most 8 top_convergence_points.`;
 
       return { systemPrompt, userPrompt, maxTokens: 2000 };
     }
@@ -288,23 +316,23 @@ Return ONLY valid JSON (no markdown fences) in this exact structure:
       const systemPrompt = `You are writing the advocate's case for a research dossier — the strongest possible argument FOR the significance of the cross-tradition parallels. ${EDITORIAL_VOICE} Do not strawman the skeptical position; steel-man the advocate's. Use specific evidence, not rhetorical flourish. Acknowledge what the advocate cannot yet prove.`;
 
       const userPrompt = `Topic: ${topic}
-Advocate confidence from debate: ${debate.advocate_confidence}
+Strength of the advocate's position: ${band(debate.advocate_confidence)}
 Traditions covered: ${outline.traditions_analyzed.join(', ')}${sectionNotes(outline, 'advocate_case')}
 
 ADVOCATE'S CASE FROM DEBATE:
-${debate.advocate_case}
+${clean(debate.advocate_case)}
 
 ADVOCATE'S STRONGEST POINTS:
-${debate.advocate_strongest_points.map((p, i) => `${i + 1}. ${p}`).join('\n')}
+${debate.advocate_strongest_points.map((p, i) => `${i + 1}. ${clean(p)}`).join('\n')}
 
 STRONGEST SUPPORTING FINDINGS:
 ${strongFindings.map(formatFinding).join('\n\n')}
 
 TOP CONVERGENCE POINTS:
-${topConv.map((cp) => `${cp.title} (${cp.composite_score}/100): ${cp.notes}`).join('\n\n')}
+${topConv.map((cp) => `${cp.title} (${band(cp.composite_score)} convergence): ${clean(cp.notes)}`).join('\n\n')}
 
 AGREED FACTS (the advocate can build on these):
-${debate.agreed_facts.map((f, i) => `${i + 1}. ${f}`).join('\n')}
+${debate.agreed_facts.map((f, i) => `${i + 1}. ${clean(f)}`).join('\n')}
 
 Return ONLY valid JSON (no markdown fences) in this exact structure:
 {
@@ -324,23 +352,23 @@ Return ONLY valid JSON (no markdown fences) in this exact structure:
       const systemPrompt = `You are writing the skeptic's case for a research dossier — the strongest mainstream explanation that does NOT require cross-tradition convergence. ${EDITORIAL_VOICE} Do not strawman the advocate position; steel-man the skeptic's. Use specific methodological objections, not dismissal. Acknowledge what the skeptic cannot explain away.`;
 
       const userPrompt = `Topic: ${topic}
-Skeptic confidence from debate: ${debate.skeptic_confidence}
+Strength of the skeptic's position: ${band(debate.skeptic_confidence)}
 Traditions covered: ${outline.traditions_analyzed.join(', ')}${sectionNotes(outline, 'skeptic_case')}
 
 SKEPTIC'S CASE FROM DEBATE:
-${debate.skeptic_case}
+${clean(debate.skeptic_case)}
 
 SKEPTIC'S STRONGEST POINTS:
-${debate.skeptic_strongest_points.map((p, i) => `${i + 1}. ${p}`).join('\n')}
+${debate.skeptic_strongest_points.map((p, i) => `${i + 1}. ${clean(p)}`).join('\n')}
 
 CONTESTED OR SPECULATIVE FINDINGS (what the skeptic would challenge):
 ${contestedFindings.map(formatFinding).join('\n\n')}
 
 UNRESOLVED TENSIONS (the skeptic can exploit these):
-${debate.unresolved_tensions.map((t, i) => `${i + 1}. ${t}`).join('\n')}
+${debate.unresolved_tensions.map((t, i) => `${i + 1}. ${clean(t)}`).join('\n')}
 
 AGREED FACTS (the skeptic must account for these):
-${debate.agreed_facts.map((f, i) => `${i + 1}. ${f}`).join('\n')}
+${debate.agreed_facts.map((f, i) => `${i + 1}. ${clean(f)}`).join('\n')}
 
 Return ONLY valid JSON (no markdown fences) in this exact structure:
 {
@@ -358,16 +386,16 @@ Return ONLY valid JSON (no markdown fences) in this exact structure:
       const systemPrompt = `You are identifying the genuinely surprising moments in this research for a jaw-drop layers section. ${EDITORIAL_VOICE} Jaw-drop layers are NOT conspiracy bait. They are specific moments where the evidence genuinely surprises even a sceptic — unexpected specificity, unlikely preservation, anomalous convergence. If nothing genuinely surprises, say so in the content. Assign levels 1-6 (1=mildly surprising, 6=paradigm-shifting claim if verified).`;
 
       const userPrompt = `Topic: ${topic}
-Overall convergence score: ${outline.convergence_score}/100${sectionNotes(outline, 'jaw_drop_layers')}
+${sectionNotes(outline, 'jaw_drop_layers')}
 
 TOP FINDINGS BY CONFIDENCE:
 ${top20.map(formatFinding).join('\n\n')}
 
 TOP CONVERGENCE POINTS:
-${topConv.map((cp) => `${cp.title} (${cp.composite_score}/100)\n${cp.notes}`).join('\n\n')}
+${topConv.map((cp) => `${cp.title} (${band(cp.composite_score)} convergence)\n${clean(cp.notes)}`).join('\n\n')}
 
 UNRESOLVED TENSIONS:
-${debate.unresolved_tensions.map((t, i) => `${i + 1}. ${t}`).join('\n')}
+${debate.unresolved_tensions.map((t, i) => `${i + 1}. ${clean(t)}`).join('\n')}
 
 Return ONLY valid JSON (no markdown fences) in this exact structure:
 {
@@ -491,7 +519,7 @@ BROADER FINDING SET (for context — surface signals that are interesting even i
 ${allFindings20.map(formatFinding).join('\n\n')}
 
 OPEN QUESTIONS FROM DEBATE:
-${debate.unresolved_tensions.map((t, i) => `${i + 1}. ${t}`).join('\n')}
+${debate.unresolved_tensions.map((t, i) => `${i + 1}. ${clean(t)}`).join('\n')}
 
 Return ONLY valid JSON (no markdown fences) in this exact structure:
 {
@@ -527,7 +555,7 @@ TOP FINDINGS (what the evidence has established — questions should build on th
 ${top15.map(formatFinding).join('\n\n')}
 
 UNRESOLVED TENSIONS FROM DEBATE:
-${debate.unresolved_tensions.map((t, i) => `${i + 1}. ${t}`).join('\n')}
+${debate.unresolved_tensions.map((t, i) => `${i + 1}. ${clean(t)}`).join('\n')}
 
 OPEN QUESTIONS FROM INDIVIDUAL FINDINGS:
 ${[...new Set(findings.flatMap((f) => f.open_questions))].slice(0, 20).map((q, i) => `${i + 1}. ${q}`).join('\n')}
@@ -583,7 +611,7 @@ Cover every tradition in the list. Do not leave any tradition out.`;
     // ── sources ──────────────────────────────────────────────────────────────
     case 'sources': {
       const dedupedSources = allSources(findings);
-      const top40 = dedupedSources.slice(0, 40);
+      const top40 = sourceCandidates(findings);
 
       const systemPrompt = `You are compiling the sources section for a research dossier. ${EDITORIAL_VOICE} Select the 15-20 most significant sources — prioritizing primary sources, peer-reviewed scholarship, and directly cited evidence. Add a brief annotation for each explaining what it contributes to this specific research topic. Do not list sources that are not genuinely relevant to the findings.`;
 
@@ -599,25 +627,15 @@ ${top40.map((s, i) => `[${i + 1}] credibility_tier:${s.credibility_tier} | ${s.s
 Return ONLY valid JSON (no markdown fences) in this exact structure:
 {
   "sources": [
-    {
-      "title": "Full source title",
-      "author": "Author name or null",
-      "year": 1990,
-      "source_type": "journal",
-      "url": "https://... or null",
-      "credibility_tier": 1,
-      "page_or_section": "pp. 45-67 or null",
-      "annotation": "1-2 sentences: what this source contributes to THIS specific research topic — not a generic description"
-    }
+    { "index": 3, "annotation": "1-2 sentences: what this source contributes to THIS specific research topic, not a generic description" }
   ]
 }
 
 Rules:
-- source_type must be exactly one of: sacred_text, journal, book, excavation_report, oral_tradition, newspaper, archive, museum_db, government_record, website, other
-- credibility_tier is 1 (highest) to 5 (lowest)
-- 15 to 20 sources total
-- Prioritize credibility_tier 1-2, then select the most relevant from tier 3+
-- annotation is required for every source — no generic placeholders`;
+- "index" is the [number] of a source in the list above. Do not invent sources and do not restate titles, authors, years or URLs: they are copied from the list automatically.
+- Choose up to 20 sources (fewer if fewer are genuinely relevant). Skip any that are unrelated to the topic.
+- Prioritize credibility_tier 1-2, then the most relevant from tier 3+.
+- annotation is required for every source, no generic placeholders.`;
 
       return { systemPrompt, userPrompt, maxTokens: 3000 };
     }

@@ -95,10 +95,49 @@ async function wikipedia(title: string): Promise<string | null> {
     if (!res.ok) return null;
     const data = (await res.json()) as { pages?: Array<{ key?: string; title?: string }> };
     const page = data.pages?.[0];
-    if (page?.key) return `https://en.wikipedia.org/wiki/${encodeURIComponent(page.key)}`;
+    // The top search hit is often a different subject (a Senate report once
+    // resolved to "Second Amendment"); only accept a page about this work.
+    if (page?.key && similarity(title, page.title ?? '') >= SIM_THRESHOLD) {
+      return `https://en.wikipedia.org/wiki/${encodeURIComponent(page.key)}`;
+    }
     return null;
   } catch {
     return null;
+  }
+}
+
+/** Below this, a DOI or Wikipedia page is about a different work than the citation. */
+const MATCH_THRESHOLD = 0.3;
+
+/**
+ * Checks a URL a source already carries. Agents and writers have attached real
+ * DOIs to the wrong titles and Wikipedia pages about other subjects; those
+ * links are removed (the citation keeps its title, url becomes null). Other
+ * URLs are dropped only when the server says they don't exist (404/410);
+ * blocked or slow sites are kept, since unknown is not the same as broken.
+ */
+export async function verifyExistingUrl(source: SourceReference): Promise<boolean> {
+  const url = source.url ?? '';
+  const title = source.title ?? '';
+  try {
+    const doi = url.match(/doi\.org\/(10\.[^\s?#]+)/i)?.[1];
+    if (doi) {
+      const res = await timedFetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`);
+      if (res.status === 404) return false;
+      if (!res.ok) return true;
+      const data = (await res.json()) as { message?: { title?: string[] } };
+      const real = data.message?.title?.[0] ?? '';
+      return !real || similarity(title, real) >= MATCH_THRESHOLD;
+    }
+    const wiki = url.match(/wikipedia\.org\/wiki\/([^?#]+)/i)?.[1];
+    if (wiki) {
+      const page = decodeURIComponent(wiki).replace(/_/g, ' ');
+      return similarity(title, page) >= MATCH_THRESHOLD || similarity(`${title} ${source.author ?? ''}`, page) >= MATCH_THRESHOLD;
+    }
+    const res = await timedFetch(url, 8000);
+    return res.status !== 404 && res.status !== 410;
+  } catch {
+    return true;
   }
 }
 
@@ -150,7 +189,10 @@ export async function resolveSourceLinks(
     const batch = out.slice(i, i + concurrency);
     await Promise.all(
       batch.map(async (s) => {
-        if (s.url) return;
+        if (s.url && /^https?:\/\//i.test(s.url)) {
+          if (await verifyExistingUrl(s)) return;
+          s.url = null; // mismatched or dead link: fall through and try to resolve properly
+        }
         const link = await resolveSourceLink(s);
         if (link && link.via !== 'existing') {
           s.url = link.url;

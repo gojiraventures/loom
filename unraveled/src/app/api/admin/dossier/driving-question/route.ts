@@ -5,6 +5,7 @@
  * Body: { topic: string }
  */
 
+import { stripTypographicDashes } from '@/lib/text-sanitize';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { requireAdmin } from '@/lib/auth';
@@ -62,7 +63,7 @@ Write the driving question.`,
     temperature: 0.7,
   });
 
-  const question = response.text.trim().replace(/^["']|["']$/g, '');
+  const question = stripTypographicDashes(response.text.trim().replace(/^["']|["']$/g, ''));
 
   // Save to dossier
   const { error: saveError } = await supabase
