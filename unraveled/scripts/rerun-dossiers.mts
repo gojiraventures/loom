@@ -104,7 +104,11 @@ async function processOne(key: string, qaOnly: boolean): Promise<Outcome> {
   const { data: bySlug } = await sb.from('topic_dossiers').select(cols).eq('slug', key).maybeSingle();
   const d = bySlug ?? (await sb.from('topic_dossiers').select(cols).eq('topic', key).maybeSingle()).data;
   if (!d) return { key, topic: key, title: '?', wasLive: false, passed: false, republished: false, note: 'not found', remaining: [] };
-  const { topic, title, published: wasLive, published_at, slug } = d;
+  const { topic, title, published_at, slug } = d;
+  // Articles that were live when the work started (an interrupted run may
+  // already have taken them offline) are republished when they pass.
+  const liveKeys = new Set((process.env.RERUN_LIVE_KEYS ?? '').split(',').map((x) => x.trim()).filter(Boolean));
+  const wasLive = d.published || liveKeys.has(key) || (slug ? liveKeys.has(slug) : false);
 
   try {
     if (wasLive) {
