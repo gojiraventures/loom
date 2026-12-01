@@ -122,6 +122,7 @@ Rules:
 - Minimum confidence 0.6 to include
 - Skip entities that are clearly mythological/fictional (e.g. "Noah", "Gilgamesh")
 - Do not include individual researchers unless they are prominent named figures
+- "people" is for single named individuals only. Author groups and teams ("Morishima et al.", "the ScanPyramids team", "researchers at X") are never people; if the group is a named project or organisation, list it under institutions instead
 - Return empty arrays if nothing qualifies
 - For public_discourse: only include claims documented in public sources — do not generate from your own assessment. If you cannot find sourced claims, return an empty array. Do not fabricate discourse entries.
 - credibility_tier describes role, not reputation — never use "controversial" or any editorial judgment`;
@@ -200,6 +201,13 @@ async function findExistingByslugOrName(
   return byName?.[0] ?? null;
 }
 
+/** Author groups and teams the model sometimes returns as "people". */
+const GROUP_NAME_RE = /\bet\.? al\b|\b(team|collaboration|consortium|researchers|scientists|authors|group|members|staff)\b/i;
+
+export function isGroupName(name: string): boolean {
+  return GROUP_NAME_RE.test(name);
+}
+
 function wikiSlug(name: string): string {
   return name.trim().replace(/\s+/g, '_');
 }
@@ -260,6 +268,7 @@ export async function extractAndQueueEntities(
   // ── Process people ────────────────────────────────────────────────────────
   for (const person of result.people) {
     if (!person.name || person.confidence < 0.6) continue;
+    if (isGroupName(person.name)) continue;
     try {
       const slug = slugify(person.name);
 

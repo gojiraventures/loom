@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import { AdminShell } from '../_components/AdminShell';
 import { AdminSidebar } from '../_components/AdminSidebar';
 import type { SidebarGroup } from '../_components/AdminSidebar';
@@ -1093,6 +1094,7 @@ function TickControl() {
 
 export default function StudioPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [pendingEntities, setPendingEntities] = useState<{ session_id: string; topic: string; title: string | null; count: number; since: string }[]>([]);
   const [queueItems, setQueueItems] = useState<QueueItem[]>([]);
   const [backlogItems, setBacklogItems] = useState<BacklogItem[]>([]);
   const [jobs, setJobs] = useState<ResearchJob[]>([]);
@@ -1127,6 +1129,11 @@ export default function StudioPage() {
       setJobs(jobsData.jobs ?? []);
       setLoadError(null);
       setLastLoaded(new Date());
+      // Secondary: entity approvals. Never blocks the board.
+      fetch('/api/admin/dossier/entities/pending')
+        .then((r) => (r.ok ? r.json() : { pending: [] }))
+        .then((d: { pending?: typeof pendingEntities }) => setPendingEntities(d.pending ?? []))
+        .catch(() => {});
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1255,13 +1262,14 @@ export default function StudioPage() {
   // ── Needs you ───────────────────────────────────────────────────────────────
   // Everything waiting on a human, oldest first, so nothing hides in a column.
 
-  type NeedsItem = { key: string; session: Session; what: string; tone: string; since: string };
+  // Entity items link to the dossier's Entities tab instead of opening a session.
+  type NeedsItem = { key: string; what: string; tone: string; since: string; title: string } & ({ session: Session; href?: never } | { href: string; session?: never });
   const STALL_MS = 30 * 60 * 1000;
   const needsYou: NeedsItem[] = [];
   for (const s of approvalCol) {
     const gate = jobs.find((j) => j.session_id === s.id && j.status === 'awaiting_approval');
     needsYou.push({
-      key: `a-${s.id}`, session: s, tone: 'text-gold',
+      key: `a-${s.id}`, session: s, title: s.title || s.topic, tone: 'text-gold',
       what: gate ? `Approve ${JOB_TYPE_LABELS[gate.job_type] ?? gate.job_type}` : 'Review session',
       since: gate?.updated_at ?? s.created_at,
     });
@@ -1272,7 +1280,7 @@ export default function StudioPage() {
     const failedJobs = sj.filter((j) => j.status === 'failed');
     if (failedJobs.length > 0) {
       needsYou.push({
-        key: `f-${s.id}`, session: s, tone: 'text-red-400',
+        key: `f-${s.id}`, session: s, title: s.title || s.topic, tone: 'text-red-400',
         what: `${failedJobs.length} failed step${failedJobs.length !== 1 ? 's' : ''} — retry`,
         since: failedJobs[0].updated_at,
       });
@@ -1282,12 +1290,20 @@ export default function StudioPage() {
       const lastMove = Math.max(...sj.map((j) => new Date(j.updated_at).getTime()));
       if (Date.now() - lastMove > STALL_MS) {
         needsYou.push({
-          key: `s-${s.id}`, session: s, tone: 'text-amber-400',
+          key: `s-${s.id}`, session: s, title: s.title || s.topic, tone: 'text-amber-400',
           what: `Stalled — last progress ${timeAgo(new Date(lastMove).toISOString())}`,
           since: new Date(lastMove).toISOString(),
         });
       }
     }
+  }
+  for (const p of pendingEntities) {
+    needsYou.push({
+      key: `e-${p.session_id}`, href: `/admin/dossiers/${encodeURIComponent(p.topic)}?tab=entities`,
+      title: p.title || p.topic, tone: 'text-teal-400',
+      what: `Approve ${p.count} entit${p.count === 1 ? 'y' : 'ies'}`,
+      since: p.since,
+    });
   }
   needsYou.sort((a, b) => new Date(a.since).getTime() - new Date(b.since).getTime());
 
@@ -1359,15 +1375,20 @@ export default function StudioPage() {
             <ul>
               {needsYou.map((n) => (
                 <li key={n.key}>
-                  <button
-                    onClick={() => setSelectedSession(n.session)}
-                    className="w-full text-left px-4 py-2 flex items-center gap-3 hover:bg-gold/5 transition-colors border-b border-border/40 last:border-b-0"
-                  >
-                    <span className={`font-mono text-[var(--admin-label-sm)] shrink-0 w-56 ${n.tone}`}>{n.what}</span>
-                    <span className="text-sm text-text-primary truncate flex-1">{n.session.title || n.session.topic}</span>
-                    <span className="font-mono text-[var(--admin-label-xs)] text-text-tertiary shrink-0">{timeAgo(n.since)}</span>
-                    <span className="font-mono text-[var(--admin-label-sm)] text-gold shrink-0">Open →</span>
-                  </button>
+                  {(() => {
+                    const cls = 'w-full text-left px-4 py-2 flex items-center gap-3 hover:bg-gold/5 transition-colors border-b border-border/40 last:border-b-0';
+                    const body = (
+                      <>
+                        <span className={`font-mono text-[var(--admin-label-sm)] shrink-0 w-56 ${n.tone}`}>{n.what}</span>
+                        <span className="text-sm text-text-primary truncate flex-1">{n.title}</span>
+                        <span className="font-mono text-[var(--admin-label-xs)] text-text-tertiary shrink-0">{timeAgo(n.since)}</span>
+                        <span className="font-mono text-[var(--admin-label-sm)] text-gold shrink-0">Open →</span>
+                      </>
+                    );
+                    return n.href
+                      ? <Link href={n.href} className={cls}>{body}</Link>
+                      : <button onClick={() => setSelectedSession(n.session!)} className={cls}>{body}</button>;
+                  })()}
                 </li>
               ))}
             </ul>

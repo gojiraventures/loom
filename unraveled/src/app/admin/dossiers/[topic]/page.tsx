@@ -78,6 +78,26 @@ interface EntityRecord {
   topic_role: string | null;
   topic_context: string | null;
   source: 'extracted' | 'linked';
+  research_state?: 'running' | 'done' | 'failed' | null;
+  research_error?: string | null;
+  research_started_at?: string | null;
+}
+
+type EntityType = 'person' | 'institution';
+
+// Matches the server: a run older than this was killed mid-flight.
+const RESEARCH_STALE_MS = 6 * 60 * 1000;
+
+function researchPhase(e: EntityRecord, now: number): 'running' | 'failed' | null {
+  if (e.research_state === 'failed') return 'failed';
+  if (e.research_state !== 'running') return null;
+  const started = e.research_started_at ? new Date(e.research_started_at).getTime() : 0;
+  return now - started > RESEARCH_STALE_MS ? 'failed' : 'running';
+}
+
+function fmtElapsed(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 
 interface TopicImage {
@@ -198,9 +218,10 @@ function MonoLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
-function ActionBtn({ onClick, disabled, variant = 'default', children }: {
+function ActionBtn({ onClick, disabled, variant = 'default', title, children }: {
   onClick: () => void;
   disabled?: boolean;
+  title?: string;
   variant?: 'default' | 'gold' | 'teal' | 'danger' | 'publish';
   children: React.ReactNode;
 }) {
@@ -216,6 +237,7 @@ function ActionBtn({ onClick, disabled, variant = 'default', children }: {
     <button
       onClick={onClick}
       disabled={disabled}
+      title={title}
       style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: c.color, border: `1px solid ${c.border}`, background: c.bg, padding: '5px 10px', borderRadius: '3px', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.45 : 1, transition: 'opacity 0.15s' }}
     >
       {children}
@@ -334,6 +356,11 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   const topic = decodeURIComponent(rawTopic);
 
   const [activeTab, setActiveTab] = useState<WorkshopTab>('overview');
+  // Deep links (e.g. Studio "Needs you") can open a tab directly: ?tab=entities
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t && TABS.some((tab) => tab.id === t)) setActiveTab(t as WorkshopTab);
+  }, []);
   const [dossier, setDossier]   = useState<Dossier | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [loading, setLoading]   = useState(true);
@@ -378,7 +405,8 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   const [extracting, setExtracting] = useState(false);
   const [extractMsg, setExtractMsg] = useState('');
   const [entityStatuses, setEntityStatuses] = useState<Record<string, string>>({});
-  const [researchStatus, setResearchStatus] = useState<Record<string, string>>({});
+  const [entityNow, setEntityNow] = useState(() => Date.now());
+  const [confirmSkipAll, setConfirmSkipAll] = useState(false);
 
   // Audio tab state
   const [audioGenerating, setAudioGenerating] = useState(false);
@@ -776,7 +804,14 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
     } finally { setExtracting(false); }
   };
 
-  const promoteEntity = async (type: 'person' | 'institution', id: string) => {
+  const patchEntity = (id: string, patch: Partial<EntityRecord>) => {
+    setEntities((prev) => prev && {
+      people: prev.people.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+      institutions: prev.institutions.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+    });
+  };
+
+  const promoteEntity = async (type: EntityType, id: string) => {
     setEntityStatuses((s) => ({ ...s, [id]: 'saving…' }));
     const res = await fetch('/api/admin/dossier/entities', {
       method: 'POST',
@@ -787,7 +822,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
     if (res.ok) loadEntities();
   };
 
-  const skipEntity = async (type: 'person' | 'institution', id: string) => {
+  const skipEntity = async (type: EntityType, id: string) => {
     await fetch('/api/admin/dossier/entities', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -801,30 +836,49 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
     });
   };
 
-  const researchAndAddEntity = async (type: 'person' | 'institution', entity: EntityRecord) => {
-    const label = entity.full_name ?? entity.name ?? '';
-    setResearchStatus((s) => ({ ...s, [entity.id]: 'researching…' }));
+  // Research runs server-side (survives leaving the page); progress comes back via polling.
+  const researchEntity = async (type: EntityType, id: string) => {
+    patchEntity(id, { research_state: 'running', research_error: null, research_started_at: new Date().toISOString() });
     try {
-      const resRoute  = type === 'person' ? '/api/admin/people/research' : '/api/admin/institutions/research';
-      const saveRoute = type === 'person' ? '/api/admin/people' : '/api/admin/institutions';
-      const res = await fetch(resRoute, {
+      const res = await fetch('/api/admin/dossier/entities/research', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: label, description: entity.topic_context ?? '' }),
+        body: JSON.stringify({ type, id }),
       });
       if (!res.ok) { const d = await safeJson(res); throw new Error((d.error as string) ?? `research ${res.status}`); }
-      const data = await res.json();
-      const payload = type === 'person'
-        ? { person: { ...data.person, status: 'draft' }, bio_sections: data.bio_sections ?? [], suggested_relationships: data.suggested_relationships ?? [], suggested_books: data.suggested_books ?? [] }
-        : { institution: { ...data.institution, status: 'draft' }, bio_sections: data.bio_sections ?? [], suggested_relationships: data.suggested_relationships ?? [] };
-      const saveRes = await fetch(saveRoute, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      if (!saveRes.ok) { const d = await safeJson(saveRes); throw new Error((d.error as string) ?? `save ${saveRes.status}`); }
-      setResearchStatus((s) => ({ ...s, [entity.id]: 'added as draft ✓' }));
-      loadEntities();
     } catch (err) {
-      setResearchStatus((s) => ({ ...s, [entity.id]: `failed: ${err instanceof Error ? err.message : String(err)}` }));
+      patchEntity(id, { research_state: 'failed', research_error: err instanceof Error ? err.message : String(err) });
     }
   };
+
+  const pendingEntities = (): { type: EntityType; e: EntityRecord }[] => [
+    ...(entities?.people ?? []).map((e) => ({ type: 'person' as const, e })),
+    ...(entities?.institutions ?? []).map((e) => ({ type: 'institution' as const, e })),
+  ].filter(({ e }) => e.status === 'needs_review' && researchPhase(e, Date.now()) !== 'running');
+
+  const researchAllEntities = () => {
+    for (const { type, e } of pendingEntities()) void researchEntity(type, e.id);
+  };
+
+  const skipAllEntities = async () => {
+    setConfirmSkipAll(false);
+    await Promise.all(pendingEntities().map(({ type, e }) => skipEntity(type, e.id)));
+  };
+
+  const entityPendingCount = [...(entities?.people ?? []), ...(entities?.institutions ?? [])]
+    .filter((e) => e.status === 'needs_review').length;
+
+  const anyEntityResearching = [...(entities?.people ?? []), ...(entities?.institutions ?? [])]
+    .some((e) => researchPhase(e, entityNow) === 'running');
+
+  // While research is running: tick the timer every second, re-poll every 5s.
+  useEffect(() => {
+    if (!anyEntityResearching) return;
+    const tick = setInterval(() => setEntityNow(Date.now()), 1000);
+    const poll = setInterval(() => { void loadEntities(); }, 5000);
+    return () => { clearInterval(tick); clearInterval(poll); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyEntityResearching, sessionId]);
 
   // ── Audio actions ──────────────────────────────────────────────────────────
 
@@ -1215,6 +1269,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                   }}
                 >
                   {tab.label}
+                  {tab.id === 'entities' && entityPendingCount > 0 && ` (${entityPendingCount})`}
                 </button>
               ))}
             </div>
@@ -1823,85 +1878,83 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                   {extractMsg && <StatusMsg msg={extractMsg} />}
                 </div>
 
-                {/* People */}
-                {entities !== null && entities.people.length > 0 && (
-                  <div>
-                    <MonoLabel>People ({entities.people.length})</MonoLabel>
-                    <div className="space-y-2 mt-2">
-                      {entities.people.map((p) => (
-                        <div key={p.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', border: '1px solid var(--color-border)', background: 'var(--color-ground-light)', borderRadius: '3px', padding: '10px 12px' }}>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '2px' }}>
-                              <span style={{ fontFamily: 'var(--font-sans)', fontSize: '14px', fontWeight: 500, color: 'var(--color-text-primary)' }}>{p.full_name}</span>
-                              <StatusBadge status={p.status} />
-                            </div>
-                            {p.topic_role && <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-gold)', marginBottom: '2px' }}>{p.topic_role}</div>}
-                            {p.short_bio && <div style={{ fontSize: '12px', color: 'var(--color-text-tertiary)', lineHeight: 1.5 }}>{p.short_bio}</div>}
-                          </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', flexShrink: 0 }}>
-                            {p.status === 'needs_review' && (
-                              <>
-                                <ActionBtn onClick={() => researchAndAddEntity('person', p)} disabled={Boolean(researchStatus[p.id]) && !researchStatus[p.id].includes('failed')}>
-                                  {researchStatus[p.id] ?? 'Research & Add'}
-                                </ActionBtn>
-                                <ActionBtn onClick={() => promoteEntity('person', p.id)} disabled={entityStatuses[p.id] === 'saving…'} variant="teal">
-                                  {entityStatuses[p.id] ?? 'To Draft'}
-                                </ActionBtn>
-                              </>
-                            )}
-                            {p.status === 'published' && p.slug && (
-                              <a href={`/people/${p.slug}`} target="_blank" rel="noopener noreferrer"
-                                style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--status-complete)', border: '1px solid var(--status-complete)', padding: '4px 8px', borderRadius: '3px', textDecoration: 'none' }}>
-                                View →
-                              </a>
-                            )}
-                            <ActionBtn onClick={() => skipEntity('person', p.id)} variant="danger">Skip</ActionBtn>
-                          </div>
-                        </div>
-                      ))}
+                {/* Bulk actions */}
+                {entities !== null && (() => {
+                  const n = pendingEntities().length;
+                  if (n === 0) return null;
+                  return (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <ActionBtn onClick={researchAllEntities} variant="gold" title="Research every entity below and save each as a draft. Runs in the background; you can leave this page.">
+                        Research + draft all ({n})
+                      </ActionBtn>
+                      {confirmSkipAll ? (
+                        <>
+                          <ActionBtn onClick={() => void skipAllEntities()} variant="danger">Confirm skip {n}</ActionBtn>
+                          <ActionBtn onClick={() => setConfirmSkipAll(false)}>Cancel</ActionBtn>
+                        </>
+                      ) : (
+                        <ActionBtn onClick={() => setConfirmSkipAll(true)} variant="danger">Skip all</ActionBtn>
+                      )}
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
-                {/* Institutions */}
-                {entities !== null && entities.institutions.length > 0 && (
-                  <div>
-                    <MonoLabel>Institutions ({entities.institutions.length})</MonoLabel>
+                {entities !== null && ([
+                  { type: 'person' as const, label: 'People', list: entities.people, publicBase: '/people' },
+                  { type: 'institution' as const, label: 'Institutions', list: entities.institutions, publicBase: '/institutions' },
+                ]).filter((g) => g.list.length > 0).map((g) => (
+                  <div key={g.type}>
+                    <MonoLabel>{g.label} ({g.list.length})</MonoLabel>
                     <div className="space-y-2 mt-2">
-                      {entities.institutions.map((inst) => (
-                        <div key={inst.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', border: '1px solid var(--color-border)', background: 'var(--color-ground-light)', borderRadius: '3px', padding: '10px 12px' }}>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '2px' }}>
-                              <span style={{ fontFamily: 'var(--font-sans)', fontSize: '14px', fontWeight: 500, color: 'var(--color-text-primary)' }}>{inst.name}</span>
-                              <StatusBadge status={inst.status} />
+                      {g.list.map((e) => {
+                        const phase = researchPhase(e, entityNow);
+                        const elapsed = e.research_started_at ? entityNow - new Date(e.research_started_at).getTime() : 0;
+                        const linkStyle = { fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase' as const, letterSpacing: '0.06em', padding: '4px 8px', borderRadius: '3px', textDecoration: 'none' };
+                        return (
+                          <div key={e.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', border: '1px solid var(--color-border)', background: 'var(--color-ground-light)', borderRadius: '3px', padding: '10px 12px' }}>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '2px' }}>
+                                <span style={{ fontFamily: 'var(--font-sans)', fontSize: '14px', fontWeight: 500, color: 'var(--color-text-primary)' }}>{e.full_name ?? e.name}</span>
+                                <StatusBadge status={e.status} />
+                              </div>
+                              {e.topic_role && <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-gold)', marginBottom: '2px' }}>{e.topic_role}</div>}
+                              {e.short_bio && <div style={{ fontSize: '12px', color: 'var(--color-text-tertiary)', lineHeight: 1.5 }}>{e.short_bio}</div>}
+                              {phase === 'running' && (
+                                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--status-running)', marginTop: '4px' }}>
+                                  Researching… {fmtElapsed(elapsed)} (usually about 1 min). Safe to leave this page.
+                                </div>
+                              )}
+                              {phase === 'failed' && (
+                                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--status-failed)', marginTop: '4px' }}>
+                                  Research failed: {e.research_state === 'running' ? 'timed out' : (e.research_error ?? 'unknown error')}
+                                </div>
+                              )}
                             </div>
-                            {inst.topic_role && <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-gold)', marginBottom: '2px' }}>{inst.topic_role}</div>}
-                            {inst.short_bio && <div style={{ fontSize: '12px', color: 'var(--color-text-tertiary)', lineHeight: 1.5 }}>{inst.short_bio}</div>}
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', flexShrink: 0 }}>
+                              {e.status === 'needs_review' && phase !== 'running' && (
+                                <>
+                                  <ActionBtn onClick={() => void researchEntity(g.type, e.id)} title="Research this entity on the web, write a full profile, and save it as a draft. Runs in the background.">
+                                    {phase === 'failed' ? 'Retry research' : 'Research + draft'}
+                                  </ActionBtn>
+                                  <ActionBtn onClick={() => promoteEntity(g.type, e.id)} disabled={entityStatuses[e.id] === 'saving…'} variant="teal" title="Save as a draft as-is, with no research. You can research or edit it later.">
+                                    {entityStatuses[e.id] ?? 'Quick draft'}
+                                  </ActionBtn>
+                                </>
+                              )}
+                              {(e.status === 'draft' || e.status === 'published') && e.slug && (
+                                <a href={`${g.publicBase}/${e.slug}`} target="_blank" rel="noopener noreferrer"
+                                  style={{ ...linkStyle, color: e.status === 'draft' ? 'var(--color-teal)' : 'var(--status-complete)', border: `1px solid ${e.status === 'draft' ? 'var(--color-teal)' : 'var(--status-complete)'}` }}>
+                                  {e.status === 'draft' ? 'Preview draft →' : 'View →'}
+                                </a>
+                              )}
+                              {phase !== 'running' && <ActionBtn onClick={() => skipEntity(g.type, e.id)} variant="danger">Skip</ActionBtn>}
+                            </div>
                           </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', flexShrink: 0 }}>
-                            {inst.status === 'needs_review' && (
-                              <>
-                                <ActionBtn onClick={() => researchAndAddEntity('institution', inst)} disabled={Boolean(researchStatus[inst.id]) && !researchStatus[inst.id].includes('failed')}>
-                                  {researchStatus[inst.id] ?? 'Research & Add'}
-                                </ActionBtn>
-                                <ActionBtn onClick={() => promoteEntity('institution', inst.id)} disabled={entityStatuses[inst.id] === 'saving…'} variant="teal">
-                                  {entityStatuses[inst.id] ?? 'To Draft'}
-                                </ActionBtn>
-                              </>
-                            )}
-                            {inst.status === 'published' && inst.slug && (
-                              <a href={`/institutions/${inst.slug}`} target="_blank" rel="noopener noreferrer"
-                                style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--status-complete)', border: '1px solid var(--status-complete)', padding: '4px 8px', borderRadius: '3px', textDecoration: 'none' }}>
-                                View →
-                              </a>
-                            )}
-                            <ActionBtn onClick={() => skipEntity('institution', inst.id)} variant="danger">Skip</ActionBtn>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
-                )}
+                ))}
 
                 {entities !== null && entities.people.length === 0 && entities.institutions.length === 0 && (
                   <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label)', color: 'var(--color-text-tertiary)' }}>

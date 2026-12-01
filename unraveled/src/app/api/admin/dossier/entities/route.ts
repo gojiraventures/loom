@@ -31,11 +31,11 @@ export async function GET(req: NextRequest) {
   const [{ data: stubPeople }, { data: linkedPeople }] = await Promise.all([
     supabase
       .from('people')
-      .select('id, full_name, slug, status, credibility_tier, short_bio, extraction_notes, key_positions')
+      .select('id, full_name, slug, status, credibility_tier, short_bio, extraction_notes, key_positions, research_state, research_error, research_started_at')
       .eq('source_session_id', sessionId),
     supabase
       .from('people_topics')
-      .select('role, context, person:person_id(id, full_name, slug, status, credibility_tier, short_bio)')
+      .select('role, context, person:person_id(id, full_name, slug, status, credibility_tier, short_bio, research_state, research_error, research_started_at)')
       .eq('topic_id', sessionId),
   ]);
 
@@ -43,11 +43,11 @@ export async function GET(req: NextRequest) {
   const [{ data: stubInstitutions }, { data: linkedInstitutions }] = await Promise.all([
     supabase
       .from('institutions')
-      .select('id, name, slug, status, institution_type, short_bio, extraction_notes')
+      .select('id, name, slug, status, institution_type, short_bio, extraction_notes, research_state, research_error, research_started_at')
       .eq('source_session_id', sessionId),
     supabase
       .from('institution_topics')
-      .select('role, context, institution:institution_id(id, name, slug, status, institution_type, short_bio)')
+      .select('role, context, institution:institution_id(id, name, slug, status, institution_type, short_bio, research_state, research_error, research_started_at)')
       .eq('topic_id', sessionId),
   ]);
 
