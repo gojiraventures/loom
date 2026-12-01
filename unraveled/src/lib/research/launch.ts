@@ -18,6 +18,14 @@ import { assignRaci } from '@/lib/research/raci';
 import { RESEARCH_AGENTS } from '@/lib/research/agents/definitions';
 import type { SectionKey } from '@/lib/research/jobs/section-prompts';
 import { QA_MAX_ROUNDS } from '@/lib/research/jobs/handlers/quality-check';
+import { vetTopic, selectAgents } from '@/lib/research/vetting';
+
+/** Thrown when vetting holds a topic (duplicate or out of scope); nothing was created. */
+export class TopicHeldError extends Error {
+  constructor(public reason: string, public duplicateOf: string | null) {
+    super(`Held by topic vetting: ${reason}`);
+  }
+}
 
 export const SECTION_KEYS: SectionKey[] = [
   'executive_summary',
@@ -42,6 +50,8 @@ export interface LaunchParams {
   description?: string;
   source_urls?: string;
   differentiation_context?: string;
+  /** Skip duplicate/scope vetting (an admin explicitly overriding a hold). */
+  skipVetting?: boolean;
 }
 
 export interface LaunchResult {
@@ -64,6 +74,13 @@ export async function launchResearchSession(p: LaunchParams): Promise<LaunchResu
   }
   const additionalContext = contextParts.length > 0 ? contextParts.join('\n\n') : undefined;
 
+  // Vet before spending anything: duplicates and topics the roster can't research are held.
+  const vetInput = { topic, title, research_questions: questions, description: p.description };
+  if (!p.skipVetting && !p.differentiation_context?.trim()) {
+    const vet = await vetTopic(vetInput);
+    if (vet.decision === 'hold') throw new TopicHeldError(vet.reason, vet.duplicate_of ?? null);
+  }
+
   const session = await createSession({
     topic,
     title,
@@ -82,11 +99,14 @@ export async function launchResearchSession(p: LaunchParams): Promise<LaunchResu
     .filter((a) => raci.accountable.includes(a.id) && !responsibleIds.has(a.id))
     .slice(0, 5);
   const combined = [...responsibleAgents, ...accountableAgents].slice(0, 20);
-  // Always run at least 5 agents (fallback if RACI is very sparse)
-  const agentsToRun = combined.length >= 5 ? combined : RESEARCH_AGENTS.slice(0, Math.max(5, combined.length));
+  // Specialists chosen by judgement; the keyword roster is the fallback.
+  const picked = await selectAgents(vetInput);
+  const agentsToRun = picked
+    ? RESEARCH_AGENTS.filter((a) => picked.includes(a.id))
+    : combined.length >= 5 ? combined : RESEARCH_AGENTS.slice(0, Math.max(5, combined.length));
 
   const agentPriority = (agentId: string): number =>
-    raci.responsible.includes(agentId) ? 10 : raci.accountable.includes(agentId) ? 20 : 30;
+    picked || raci.responsible.includes(agentId) ? 10 : raci.accountable.includes(agentId) ? 20 : 30;
 
   const base = { session_id: sessionId, topic };
 

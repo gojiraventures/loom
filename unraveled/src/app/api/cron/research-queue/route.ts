@@ -15,7 +15,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { getSession } from '@/lib/research/storage/sessions';
-import { launchResearchSession } from '@/lib/research/launch';
+import { launchResearchSession, TopicHeldError } from '@/lib/research/launch';
 
 export const maxDuration = 300;
 
@@ -131,6 +131,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     await updateQueue(next.id, { status: 'failed', error_detail: msg, completed_at: new Date().toISOString() });
+    if (err instanceof TopicHeldError) return NextResponse.json({ action: 'held', reason: err.reason, duplicate_of: err.duplicateOf });
     return NextResponse.json({ action: 'launch_failed', error: msg }, { status: 500 });
   }
 

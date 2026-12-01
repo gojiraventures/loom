@@ -149,6 +149,8 @@ const FACT_SYSTEM = `You are a meticulous fact-checker for a research publicatio
 - factual: wrong names, dates, numbers, places, attributions (who wrote/found/said what), misdescribed sources
 - unsupported: allegations about living people or organisations stated as fact without support; sensational claims the evidence does not support
 - off_topic: material unrelated to the article's subject (e.g. listing cultures that have no connection to it)
+- unsupported (citations): when a passage cites [n], the CITED SOURCES list gives that source's bibliographic details; if the cited source (search for it) does not support the claim it is attached to, flag it and give a fix that removes or qualifies the claim.
+- headings: fields whose path ends in ".title", plus "subtitle", are headlines. Flag a headline as unsupported when it claims more than its section supports or states something false; the fix is a corrected headline that stays punchy but accurate.
 Do not flag interpretation, framing, style, or claims that are clearly presented as contested or speculative. Do not flag things you cannot verify either way. Fields named advocate_case and skeptic_case are deliberately one-sided arguments: judge only the facts they state, and flag them only when they present something uncertain or false as established fact.
 For each problem give the exact excerpt (verbatim, max 160 chars) and a corrected replacement or instruction that a copy editor can apply without adding new citations. Return ONLY JSON: {"flags":[{"path":"<field path given>","severity":"high|medium|low","kind":"factual|unsupported|off_topic","excerpt":"...","issue":"...","fix":"..."}]}. Use high for errors a knowledgeable reader would catch or that misstate a person's actions; medium for real but minor inaccuracies. If there are no problems return {"flags":[]}.`;
 
@@ -164,13 +166,29 @@ async function withRateLimitRetry<T>(fn: () => Promise<T>, attempts = 6): Promis
   }
 }
 
-async function factCheckChunk(title: string, chunk: { path: string; text: string }[]): Promise<RawFlag[]> {
+/**
+ * Two independent web-searching fact-checkers from different model families
+ * (CLAUDE.md lineage separation: the prose is written by Claude and Gemini).
+ * Each catches errors the other misses; their flags are combined.
+ */
+export const FACT_CHECKERS = ['perplexity/sonar', 'openai/gpt-6.2-sol'] as const;
+
+function citedSourcesFor(text: string, sources: SynthesizedOutput['sources']): string {
+  const nums = [...new Set([...text.matchAll(/\[(\d+(?:[,\s]+\d+)*)\]/g)].flatMap((m) => m[1].split(/[,\s]+/).map(Number)))].sort((a, b) => a - b);
+  const lines = nums.map((n) => {
+    const s = sources?.[n - 1];
+    return s ? `[${n}] ${s.author ?? 'unknown author'} (${s.year ?? 'n.d.'}). ${s.title}${s.url ? ` <${s.url}>` : ''}` : `[${n}] (no such source in the bibliography)`;
+  });
+  return lines.length ? `\n\nCITED SOURCES:\n${lines.join('\n')}` : '';
+}
+
+async function factCheckChunk(title: string, chunk: { path: string; text: string }[], sources: SynthesizedOutput['sources'], model: string): Promise<RawFlag[]> {
   const body = chunk.map((f) => `<<${f.path}>>\n${f.text}`).join('\n\n');
   const res = await withRateLimitRetry(() => queryPerplexityLLM({
     provider: 'perplexity',
-    model: 'sonar-pro',
+    model,
     systemPrompt: FACT_SYSTEM,
-    userPrompt: `Article: "${title}"\n\nCheck these fields (each starts with <<path>>):\n\n${body}`,
+    userPrompt: `Article: "${title}"\n\nCheck these fields (each starts with <<path>>):\n\n${body}${citedSourcesFor(body, sources)}`,
     maxTokens: 6000,
     temperature: 0.1,
   }));
@@ -213,23 +231,36 @@ function toIssue(f: RawFlag, validPaths: Set<string>): QaIssue | null {
 }
 
 export async function modelIssues(d: DossierRow): Promise<QaIssue[]> {
-  const fields = proseFields(d.synthesized_output).filter((f) => !f.isTitle || f.text.length > 40);
+  // Headlines are checked too (jaw-drop titles, legendary-pattern headings, subtitle)
+  const fields = proseFields(d.synthesized_output);
+  if (d.synthesized_output.subtitle?.trim()) fields.unshift({ path: 'subtitle', text: d.synthesized_output.subtitle });
   const valid = new Set(fields.map((f) => f.path));
   // Fail closed: a check that didn't run must never read as "no problems".
   const failures: string[] = [];
-  // Fact-check chunks run one at a time (Perplexity rate limits, two at a time); the
-  // contradiction check (Gemini) runs alongside.
+  // The contradiction check (Gemini) runs alongside the fact-checks.
   const contradictions = contradictionCheck(d.title, fields).catch((e) => { failures.push(`contradiction check: ${e.message}`); return [] as RawFlag[]; });
-  // Two at a time: fits a round inside the cloud function limit while staying
-  // under Perplexity's burst rate limit (429s are retried with backoff).
-  const chunks = chunkFields(fields);
+  // Every (chunk, checker) pair through a pool of 8 concurrent calls: fast
+  // enough for the cloud function limit; 429s back off and retry.
+  const tasks = chunkFields(fields).flatMap((c) => FACT_CHECKERS.map((model) => ({ c, model })));
   const factFlags: RawFlag[][] = [];
-  for (let i = 0; i < chunks.length; i += 2) {
-    factFlags.push(...await Promise.all(chunks.slice(i, i + 2).map((c) =>
-      factCheckChunk(d.title, c).catch((e) => { failures.push(`fact-check: ${e.message}`); return [] as RawFlag[]; }))));
-  }
+  const queue = [...tasks];
+  await Promise.all(Array.from({ length: Math.min(8, queue.length) }, async () => {
+    for (let t = queue.shift(); t; t = queue.shift()) {
+      const { c, model } = t;
+      factFlags.push(await factCheckChunk(d.title, c, d.synthesized_output.sources, model)
+        .catch((e) => { failures.push(`fact-check (${model}): ${e.message}`); return [] as RawFlag[]; }));
+    }
+  }));
   const results = [...factFlags, await contradictions];
-  const issues = results.flat().map((f) => toIssue(f, valid)).filter((i): i is QaIssue => i !== null);
+  const seenFlag = new Set<string>();
+  const issues = results.flat().map((f) => toIssue(f, valid)).filter((i): i is QaIssue => {
+    if (!i) return false;
+    // Both checkers often flag the same thing; keep one
+    const key = `${i.path}|${(i.excerpt ?? i.issue).toLowerCase().replace(/\W+/g, '').slice(0, 60)}`;
+    if (seenFlag.has(key)) return false;
+    seenFlag.add(key);
+    return true;
+  });
   for (const msg of failures) {
     console.warn('[qa]', msg.slice(0, 300));
     issues.push({ path: '@checks', kind: 'missing', severity: 'high', issue: `A check failed to run, so the article is not verified: ${msg.slice(0, 200)}` });
@@ -514,7 +545,7 @@ async function save(d: DossierRow, issues: QaIssue[], passed: boolean, inProgres
   const supabase = createServerSupabaseClient();
   const review = {
     reviewed_at: new Date().toISOString(),
-    model: 'qa-loop: perplexity (facts) + gemini (contradictions) + deterministic',
+    model: `qa-loop: ${FACT_CHECKERS.join(' + ')} (facts) + gemini (contradictions) + deterministic`,
     overall_quality: passed ? 'high' : issues.some((i) => i.severity === 'high') ? 'low' : 'medium',
     editorial_summary: passed ? 'Passed automated QA.' : `${issues.filter(blocking).length} blocking issue(s) remain.`,
     flags: issues.map((i, n) => ({

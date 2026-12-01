@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { requireAdmin } from '@/lib/auth';
-import { launchResearchSession } from '@/lib/research/launch';
+import { launchResearchSession, TopicHeldError } from '@/lib/research/launch';
 
 
 
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const { topic, title, research_questions, description, source_urls, differentiation_context } = body as Record<string, unknown>;
+  const { topic, title, research_questions, description, source_urls, differentiation_context, force } = body as Record<string, unknown>;
 
   if (typeof topic !== 'string' || !topic.trim())
     return NextResponse.json({ error: 'topic is required' }, { status: 400 });
@@ -62,9 +62,13 @@ export async function POST(req: NextRequest) {
       description: typeof description === 'string' ? description : undefined,
       source_urls: sourceUrlsStr || undefined,
       differentiation_context: typeof differentiation_context === 'string' ? differentiation_context : undefined,
+      skipVetting: force === true,
     });
     return NextResponse.json({ ...result, status: 'queued' }, { status: 202 });
   } catch (err) {
+    if (err instanceof TopicHeldError) {
+      return NextResponse.json({ error: err.message, held: true, duplicate_of: err.duplicateOf }, { status: 409 });
+    }
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[research/v2] Failed to launch "${topicStr}":`, message);
     return NextResponse.json({ error: message }, { status: 500 });

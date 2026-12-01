@@ -46,7 +46,7 @@ export async function queryPerplexityLLM(request: LLMRequest): Promise<LLMRespon
     const err = await response.text();
     // Some keys aren't enabled for the Agent API yet while others have had the
     // legacy endpoint retired; fall back so either kind of key works.
-    if (response.status === 401 || response.status === 403 || response.status === 404) {
+    if ((response.status === 401 || response.status === 403 || response.status === 404) && model === DEFAULT_MODEL) {
       return queryLegacyChat(request, apiKey, start, `${response.status}: ${err.slice(0, 200)}`);
     }
     throw new Error(`Perplexity error ${response.status}: ${err.slice(0, 500)}`);

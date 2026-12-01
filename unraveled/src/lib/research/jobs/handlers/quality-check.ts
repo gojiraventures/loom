@@ -6,6 +6,8 @@
  */
 import { runQaRound } from '@/lib/research/qa/dossier-qa';
 import { createJobs } from '@/lib/research/storage/jobs';
+import { createServerSupabaseClient } from '@/lib/supabase';
+import { logSessionError } from '@/lib/research/storage/sessions';
 import type { ResearchJob } from '@/lib/research/storage/jobs';
 
 export const QA_MAX_ROUNDS = 6;
@@ -31,8 +33,21 @@ export async function handleQualityCheck(job: ResearchJob): Promise<Record<strin
     }]);
   }
 
+  // A live article that fails the loop comes down until it's fixed; Studio shows why.
+  let unpublished = false;
+  if (result.done && !result.passed) {
+    const supabase = createServerSupabaseClient();
+    const { data } = await supabase.from('topic_dossiers').update({ published: false }).eq('topic', topic).eq('published', true).select('topic');
+    unpublished = Boolean(data?.length);
+    if (unpublished) {
+      const blockers = result.remaining.filter((i) => i.severity === 'high').slice(0, 3).map((i) => `${i.path}: ${i.issue}`).join(' | ');
+      await logSessionError(job.session_id, `Taken offline: "${topic}" failed its quality check. ${blockers}`).catch(() => null);
+    }
+  }
+
   return {
     round,
+    unpublished,
     passed: result.passed,
     done: result.done,
     blocking: result.remaining.filter((i) => i.severity === 'high').length,
