@@ -35,7 +35,7 @@ export async function handleQualityCheck(job: ResearchJob): Promise<Record<strin
 
   // A live article that fails the loop comes down until it's fixed; Studio shows why.
   let unpublished = false;
-  if (result.done && !result.passed) {
+  if (result.done && !result.passed && !result.inconclusive) {
     const supabase = createServerSupabaseClient();
     const { data } = await supabase.from('topic_dossiers').update({ published: false }).eq('topic', topic).eq('published', true).select('topic');
     unpublished = Boolean(data?.length);
@@ -45,9 +45,15 @@ export async function handleQualityCheck(job: ResearchJob): Promise<Record<strin
     }
   }
 
+  if (result.inconclusive) {
+    const reason = result.remaining.filter((i) => i.path === '@checks').map((i) => i.issue).join(' | ');
+    await logSessionError(job.session_id, `Quality check for "${topic}" could not run, no verdict (article left as it was): ${reason}`.slice(0, 1000)).catch(() => null);
+  }
+
   return {
     round,
     unpublished,
+    inconclusive: Boolean(result.inconclusive),
     passed: result.passed,
     done: result.done,
     blocking: result.remaining.filter((i) => i.severity === 'high').length,

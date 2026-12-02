@@ -48,7 +48,7 @@ export interface DossierRow {
   synthesized_output: SynthesizedOutput;
   quick_brief: string | null;
   driving_question: string | null;
-  editorial_review?: { qa_best?: QaBest } | null;
+  editorial_review?: { qa_best?: QaBest; status?: string } | null;
 }
 
 /** Best version seen across rounds (fewest blockers), so a round can't leave things worse. */
@@ -453,6 +453,8 @@ export interface QaRoundResult {
   done: boolean;
   remaining: QaIssue[];
   log: string[];
+  /** A check couldn't run (provider outage, bad key): no verdict either way. */
+  inconclusive?: boolean;
 }
 
 /**
@@ -470,6 +472,17 @@ export async function runQaRound(topic: string, round: number, maxRounds: number
   let remaining = [...det, ...model];
   let blockers = remaining.filter(blocking);
   log.push(`round ${round}: ${det.length} deterministic, ${model.length} model (${blockers.length} blocking)`);
+
+  // A check that couldn't run (provider outage, revoked key) says nothing about
+  // the article. Stop without editing: rewriting against a partial review, or
+  // failing a live article over an outage, would both be wrong. A live article
+  // keeps its previous verdict; a draft is left for review.
+  const unavailable = model.filter((i) => i.path === '@checks');
+  if (unavailable.length) {
+    if (!d.published || d.editorial_review?.status === 'running') await save(d, remaining, false);
+    log.push(`round ${round}: stopped, ${unavailable.length} check(s) could not run; no verdict`);
+    return { passed: false, done: true, inconclusive: true, remaining, log };
+  }
 
   // Remember the best reviewed version (fewest blockers). Fixes can introduce
   // new errors; the final round falls back to the best version, never worse.
