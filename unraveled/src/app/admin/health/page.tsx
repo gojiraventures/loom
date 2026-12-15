@@ -215,10 +215,23 @@ function CoverageDonut({
 
 // ── Summary Pills ──────────────────────────────────────────────────────────────
 
-function SummaryPills({ summary }: { summary: Record<string, number> }) {
+function summaryEntries(summary: Record<string, unknown>, prefix = ''): [string, string][] {
+  return Object.entries(summary).flatMap(([key, value]) => {
+    const label = prefix ? `${prefix}.${key}` : key;
+    if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') {
+      return [[label, String(value)] as [string, string]];
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return summaryEntries(value as Record<string, unknown>, label);
+    }
+    return [];
+  });
+}
+
+function SummaryPills({ summary }: { summary: Record<string, unknown> }) {
   return (
     <div className="flex flex-wrap gap-2 mt-1">
-      {Object.entries(summary).map(([k, v]) => (
+      {summaryEntries(summary).map(([k, v]) => (
         <span key={k} className="font-mono text-[8px] border border-border px-2 py-0.5 text-text-tertiary">
           {k.replace(/_/g, ' ')}: <span className="text-gold">{v}</span>
         </span>
@@ -324,7 +337,7 @@ function ActionCard({
               ? new Date(lastRun.finished_at).toLocaleString()
               : new Date(lastRun.started_at).toLocaleString()}
           </span>
-          {lastRun.summary && <SummaryPills summary={lastRun.summary as Record<string, number>} />}
+          {lastRun.summary && <SummaryPills summary={lastRun.summary as Record<string, unknown>} />}
         </div>
       )}
     </div>
