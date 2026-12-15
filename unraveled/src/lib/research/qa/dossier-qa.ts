@@ -23,6 +23,7 @@ import { createServerSupabaseClient } from '@/lib/supabase';
 import { queryClaude } from '@/lib/research/llm/claude';
 import { queryGemini } from '@/lib/research/llm/gemini';
 import { queryPerplexityLLM } from '@/lib/research/llm/perplexity';
+import { trackCost } from '@/lib/research/llm/cost-tracker';
 import { parseJsonResponse } from '@/lib/research/llm/parse';
 import { sanitizeProseDeep, stripPipelineArtifacts, stripTypographicDashes } from '@/lib/text-sanitize';
 import { isAboutOwnProcess } from '@/lib/research/scope-gate';
@@ -199,6 +200,10 @@ async function factCheckChunk(title: string, chunk: { path: string; text: string
     maxTokens: 6000,
     temperature: 0.1,
   }));
+  // Instrument: the QA fact-check calls the provider directly (not through `route`),
+  // so without this it never reaches ai_research_log and its cost/volume/quality
+  // can't be measured. agent_id tags it; session is null (dossier QA isn't session-scoped here).
+  trackCost(res, 'qa-fact-check', null, `QA fact-check [${model}]: ${title}`);
   const parsed = parseJsonResponse(res) as { flags?: RawFlag[] } | null;
   if (!parsed || !Array.isArray(parsed.flags)) throw new Error('fact-check returned unparseable output');
   return parsed.flags;
@@ -214,6 +219,9 @@ async function contradictionCheck(title: string, fields: { path: string; text: s
     temperature: 0.1,
     jsonMode: true,
   });
+  // Instrument: contradiction check also bypasses `route`; log it so the QA stage
+  // is fully measurable (see fact-check note above).
+  trackCost(res, 'qa-contradiction', null, `QA contradiction: ${title}`);
   const parsed = (res.parsed ?? parseJsonResponse(res)) as { flags?: RawFlag[] } | null;
   return parsed?.flags ?? [];
 }
