@@ -3,7 +3,8 @@ import { parseJsonResponse } from '../llm/parse';
 import { AgentFindingsSchema, AgentFindingSchema } from '../schemas';
 import { buildAgentPrompt } from '../prompt-builder';
 import { insertFindings } from '../storage/findings';
-import { gateFindingCitations, enqueueBlockedCitations } from '../integrity/citation-gate';
+import { gateFindingCitations, enqueueBlockedCitations, parseCitation } from '../integrity/citation-gate';
+import type { CitationResult, GateResult } from '../integrity/citation-gate';
 import type { AgentDefinition, AgentFinding } from '../types';
 
 export interface ExecuteAgentOptions {
@@ -20,6 +21,61 @@ export interface AgentExecutionResult {
   outputTokens: number;
   durationMs: number;
   error?: string;
+}
+
+/** Injectable deps so the gate decision can be unit-tested without the network. */
+export interface GateFindingDeps {
+  gate?: (sources: AgentFinding['sources']) => Promise<GateResult>;
+  enqueue?: (sessionId: string, agentId: string, claimText: string, results: CitationResult[]) => Promise<void>;
+}
+
+/**
+ * Runs the citation gate for a single finding and decides whether it may enter
+ * the pipeline. Fail-CLOSED: if the gate itself errors (provider outage, timeout,
+ * bug) the finding is held for human review as `check_unavailable`, never passed.
+ *
+ * @returns true if the finding passed the gate and may continue.
+ */
+export async function gateFinding(
+  sessionId: string,
+  agentId: string,
+  finding: AgentFinding,
+  deps: GateFindingDeps = {},
+): Promise<boolean> {
+  const gateFn = deps.gate ?? gateFindingCitations;
+  const enqueueFn = deps.enqueue ?? enqueueBlockedCitations;
+
+  let gate: GateResult;
+  try {
+    gate = await gateFn(finding.sources);
+  } catch (err) {
+    // The check did not run, so we cannot call the finding resolved.
+    const msg = err instanceof Error ? err.message : String(err);
+    const unchecked = finding.sources
+      .filter((s) => s.credibility_tier <= 2)
+      .map((s): CitationResult => ({
+        citation: parseCitation(s),
+        status: 'check_unavailable',
+        error: `Citation gate error: ${msg}`,
+      }));
+    if (unchecked.length === 0) {
+      // No tier-1/2 sources were ever gate-able, so the error is unrelated;
+      // let the finding through as it would have been anyway.
+      return true;
+    }
+    await enqueueFn(sessionId, agentId, finding.claim_text, unchecked);
+    console.error(`[executor] ${agentId}: citation gate error — holding finding for review (${unchecked.length} unchecked source(s)): ${msg}`);
+    return false;
+  }
+
+  if (gate.mustBlock) {
+    const blocked = gate.results.filter((r) => r.status === 'unresolvable');
+    await enqueueFn(sessionId, agentId, finding.claim_text, blocked);
+    console.warn(`[executor] ${agentId}: citation-blocked finding — ${blocked.length} unresolvable source(s)`);
+    return false;
+  }
+
+  return true;
 }
 
 export async function executeAgent(
@@ -107,14 +163,7 @@ export async function executeAgent(
   const passedFindings: AgentFinding[] = [];
   if (!options.dryRun) {
     for (const finding of findings) {
-      const gate = await gateFindingCitations(finding.sources).catch(() => ({
-        pass: true, mustBlock: false, results: [],
-      }));
-      if (gate.mustBlock) {
-        const blocked = gate.results.filter((r) => r.status === 'unresolvable');
-        await enqueueBlockedCitations(options.sessionId, def.id, finding.claim_text, blocked);
-        console.warn(`[executor] ${def.id}: citation-blocked finding — ${blocked.length} unresolvable source(s)`);
-      } else {
+      if (await gateFinding(options.sessionId, def.id, finding)) {
         passedFindings.push(finding);
       }
     }

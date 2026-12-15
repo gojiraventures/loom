@@ -22,7 +22,7 @@ import type { SourceReference } from '../types';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type CitationType = 'doi' | 'url' | 'journal' | 'book' | 'canonical';
-export type ResolutionStatus = 'resolved' | 'unresolvable' | 'needs_human' | 'paywall_suspected';
+export type ResolutionStatus = 'resolved' | 'unresolvable' | 'needs_human' | 'paywall_suspected' | 'check_unavailable';
 
 export interface ParsedCitation {
   type: CitationType;

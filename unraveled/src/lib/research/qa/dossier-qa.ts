@@ -167,11 +167,18 @@ async function withRateLimitRetry<T>(fn: () => Promise<T>, attempts = 6): Promis
 }
 
 /**
- * Two independent web-searching fact-checkers from different model families
- * (CLAUDE.md lineage separation: the prose is written by Claude and Gemini).
- * Each catches errors the other misses; their flags are combined.
+ * Web-searching fact-checker(s). Perplexity is the only web-grounded family we
+ * have an adapter for, and CLAUDE.md lineage separation already makes it a valid
+ * validator (the prose is written by Claude and Gemini, a different family).
+ *
+ * NOTE: a second entry 'openai/gpt-6.2-sol' used to live here, but factCheckChunk
+ * always calls queryPerplexityLLM and the router has no 'openai' provider, so that
+ * entry was never an independent OpenAI check — Perplexity rejected the unknown
+ * model name, failing the checker on every run and pushing a phantom "not verified"
+ * flag into QA. Each model listed here MUST be routable by factCheckChunk; to add a
+ * genuinely independent checker, give it a real adapter and route it there first.
  */
-export const FACT_CHECKERS = ['perplexity/sonar', 'openai/gpt-6.2-sol'] as const;
+export const FACT_CHECKERS = ['perplexity/sonar'] as const;
 
 function citedSourcesFor(text: string, sources: SynthesizedOutput['sources']): string {
   const nums = [...new Set([...text.matchAll(/\[(\d+(?:[,\s]+\d+)*)\]/g)].flatMap((m) => m[1].split(/[,\s]+/).map(Number)))].sort((a, b) => a - b);
@@ -255,7 +262,7 @@ export async function modelIssues(d: DossierRow): Promise<QaIssue[]> {
   const seenFlag = new Set<string>();
   const issues = results.flat().map((f) => toIssue(f, valid)).filter((i): i is QaIssue => {
     if (!i) return false;
-    // Both checkers often flag the same thing; keep one
+    // Fact-check and contradiction passes can flag the same span; keep one
     const key = `${i.path}|${(i.excerpt ?? i.issue).toLowerCase().replace(/\W+/g, '').slice(0, 60)}`;
     if (seenFlag.has(key)) return false;
     seenFlag.add(key);
