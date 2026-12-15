@@ -1,4 +1,4 @@
-export type LLMProvider = 'gemini' | 'gemini-flash' | 'claude' | 'perplexity' | 'ollama' | 'groq';
+export type LLMProvider = 'gemini' | 'gemini-flash' | 'claude' | 'perplexity' | 'ollama' | 'groq' | 'openai' | 'xai';
 
 export interface LLMRequest {
   provider: LLMProvider;

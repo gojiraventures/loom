@@ -22,8 +22,8 @@
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { queryClaude } from '@/lib/research/llm/claude';
 import { queryGemini } from '@/lib/research/llm/gemini';
-import { queryPerplexityLLM } from '@/lib/research/llm/perplexity';
 import { trackCost } from '@/lib/research/llm/cost-tracker';
+import { FACT_CHECK_PANEL, panelQuorumFailure, type PanelChecker } from './fact-checkers';
 import { parseJsonResponse } from '@/lib/research/llm/parse';
 import { sanitizeProseDeep, stripPipelineArtifacts, stripTypographicDashes } from '@/lib/text-sanitize';
 import { isAboutOwnProcess } from '@/lib/research/scope-gate';
@@ -168,18 +168,10 @@ async function withRateLimitRetry<T>(fn: () => Promise<T>, attempts = 6): Promis
 }
 
 /**
- * Web-searching fact-checker(s). Perplexity is the only web-grounded family we
- * have an adapter for, and CLAUDE.md lineage separation already makes it a valid
- * validator (the prose is written by Claude and Gemini, a different family).
- *
- * NOTE: a second entry 'openai/gpt-6.2-sol' used to live here, but factCheckChunk
- * always calls queryPerplexityLLM and the router has no 'openai' provider, so that
- * entry was never an independent OpenAI check — Perplexity rejected the unknown
- * model name, failing the checker on every run and pushing a phantom "not verified"
- * flag into QA. Each model listed here MUST be routable by factCheckChunk; to add a
- * genuinely independent checker, give it a real adapter and route it there first.
+ * The prose fact-check is a multi-family web-grounded panel (see ./fact-checkers).
+ * Every checker runs against each chunk and their flags are unioned; no single
+ * family passes or fails an article alone (quorum enforced in modelIssues).
  */
-export const FACT_CHECKERS = ['perplexity/sonar'] as const;
 
 function citedSourcesFor(text: string, sources: SynthesizedOutput['sources']): string {
   const nums = [...new Set([...text.matchAll(/\[(\d+(?:[,\s]+\d+)*)\]/g)].flatMap((m) => m[1].split(/[,\s]+/).map(Number)))].sort((a, b) => a - b);
@@ -190,20 +182,13 @@ function citedSourcesFor(text: string, sources: SynthesizedOutput['sources']): s
   return lines.length ? `\n\nCITED SOURCES:\n${lines.join('\n')}` : '';
 }
 
-async function factCheckChunk(title: string, chunk: { path: string; text: string }[], sources: SynthesizedOutput['sources'], model: string): Promise<RawFlag[]> {
+async function factCheckChunk(title: string, chunk: { path: string; text: string }[], sources: SynthesizedOutput['sources'], checker: PanelChecker): Promise<RawFlag[]> {
   const body = chunk.map((f) => `<<${f.path}>>\n${f.text}`).join('\n\n');
-  const res = await withRateLimitRetry(() => queryPerplexityLLM({
-    provider: 'perplexity',
-    model,
-    systemPrompt: FACT_SYSTEM,
-    userPrompt: `Article: "${title}"\n\nCheck these fields (each starts with <<path>>):\n\n${body}${citedSourcesFor(body, sources)}`,
-    maxTokens: 6000,
-    temperature: 0.1,
-  }));
-  // Instrument: the QA fact-check calls the provider directly (not through `route`),
-  // so without this it never reaches ai_research_log and its cost/volume/quality
-  // can't be measured. agent_id tags it; session is null (dossier QA isn't session-scoped here).
-  trackCost(res, 'qa-fact-check', null, `QA fact-check [${model}]: ${title}`);
+  const userPrompt = `Article: "${title}"\n\nCheck these fields (each starts with <<path>>):\n\n${body}${citedSourcesFor(body, sources)}`;
+  const res = await withRateLimitRetry(() => checker.run(FACT_SYSTEM, userPrompt, 6000));
+  // Instrument per checker: these calls bypass `route`, so without this they never
+  // reach ai_research_log and each provider's volume/cost/health can't be measured.
+  trackCost(res, `qa-fact-check:${checker.id}`, null, `QA fact-check [${checker.id}]: ${title}`);
   const parsed = parseJsonResponse(res) as { flags?: RawFlag[] } | null;
   if (!parsed || !Array.isArray(parsed.flags)) throw new Error('fact-check returned unparseable output');
   return parsed.flags;
@@ -254,28 +239,48 @@ export async function modelIssues(d: DossierRow): Promise<QaIssue[]> {
   const failures: string[] = [];
   // The contradiction check (Gemini) runs alongside the fact-checks.
   const contradictions = contradictionCheck(d.title, fields).catch((e) => { failures.push(`contradiction check: ${e.message}`); return [] as RawFlag[]; });
-  // Every (chunk, checker) pair through a pool of 8 concurrent calls: fast
-  // enough for the cloud function limit; 429s back off and retry.
-  const tasks = chunkFields(fields).flatMap((c) => FACT_CHECKERS.map((model) => ({ c, model })));
+  // Panel: every (chunk × checker) pair through a pool of 8 concurrent calls.
+  // A checker that throws (down provider, 429s exhausted) is recorded but does not
+  // sink the run; the union of the survivors stands as long as quorum is met.
+  const checkers = FACT_CHECK_PANEL;
+  const tasks = chunkFields(fields).flatMap((c) => checkers.map((checker) => ({ c, checker })));
   const factFlags: RawFlag[][] = [];
+  const okCheckers = new Set<string>();
+  const checkerErrors = new Map<string, string>();
   const queue = [...tasks];
   await Promise.all(Array.from({ length: Math.min(8, queue.length) }, async () => {
     for (let t = queue.shift(); t; t = queue.shift()) {
-      const { c, model } = t;
-      factFlags.push(await factCheckChunk(d.title, c, d.synthesized_output.sources, model)
-        .catch((e) => { failures.push(`fact-check (${model}): ${e.message}`); return [] as RawFlag[]; }));
+      try {
+        factFlags.push(await factCheckChunk(d.title, t.c, d.synthesized_output.sources, t.checker));
+        okCheckers.add(t.checker.id);
+      } catch (e) {
+        checkerErrors.set(t.checker.id, e instanceof Error ? e.message : String(e));
+      }
     }
   }));
+  // Fail closed only if too few families reported. One dead provider (e.g.
+  // Perplexity out of credits) must not block QA when others covered the article.
+  const quorumFail = panelQuorumFailure(okCheckers, checkerErrors, checkers.length);
+  if (quorumFail) {
+    failures.push(quorumFail);
+  } else if (checkerErrors.size) {
+    console.warn(`[qa] fact-check panel: ${okCheckers.size}/${checkers.length} up; down: ${[...checkerErrors.keys()].join(', ')}`);
+  }
   const results = [...factFlags, await contradictions];
+  // Union across checkers, de-duplicated by span. When several families flag the
+  // same span, keep the HIGHEST severity (sort before dedup so it wins).
+  const sevRank: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
   const seenFlag = new Set<string>();
-  const issues = results.flat().map((f) => toIssue(f, valid)).filter((i): i is QaIssue => {
-    if (!i) return false;
-    // Fact-check and contradiction passes can flag the same span; keep one
-    const key = `${i.path}|${(i.excerpt ?? i.issue).toLowerCase().replace(/\W+/g, '').slice(0, 60)}`;
-    if (seenFlag.has(key)) return false;
-    seenFlag.add(key);
-    return true;
-  });
+  const issues = results.flat()
+    .map((f) => toIssue(f, valid))
+    .filter((i): i is QaIssue => i !== null)
+    .sort((a, b) => sevRank[a.severity] - sevRank[b.severity])
+    .filter((i) => {
+      const key = `${i.path}|${(i.excerpt ?? i.issue).toLowerCase().replace(/\W+/g, '').slice(0, 60)}`;
+      if (seenFlag.has(key)) return false;
+      seenFlag.add(key);
+      return true;
+    });
   for (const msg of failures) {
     console.warn('[qa]', msg.slice(0, 300));
     issues.push({ path: '@checks', kind: 'missing', severity: 'high', issue: `A check failed to run, so the article is not verified: ${msg.slice(0, 200)}` });
@@ -586,7 +591,7 @@ async function save(d: DossierRow, issues: QaIssue[], passed: boolean, inProgres
   const supabase = createServerSupabaseClient();
   const review = {
     reviewed_at: new Date().toISOString(),
-    model: `qa-loop: ${FACT_CHECKERS.join(' + ')} (facts) + gemini (contradictions) + deterministic`,
+    model: `qa-loop: ${FACT_CHECK_PANEL.map((c) => c.id).join(' + ')} (facts) + gemini (contradictions) + deterministic`,
     overall_quality: passed ? 'high' : issues.some((i) => i.severity === 'high') ? 'low' : 'medium',
     editorial_summary: passed ? 'Passed automated QA.' : `${issues.filter(blocking).length} blocking issue(s) remain.`,
     flags: issues.map((i, n) => ({

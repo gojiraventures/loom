@@ -22,7 +22,17 @@ stop and ask — not to proceed.
 
 - LINEAGE SEPARATION: the generator of a claim and its skeptic/validator must
   never be the same model family. Primary research = Groq/Qwen. Skeptic/validation
-  = Claude. Fact-check = Perplexity. Never collapse two stages onto one lineage.
+  = Claude (must differ from the research family). Never collapse the
+  research → skeptic/validation stages onto one lineage.
+  - WEB-GROUNDED FACT-CHECK EXCEPTION (decided 2026-12-15, owner): the prose
+    fact-check runs as a multi-family panel of web-grounded checkers that search
+    external sources and must union their flags (no single family can pass/fail an
+    article alone). Because each checker judges the prose against retrieved
+    external evidence rather than its own generative priors, the same-family
+    blind-spot risk the rule guards against is substantially mitigated. The panel
+    may therefore include the prose author's family (Claude/Gemini) as ONE voice
+    among others. This exception is scoped to web-grounded fact-checking ONLY; it
+    does NOT relax lineage separation for the research → skeptic/validation stages.
 - NO FABRICATED CITATIONS: every source must be real and resolvable. An agent
   that cannot find a real source must return "no source found" — never invent a
   plausible-sounding one.
