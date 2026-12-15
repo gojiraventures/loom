@@ -289,6 +289,9 @@ export interface PostTweetOptions {
   replyToId?: string;       // parent tweet ID for thread replies
 }
 
+// A transport failure or a 5xx can leave the outcome of a write unknown.
+export class TweetRejected extends Error {}
+
 export async function postTweet(
   text: string,
   opts: PostTweetOptions = {},
@@ -317,7 +320,8 @@ export async function postTweet(
 
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`X post tweet failed (${res.status}): ${text}`);
+    const Failure = res.status >= 400 && res.status < 500 && res.status !== 408 ? TweetRejected : Error;
+    throw new Failure(`X post tweet failed (${res.status}): ${text}`);
   }
 
   const data = await res.json() as { data: TweetResult };

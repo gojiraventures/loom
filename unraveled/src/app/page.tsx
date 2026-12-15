@@ -18,7 +18,7 @@ export const metadata = {
   title: 'UnraveledTruth — Cross-Tradition Evidence Index',
   description:
     'An AI-powered research engine exploring the unexplained, the suppressed, and the patterns that don\'t fit the narrative. Every claim investigated from every angle.',
-  robots: { index: false, follow: false },
+  robots: { index: true, follow: true },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -33,6 +33,8 @@ export default async function HomePage() {
   ]);
 
   const heroReport = featured[0] ?? published[0] ?? null;
+  const publishedAt = published.find(p => p.slug === heroReport?.slug)?.published_at;
+  const traditionCount = new Set(heroReport?.key_traditions.map(name => name.trim().toLowerCase()).filter(Boolean)).size;
   const heroImageUrl = heroReport ? await getTopicHeroImage(heroReport.topic) : null;
 
   const gridPool = featured.length > 1
@@ -138,11 +140,6 @@ export default async function HomePage() {
                     }}
                   />
                 )}
-                <div className="relative z-10 font-mono text-[0.55rem] tracking-[0.15em] uppercase text-[rgba(200,149,108,0.6)] px-3 py-2 border border-[rgba(200,149,108,0.15)] bg-[rgba(8,9,10,0.6)] backdrop-blur-sm">
-                  {heroReport.key_traditions.length > 0
-                    ? `${heroReport.key_traditions.length} traditions · ${published.length > 1 ? '47' : '12'} sources · 6 continents`
-                    : '6 continents · 200+ traditions · 12 shared structural elements'}
-                </div>
               </div>
 
               {/* Content */}
@@ -165,40 +162,16 @@ export default async function HomePage() {
                   </p>
                 )}
 
-                {/* Connection chips */}
-                <div className="flex flex-wrap gap-3 pt-5 border-t border-border">
-                  {heroReport.key_traditions.length > 0 && (
-                    <div className="flex items-center gap-2 px-3 py-1.5 border border-border font-mono text-[0.6rem] text-text-secondary tracking-[0.03em] hover:border-[rgba(255,255,255,0.12)] transition-colors">
-                      <div className="w-1.5 h-1.5 rounded-full bg-gold shrink-0" />
-                      {heroReport.key_traditions.length} traditions
-                    </div>
+                <div className="flex flex-wrap items-center gap-4 pt-5 border-t border-border text-sm text-text-secondary">
+                  {traditionCount > 0 && (
+                    <span>{traditionCount} {traditionCount === 1 ? 'tradition' : 'traditions'}</span>
                   )}
-                  <div className="flex items-center gap-2 px-3 py-1.5 border border-border font-mono text-[0.6rem] text-text-secondary tracking-[0.03em] hover:border-[rgba(255,255,255,0.12)] transition-colors">
-                    <div className="w-1.5 h-1.5 rounded-full bg-teal shrink-0" />
-                    47 sources
-                  </div>
-                  <div className="flex items-center gap-2 px-3 py-1.5 border border-border font-mono text-[0.6rem] text-text-secondary tracking-[0.03em] hover:border-[rgba(255,255,255,0.12)] transition-colors">
-                    <div className="w-1.5 h-1.5 rounded-full bg-[#8B7EC8] shrink-0" />
-                    {Math.max(published.length - 1, 6)} connected reports
-                  </div>
-                  <div className="flex items-center gap-2 px-3 py-1.5 border border-border font-mono text-[0.6rem] text-text-secondary tracking-[0.03em] hover:border-[rgba(255,255,255,0.12)] transition-colors">
-                    <div className="w-1.5 h-1.5 rounded-full bg-[#6AAD7E] shrink-0" />
-                    {Math.max(stats.peopleCount, 14)} people
-                  </div>
-                </div>
-
-                <div className="flex gap-6 mt-5 pt-5 border-t border-border">
-                  <div className="font-mono text-[0.6rem] text-text-tertiary tracking-[0.04em]">
-                    Open questions: <span className="text-text-secondary">8</span>
-                  </div>
-                  <div className="font-mono text-[0.6rem] text-text-tertiary tracking-[0.04em]">
-                    Last updated: <span className="text-text-secondary">
-                      {(() => {
-                        const pa = published.find((p) => p.slug === heroReport.slug)?.published_at;
-                        return pa ? new Date(pa).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'Mar 2026';
-                      })()}
-                    </span>
-                  </div>
+                  {publishedAt && (
+                    <time dateTime={publishedAt}>
+                      Published {new Date(publishedAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}
+                    </time>
+                  )}
+                  <span className="text-gold">Read the evidence →</span>
                 </div>
               </div>
             </Link>

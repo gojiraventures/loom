@@ -89,18 +89,23 @@ export function altTexts(piece: QueueablePiece, count: number): string[] {
  * slide of the selected set (slide_1..n or grok_k_slide_1..n), not just the
  * one row flagged selected.
  */
-export async function selectedImageUrls(supabase: SupabaseClient, pieceId: string): Promise<string[]> {
-  const { data } = await supabase
+export async function selectedImageUrls(supabase: SupabaseClient, pieceId: string, requireSelection = false): Promise<string[]> {
+  const { data, error } = await supabase
     .from('social_design_variants')
     .select('variant_label, image_url, selected')
     .eq('content_piece_id', pieceId);
-  const rows = (data ?? []) as { variant_label: string; image_url: string; selected: boolean }[];
+  if (error || !Array.isArray(data)) throw new Error('Could not verify the attached design. Retry before publishing.');
+  const rows = data as { variant_label: string; image_url: string; selected: boolean }[];
   if (rows.length === 0) return [];
 
+  if (requireSelection && rows.filter(r => r.selected).length !== 1) {
+    throw new Error('Select one design before publishing to X.');
+  }
   const chosen = rows.find((r) => r.selected)
     ?? rows.find((r) => /^(grok_1_)?slide_1$/.test(r.variant_label));
   if (!chosen) return [];
 
+  if (!chosen.image_url?.trim()) throw new Error('Selected design has no image URL.');
   const m = chosen.variant_label.match(/^(.*?)slide_\d+$/);
   if (!m) return [chosen.image_url];
 

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { AdminShell } from '../_components/AdminShell';
 import { AdminSidebar } from '../_components/AdminSidebar';
-import type { SidebarGroup } from '../_components/AdminSidebar';
+import { SIDEBAR_GROUPS } from '../_components/navigation';
 import { DataList } from '../_components/DataList';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -158,46 +158,7 @@ function statusColor(status: string | null): string {
 
 type KnowledgeView = 'entities' | 'review' | 'add';
 
-const KNOWLEDGE_SIDEBAR_GROUPS: SidebarGroup[] = [
-  {
-    label: 'Command',
-    items: [{ id: 'command', label: 'Command Center', href: '/admin' }],
-  },
-  {
-    label: 'Research',
-    items: [
-      { id: 'studio', label: 'Studio', href: '/admin/studio' },
-      { id: 'thread', label: 'Discovery', href: '/admin' },
-    ],
-  },
-  {
-    label: 'Content',
-    items: [
-      { id: 'dossiers', label: 'Dossier Workshop', href: '/admin/dossiers' },
-    ],
-  },
-  {
-    label: 'Knowledge',
-    items: [
-      { id: 'entities', label: 'Global Entities' },
-      { id: 'add',      label: 'Add Entities' },
-      { id: 'review',   label: 'Enrichment Review' },
-    ],
-  },
-  {
-    label: 'Distribution',
-    items: [
-      { id: 'distribution', label: 'Distribution Desk', href: '/admin/distribution' },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { id: 'admin', label: 'Admin Home', href: '/admin' },
-      { id: 'services', label: 'Service Health', href: '/admin/services' },
-    ],
-  },
-];
+
 
 // ── Enhanced PersonDiffPanel ───────────────────────────────────────────────────
 
@@ -1532,7 +1493,7 @@ export default function KnowledgePage() {
     <AdminShell
       sidebar={
         <AdminSidebar
-          groups={KNOWLEDGE_SIDEBAR_GROUPS}
+          groups={SIDEBAR_GROUPS}
           activeView={view}
           onSelect={(v) => setView(v as KnowledgeView)}
           siteHref="/"

@@ -56,6 +56,18 @@ export async function PATCH(req: NextRequest) {
   if (loadErr || !current) return NextResponse.json({ error: 'Piece not found' }, { status: 404 });
   const piece = current as QueueablePiece & { status: string; scheduled_at: string | null };
 
+  if (piece.platform === 'x') {
+    if (piece.supplementary?.x_sending) {
+      return NextResponse.json({ error: 'X delivery pending. Refresh and verify before editing.' }, { status: 409 });
+    }
+    if (body.status === 'scheduled' && !['approved', 'scheduled'].includes(piece.status)) {
+      return NextResponse.json({ error: 'Approve the post before scheduling it.' }, { status: 409 });
+    }
+    if (Array.isArray(piece.supplementary?.posted_tweet_ids) && piece.supplementary.posted_tweet_ids.length && (body.text_content !== undefined || body.supplementary !== undefined)) {
+      return NextResponse.json({ error: 'Cannot edit a partially published thread.' }, { status: 409 });
+    }
+  }
+
   const leavingSchedule = body.status !== undefined && body.status !== 'scheduled' && piece.status === 'scheduled';
   const rescheduling = body.status === 'scheduled' && !!body.scheduled_at && body.scheduled_at !== piece.scheduled_at;
   // Editing the text of a post already queued in Buffer: Buffer still holds the
@@ -122,6 +134,8 @@ export async function PATCH(req: NextRequest) {
     .from('social_content_pieces')
     .update(update)
     .eq('id', body.id)
+    .eq('status', piece.status)
+    .is('supplementary->>x_sending', null)
     .select()
     .single();
 

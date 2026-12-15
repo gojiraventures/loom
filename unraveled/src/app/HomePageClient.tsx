@@ -129,7 +129,7 @@ export function DossierTabs({
   return (
     <div>
       {/* Tab bar */}
-      <div className="flex border-b border-border mb-0">
+      <div className="flex flex-wrap border-b border-border mb-0">
         <button onClick={() => setActive('people')} className={tabClass('people')}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
             <circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0"/>

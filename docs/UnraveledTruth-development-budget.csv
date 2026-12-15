@@ -1,0 +1,19 @@
+Scope (editable hours per scenario),Low hours,Base hours,High hours,Low USD,Base USD,High USD
+"Runner, checkpoints, isolated test environment and spend accounting",5,9,16,=B2*B13,=C2*C13,=D2*D13
+"Trust defects, admin routing, failed sends and dashboard status",4,7,12,=B3*B13,=C3*C13,=D3*D13
+"Admin overhaul, editorial workflow, approvals and revision history",14,23,40,=B4*B13,=C4*C13,=D4*D13
+"Claim provenance, source families and convergence audit",12,20,36,=B5*B13,=C5*C13,=D5*D13
+"Explore, deep profiles, relationship evidence and review",14,24,42,=B6*B13,=C6*C13,=D6*D13
+"Reader UX, memberships, following and change alerts",9,16,30,=B7*B13,=C7*C13,=D7*D13
+"Trend monitoring, narrative tracing and commissioning queue",10,19,35,=B8*B13,=C8*C13,=D8*D13
+"Static campaigns, asset verification, rights and video rough-cut export",15,27,50,=B9*B13,=C9*C13,=D9*D13
+Experiment runner and one bounded manuscript pilot,7,12,24,=B10*B13,=C10*C13,=D10*D13
+"Integration, accessibility, regression, staging and handoff",8,14,25,=B11*B13,=C11*C13,=D11*D13
+Totals,=SUM(B2:B11),=SUM(C2:C11),=SUM(D2:D11),=SUM(E2:E11),=SUM(F2:F11),=SUM(G2:G11)
+Blended USD per active agent hour,15,21,30
+Combined active agent hours per week,55,40,30
+Elapsed weeks,=B12/B14,=C12/C14,=D12/D14
+Outside test services allowance USD,100,300,800
+Gross metered scenario before subscriptions or credits USD,=E12+B16,=F12+C16,=G12+D16
+Share of coding cost covered by subscriptions (edit 0 to 1),0,0,0
+Incremental USD after coverage including test allowance,=E12*(1-B18)+B16,=F12*(1-C18)+C16,=G12*(1-D18)+D16

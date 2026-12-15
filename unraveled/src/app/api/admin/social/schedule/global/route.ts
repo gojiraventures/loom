@@ -190,6 +190,7 @@ export async function POST(req: NextRequest) {
     .from('social_content_pieces')
     .select('id, topic, platform, content_type, text_content, supplementary, day_offset, sort_order')
     .in('platform', activePlatforms)
+    .is('supplementary->>x_sending', null)
     .eq('status', 'approved');
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -265,7 +266,10 @@ export async function POST(req: NextRequest) {
         status: 'scheduled',
         ...(bufferPostId ? { supplementary: { ...(supplementary ?? {}), buffer_post_id: bufferPostId } } : {}),
       })
-      .eq('id', id);
+      .eq('id', id)
+      .eq('status', 'approved')
+      .is('supplementary->>x_sending', null)
+      .select('id').single();
 
     if (updateErr) { failed++; result.dbError = updateErr.message; } else { totalScheduled++; }
     pieceResults.push(result);

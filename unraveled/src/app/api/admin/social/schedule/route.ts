@@ -61,6 +61,7 @@ export async function POST(req: NextRequest) {
     .from('social_content_pieces')
     .select('id, platform, content_type, day_offset, sort_order, status')
     .eq('topic', body.topic)
+    .is('supplementary->>x_sending', null)
     .eq('status', 'approved')
     .order('day_offset')
     .order('sort_order');
@@ -115,6 +116,9 @@ export async function POST(req: NextRequest) {
         .from('social_content_pieces')
         .update({ scheduled_at, status: 'scheduled' })
         .eq('id', id)
+        .eq('status', 'approved')
+        .is('supplementary->>x_sending', null)
+        .select('id').single().throwOnError()
     )
   );
 
@@ -123,9 +127,9 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     topic: body.topic,
-    scheduled: updates.length,
+    scheduled: updates.length - failed,
     failed,
-    schedule: updates.map(u => ({
+    schedule: updates.filter((_, index) => results[index].status === 'fulfilled').map(u => ({
       ...u,
       scheduled_et: new Date(u.scheduled_at).toLocaleString('en-US', { timeZone: 'America/New_York' }),
     })),

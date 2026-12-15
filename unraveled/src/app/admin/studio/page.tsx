@@ -3,8 +3,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { AdminShell } from '../_components/AdminShell';
+import { SIDEBAR_GROUPS } from '../_components/navigation';
 import { AdminSidebar } from '../_components/AdminSidebar';
-import type { SidebarGroup } from '../_components/AdminSidebar';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -107,48 +107,7 @@ const PHASE_JOB_TYPES: { label: string; types: string[] }[] = [
 
 const ARCHIVE_CAP = 25;
 
-// ── Sidebar ───────────────────────────────────────────────────────────────────
 
-const STUDIO_SIDEBAR_GROUPS: SidebarGroup[] = [
-  {
-    label: 'Command',
-    items: [{ id: 'command-center', label: 'Command Center', href: '/admin' }],
-  },
-  {
-    label: 'Research',
-    items: [
-      { id: 'studio', label: 'Studio (Kanban)' },
-      { id: 'thread', label: 'Discovery', href: '/admin' },
-      { id: 'media', label: 'Media Library', href: '/admin' },
-    ],
-  },
-  {
-    label: 'Content',
-    items: [
-      { id: 'dossiers', label: 'Dossier Workshop', href: '/admin/dossiers' },
-      { id: 'health', label: 'Content Health', href: '/admin' },
-      { id: 'editorial', label: 'Editorial', href: '/admin' },
-    ],
-  },
-  {
-    label: 'Distribution',
-    items: [
-      { id: 'social', label: 'Social Queue', href: '/admin' },
-      { id: 'engage', label: 'Replies', href: '/admin' },
-      { id: 'intelligence', label: 'Performance', href: '/admin' },
-      { id: 'promo', label: 'Promo Codes', href: '/admin' },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { id: 'agents', label: 'Agents', href: '/admin' },
-      { id: 'inbox', label: 'Inbox', href: '/admin' },
-      { id: 'analytics', label: 'Analytics', href: '/admin' },
-      { id: 'services', label: 'Service Health', href: '/admin/services' },
-    ],
-  },
-];
 
 // ── Utility ───────────────────────────────────────────────────────────────────
 
@@ -1319,7 +1278,7 @@ export default function StudioPage() {
 
   const sidebar = (
     <AdminSidebar
-      groups={STUDIO_SIDEBAR_GROUPS}
+      groups={SIDEBAR_GROUPS}
       activeView="studio"
       onSelect={() => {}}
       siteHref="/"

@@ -1,16 +1,16 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { getAllAgents } from '@/lib/research/agents/definitions';
 import type { AgentDefinition } from '@/lib/research/types';
 import { ThreadTab } from './ThreadTab';
 import { AnalyticsTab } from './AnalyticsTab';
 import { PromoCodesTab } from './PromoCodesTab';
 import { EditorialTab } from './EditorialTab';
-import { ContentHealthTab } from './ContentHealthTab';
 import { AdminShell } from './_components/AdminShell';
 import { AdminSidebar } from './_components/AdminSidebar';
-import type { SidebarGroup } from './_components/AdminSidebar';
+import { SIDEBAR_GROUPS } from './_components/navigation';
 import { CommandCenterView } from './_components/CommandCenterView';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -739,66 +739,14 @@ function InboxTab() {
 
 // ── Admin Page ────────────────────────────────────────────────────────────────
 
-// TabId used by inline components above.
-const TABS = [
-  { id: 'analytics' }, { id: 'inbox' }, { id: 'media' },
-  { id: 'agents' }, { id: 'thread' }, { id: 'health' }, { id: 'editorial' }, { id: 'promo' },
-] as const;
-
-type TabId = typeof TABS[number]['id'];
-type ActiveView = TabId | 'command-center';
-
-// ── Grouped sidebar navigation ────────────────────────────────────────────────
-const SIDEBAR_GROUPS: SidebarGroup[] = [
-  {
-    label: 'Command',
-    items: [
-      { id: 'command-center', label: 'Command Center', href: '/admin/command-center' },
-    ],
-  },
-  {
-    label: 'Research',
-    items: [
-      { id: 'studio-kanban', label: 'Studio', href: '/admin/studio' },
-      { id: 'thread', label: 'Discovery' },
-      { id: 'media',  label: 'Media Library' },
-    ],
-  },
-  {
-    label: 'Content',
-    items: [
-      { id: 'dossiers',  label: 'Dossier Workshop', href: '/admin/dossiers' },
-      { id: 'health',    label: 'Content Health', href: '/admin/health' },
-      { id: 'editorial', label: 'Editorial' },
-    ],
-  },
-  {
-    label: 'Knowledge',
-    items: [
-      { id: 'knowledge', label: 'Knowledge Hub', href: '/admin/knowledge' },
-    ],
-  },
-  {
-    label: 'Distribution',
-    items: [
-      { id: 'distribution-desk', label: 'Distribution Desk', href: '/admin/distribution' },
-      { id: 'promo', label: 'Promo Codes' },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { id: 'agents',    label: 'Agents' },
-      { id: 'inbox',     label: 'Inbox' },
-      { id: 'analytics', label: 'Analytics' },
-      { id: 'services',  label: 'Service Health', href: '/admin/services' },
-    ],
-  },
-];
-
-
 export default function AdminPage() {
-  const [view, setView] = useState<ActiveView>('command-center');
+  return <Suspense fallback={<p>Loading admin…</p>}><AdminContent /></Suspense>;
+}
+
+function AdminContent() {
+  const selected = useSearchParams().get('view');
+  const view = SIDEBAR_GROUPS.flatMap(group => group.items)
+    .find(item => item.href === `/admin?view=${selected}`)?.id ?? 'command-center';
 
   return (
     <AdminShell
@@ -806,7 +754,7 @@ export default function AdminPage() {
         <AdminSidebar
           groups={SIDEBAR_GROUPS}
           activeView={view}
-          onSelect={(v) => setView(v as ActiveView)}
+          onSelect={() => {}}
         />
       }
     >
@@ -819,7 +767,6 @@ export default function AdminPage() {
         {view === 'media'        && <MediaTab />}
         {view === 'agents'       && <AgentsTab />}
         {view === 'thread'       && <ThreadTab />}
-        {view === 'health'       && <ContentHealthTab />}
         {view === 'editorial'    && <EditorialTab />}
         {view === 'promo'        && <PromoCodesTab />}
       </div>

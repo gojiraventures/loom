@@ -111,17 +111,17 @@ export async function GET(req: NextRequest) {
   const supabase = createServerSupabaseClient();
   let query = supabase
     .from('social_reply_queue')
-    .select('*')
+    .select('*', { count: 'exact' })
     .order('created_at_x', { ascending: false })
     .limit(limit);
 
   if (status !== 'all') query = query.eq('reply_status', status);
   if (priority) query = query.eq('priority', priority);
 
-  const { data, error } = await query;
+  const { data, count, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ replies: data ?? [] });
+  return NextResponse.json({ replies: data ?? [], total: count });
 }
 
 // ── POST — fetch from X + classify ───────────────────────────────────────────

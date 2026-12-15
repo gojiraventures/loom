@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { AdminShell } from '../_components/AdminShell';
 import { AdminSidebar } from '../_components/AdminSidebar';
-import type { SidebarGroup } from '../_components/AdminSidebar';
+import { SIDEBAR_GROUPS } from '../_components/navigation';
 import { IntelligenceTab } from '../IntelligenceTab';
 import { SocialCalendar } from '../SocialCalendar';
 import { easternToUtcIso } from '@/lib/social/eastern-time';
@@ -39,6 +40,9 @@ interface ContentPiece {
     posts?: string[];
     slides?: { header?: string; body: string }[];
     caption?: string;
+    x_sending?: string;
+    post_error?: string;
+    posted_tweet_ids?: string[];
     published_tweet_ids?: string[];
     published_tweet_url?: string;
   } | null;
@@ -127,44 +131,8 @@ const CONTENT_TYPE_LABELS: Record<string, string> = {
 
 // ── Sidebar ────────────────────────────────────────────────────────────────────
 
-type DistView = 'social' | 'generate' | 'calendar' | 'replies' | 'performance' | 'promo';
 
-const DIST_SIDEBAR_GROUPS: SidebarGroup[] = [
-  {
-    label: 'Command',
-    items: [{ id: 'command-center', label: 'Command Center', href: '/admin' }],
-  },
-  {
-    label: 'Research',
-    items: [
-      { id: 'studio', label: 'Studio', href: '/admin/studio' },
-      { id: 'admin', label: 'Admin Home', href: '/admin' },
-    ],
-  },
-  {
-    label: 'Content',
-    items: [
-      { id: 'dossiers', label: 'Dossier Workshop', href: '/admin/dossiers' },
-    ],
-  },
-  {
-    label: 'Distribution',
-    items: [
-      { id: 'social',      label: 'Social Queue' },
-      { id: 'generate',    label: 'Generate & QA' },
-      { id: 'calendar',    label: 'Calendar' },
-      { id: 'replies',     label: 'Replies' },
-      { id: 'performance', label: 'Performance' },
-      { id: 'promo',       label: 'Promo Codes' },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { id: 'services', label: 'Service Health', href: '/admin/services' },
-    ],
-  },
-];
+
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -651,6 +619,8 @@ function SocialKanbanCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const posts = piece.supplementary?.posts ?? [];
+  const sending = Boolean(piece.supplementary?.x_sending);
+  const partial = Boolean(piece.supplementary?.posted_tweet_ids?.length);
   const selectedDesign = piece._designs?.find(d => d.selected);
 
   return (
@@ -701,6 +671,13 @@ function SocialKanbanCard({
         )}
 
         <ValidationChips piece={piece} />
+        {piece.platform === 'x' && piece.status !== 'published' && (
+          <div className="text-sm text-amber-800 break-words">
+            {sending && <p>Delivery pending. Refresh and verify on X before retrying.</p>}
+            {piece.supplementary?.post_error && <p>{piece.supplementary.post_error}</p>}
+            {partial && !sending && <p>Partially sent. {piece.status === 'scheduled' ? 'The queue will resume the thread.' : 'Schedule to resume.'}</p>}
+          </div>
+        )}
 
         <p className="font-mono text-[var(--admin-label-xs)] text-text-tertiary/30 mt-1">{expanded ? '↑' : '↓'}</p>
       </div>
@@ -732,7 +709,7 @@ function SocialKanbanCard({
                 Approve
               </button>
             )}
-            {piece.status === 'approved' && (
+            {!sending && piece.status === 'approved' && (
               <>
                 <button onClick={() => onSetStatus(piece.id, 'draft')}
                   className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-border text-text-tertiary hover:text-text-secondary transition-colors">
@@ -742,7 +719,7 @@ function SocialKanbanCard({
                   className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 bg-gold/10 border border-gold/40 text-gold hover:bg-gold/20 transition-colors ml-auto">
                   Schedule
                 </button>
-                {piece.platform === 'x' && (
+                {piece.platform === 'x' && !partial && (
                   <button onClick={() => onPublish(piece.id)} disabled={piece._publishing}
                     className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-sky-400/30 text-sky-400 hover:bg-sky-400/10 disabled:opacity-50">
                     {piece._publishing ? 'Posting...' : 'Post Now'}
@@ -750,13 +727,13 @@ function SocialKanbanCard({
                 )}
               </>
             )}
-            {piece.status === 'scheduled' && (
+            {!sending && piece.status === 'scheduled' && (
               <>
                 <button onClick={() => onUnschedule(piece.id)}
                   className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-border text-text-tertiary hover:text-text-secondary transition-colors">
                   Unschedule
                 </button>
-                {piece.platform === 'x' && (
+                {piece.platform === 'x' && !partial && (
                   <button onClick={() => onPublish(piece.id)} disabled={piece._publishing}
                     className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-sky-400/30 text-sky-400 hover:bg-sky-400/10 disabled:opacity-50 ml-auto">
                     {piece._publishing ? 'Posting...' : 'Post Now'}
@@ -916,6 +893,7 @@ function SocialQueueView() {
           supplementary: { published_tweet_ids: data.tweet_ids, published_tweet_url: data.tweet_url },
         });
       } else {
+        if (res.status === 502 && selectedTopic) await loadPieces(selectedTopic);
         updatePiece(pieceId, { _publishing: false, _publishError: data.error ?? 'Post failed' });
       }
     } catch (err) {
@@ -1597,15 +1575,27 @@ function PromoView() {
 // ── Page ───────────────────────────────────────────────────────────────────────
 
 export default function DistributionPage() {
-  const [view, setView] = useState<DistView>('social');
+  return <Suspense fallback={<p>Loading distribution…</p>}><DistributionContent /></Suspense>;
+}
+
+function DistributionContent() {
+  const selected = useSearchParams().get('view');
+  const view = SIDEBAR_GROUPS.flatMap(group => group.items)
+    .find(item => !item.href && item.id === selected)?.id ?? 'social';
+
+  function setView(next: string) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', next);
+    window.history.pushState(null, '', url);
+  }
 
   return (
     <AdminShell
       sidebar={
         <AdminSidebar
-          groups={DIST_SIDEBAR_GROUPS}
+          groups={SIDEBAR_GROUPS}
           activeView={view}
-          onSelect={(v) => setView(v as DistView)}
+          onSelect={setView}
           siteHref="/"
           feedbackHref="/admin/feedback"
         />

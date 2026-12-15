@@ -9,58 +9,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { AdminShell } from '../_components/AdminShell';
-import { AdminSidebar, type SidebarGroup } from '../_components/AdminSidebar';
+import { SIDEBAR_GROUPS } from '../_components/navigation';
+import { AdminSidebar } from '../_components/AdminSidebar';
 import { StatusBadge } from '../_components/StatusBadge';
 
-// ── Sidebar config for dossier pages ────────────────────────────────────────
-// Non-dossier items link back to /admin (SPA); dossier items stay here.
-const SIDEBAR_GROUPS: SidebarGroup[] = [
-  {
-    label: 'Command',
-    items: [{ id: 'command-center', label: 'Command Center', href: '/admin' }],
-  },
-  {
-    label: 'Research',
-    items: [
-      { id: 'sessions', label: 'Studio', href: '/admin' },
-      { id: 'thread',   label: 'Discovery', href: '/admin' },
-      { id: 'media',    label: 'Media Library', href: '/admin' },
-    ],
-  },
-  {
-    label: 'Content',
-    items: [
-      { id: 'dossiers',  label: 'Dossier Workshop' },
-      { id: 'content',   label: 'Dossiers (Legacy)', href: '/admin' },
-      { id: 'health',    label: 'Content Health', href: '/admin' },
-      { id: 'editorial', label: 'Editorial', href: '/admin' },
-    ],
-  },
-  {
-    label: 'Knowledge',
-    items: [
-      { id: 'people', label: 'Entities', href: '/admin' },
-    ],
-  },
-  {
-    label: 'Distribution',
-    items: [
-      { id: 'social',       label: 'Social Queue', href: '/admin' },
-      { id: 'engage',       label: 'Replies', href: '/admin' },
-      { id: 'intelligence', label: 'Performance', href: '/admin' },
-      { id: 'promo',        label: 'Promo Codes', href: '/admin' },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { id: 'agents',    label: 'Agents', href: '/admin' },
-      { id: 'inbox',     label: 'Inbox', href: '/admin' },
-      { id: 'analytics', label: 'Analytics', href: '/admin' },
-      { id: 'services',  label: 'Service Health', href: '/admin/services' },
-    ],
-  },
-];
+
 
 // ── Types ────────────────────────────────────────────────────────────────────
 

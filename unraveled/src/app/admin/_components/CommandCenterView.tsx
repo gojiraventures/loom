@@ -1,94 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { loadDashboard } from './dashboard';
+import { useState, useEffect } from 'react';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
-interface Session {
-  id: string;
-  topic: string;
-  title: string;
-  status: string;
-  pipeline_locked: boolean;
-  completed_at: string | null;
-  synthesized_output: Record<string, unknown> | null;
-  error_log: string[];
-  created_at: string;
-}
-
-interface HealthData {
-  people: {
-    total: number;
-    published: number;
-    needs_review: number;
-    draft: number;
-    missing_born: number;
-    missing_photo: number;
-    orphaned: number;
-    missing_grokipedia: number;
-  };
-  institutions: {
-    total: number;
-    published: number;
-    needs_review: number;
-    orphaned: number;
-    missing_grokipedia: number;
-  };
-  dossiers: {
-    total_published: number;
-    with_people: number;
-    not_entity_scanned: number;
-  };
-}
-
-interface EditorialFlag {
-  severity: 'high' | 'medium' | 'low';
-  type: string;
-  section?: string;
-  issue: string;
-  status?: string;
-}
-
-interface EditorialReview {
-  quality_level?: string;
-  reviewed_at?: string;
-  flags?: EditorialFlag[];
-}
-
-interface EditorialItem {
-  id: string;
-  title: string;
-  slug: string | null;
-  editorial_review: EditorialReview | null;
-}
-
-interface SocialPiece {
-  id: string;
-  topic: string;
-  platform: string;
-  content_type: string;
-  status: string;
-  text_content: string | null;
-  scheduled_at: string | null;
-}
-
-interface QueueItem {
-  id: string;
-  title: string;
-  status: string;
-  created_at: string;
-}
-
-interface CCData {
-  sessions: Session[];
-  health: HealthData | null;
-  editorial: EditorialItem[];
-  citationCount: number;
-  replyCount: number;
-  approvedPieces: SocialPiece[];
-  queueItems: QueueItem[];
-  awaitingSessionIds: string[];
-}
+type CCData = Awaited<ReturnType<typeof loadDashboard>>;
 
 // Session statuses that mean the pipeline is actively working (mirrors Studio)
 const RUNNING_STATUSES = ['researching', 'researched', 'cross_validating', 'converging', 'debating', 'synthesizing'];
@@ -196,51 +113,20 @@ function SectionHead({
 export function CommandCenterView() {
   const [data, setData] = useState<CCData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+  const unavailable = data?.unavailable ?? [];
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const results = await Promise.allSettled([
-      fetch('/api/admin/sessions').then(r => (r.ok ? r.json() : null)),
-      fetch('/api/admin/health/stats').then(r => (r.ok ? r.json() : null)),
-      fetch('/api/admin/editorial/list').then(r => (r.ok ? r.json() : null)),
-      fetch('/api/admin/health/citations').then(r => (r.ok ? r.json() : null)),
-      fetch('/api/admin/social/replies?status=pending&priority=respond').then(r => (r.ok ? r.json() : null)),
-      fetch('/api/admin/social/pieces?status=approved').then(r => (r.ok ? r.json() : null)),
-      fetch('/api/admin/research-queue').then(r => (r.ok ? r.json() : null)),
-      fetch('/api/admin/jobs?status=awaiting_approval').then(r => (r.ok ? r.json() : null)),
-    ]);
-
-    function val<T>(r: PromiseSettledResult<T | null>): T | null {
-      return r.status === 'fulfilled' ? r.value : null;
-    }
-
-    const sessionsJson = val(results[0]);
-    const healthJson = val(results[1]);
-    const editorialJson = val(results[2]);
-    const citationsJson = val(results[3]);
-    const repliesJson = val(results[4]);
-    const piecesJson = val(results[5]);
-    const queueJson = val(results[6]);
-    const awaitingJobsJson = val(results[7]);
-
-    setData({
-      sessions: (sessionsJson as { sessions?: Session[] })?.sessions ?? [],
-      health: healthJson as HealthData | null,
-      editorial: Array.isArray(editorialJson) ? (editorialJson as EditorialItem[]) : [],
-      citationCount: (citationsJson as { total?: number })?.total ?? 0,
-      replyCount: (repliesJson as { replies?: unknown[] })?.replies?.length ?? 0,
-      approvedPieces: (piecesJson as { pieces?: SocialPiece[] })?.pieces ?? [],
-      queueItems: (queueJson as { items?: QueueItem[] })?.items ?? [],
-      awaitingSessionIds: ((awaitingJobsJson as { jobs?: { session_id: string }[] })?.jobs ?? []).map(j => j.session_id),
-    });
-    setLastUpdated(new Date());
-    setLoading(false);
-  }, []);
-
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    load();
-  }, [load]);
+    let cancelled = false;
+    loadDashboard().then(snapshot => {
+      if (cancelled) return;
+      setData(snapshot);
+      if (!snapshot.unavailable.length) setLastUpdated(new Date());
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [refresh]);
 
   // ── Derived ────────────────────────────────────────────────────────────────
 
@@ -265,8 +151,7 @@ export function CommandCenterView() {
     .map(d => {
       const review = d.editorial_review;
       if (!review) return null;
-      const allFlags = review.flags ?? [];
-      const activeFlags = allFlags.filter(f => f.status !== 'resolved');
+      const activeFlags = review.flags;
       if (activeFlags.length === 0) return null;
       const highCount = activeFlags.filter(f => f.severity === 'high').length;
       const mediumCount = activeFlags.filter(f => f.severity === 'medium').length;
@@ -277,7 +162,7 @@ export function CommandCenterView() {
     .slice(0, 6);
 
   const health = data?.health ?? null;
-  const dossiersPublished = health?.dossiers.total_published ?? 0;
+  const approvalsKnown = data?.sessions && data.awaitingSessionIds;
 
   const now = new Date();
   const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
@@ -300,11 +185,11 @@ export function CommandCenterView() {
         <div className="text-right space-y-1 shrink-0">
           <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">{dateStr}</p>
           <p className="font-mono text-[var(--admin-label-xs)] text-text-tertiary">
-            Last updated{' '}
-            {lastUpdated.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+            Last full refresh{' '}
+            {lastUpdated?.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) ?? '—'}
           </p>
           <button
-            onClick={() => load()}
+            onClick={() => { setLoading(true); setRefresh(n => n + 1); }}
             disabled={loading}
             className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-3 py-1 border border-border text-text-tertiary hover:text-gold hover:border-gold/30 transition-colors disabled:opacity-40"
           >
@@ -313,17 +198,23 @@ export function CommandCenterView() {
         </div>
       </div>
 
+      {unavailable.length > 0 && (
+        <p role="alert" className="border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Unavailable — {unavailable.join(', ')}. Use Refresh to retry.
+        </p>
+      )}
+
       {/* ── KPI Tiles ── */}
       <div className="flex flex-wrap gap-3">
         <KpiTile
           label="Research Active"
-          value={activeSessions.length}
-          sub={runningCount > 0 ? `${runningCount} running` : 'none running'}
+          value={data?.sessions ? activeSessions.length : '—'}
+          sub={!data?.sessions || !data.awaitingSessionIds ? (loading ? 'Loading…' : 'Status unavailable') : runningCount > 0 ? `${runningCount} running` : 'none running'}
           href="/admin/studio"
         />
         <KpiTile
           label="Dossiers Published"
-          value={dossiersPublished}
+          value={health?.dossiers.total_published ?? '—'}
           sub={`${health?.dossiers.not_entity_scanned ?? '—'} not entity-scanned`}
           href="/admin/dossiers"
           warn={false}
@@ -339,7 +230,7 @@ export function CommandCenterView() {
           label="Replies Pending"
           value={data?.replyCount ?? '—'}
           sub="priority: respond"
-          href="/admin/distribution"
+          href="/admin/distribution?view=replies"
           warn={(data?.replyCount ?? 0) > 0}
         />
       </div>
@@ -366,14 +257,14 @@ export function CommandCenterView() {
                   </p>
                   <div className="flex flex-wrap gap-6">
                     {[
-                      { label: 'Running',      value: runningCount,  color: 'text-sky-600' },
-                      { label: 'Needs Approval', value: awaitingCount, color: 'text-amber-600' },
-                      { label: 'Failed',        value: failedCount,   color: 'text-red-600' },
-                      { label: 'Complete',      value: completeCount, color: 'text-emerald-600' },
+                      { label: 'Running',      value: approvalsKnown ? runningCount : null,  color: 'text-sky-600' },
+                      { label: 'Needs Approval', value: approvalsKnown ? awaitingCount : null, color: 'text-amber-600' },
+                      { label: 'Failed',        value: data?.sessions ? failedCount : null,   color: 'text-red-600' },
+                      { label: 'Complete',      value: data?.sessions ? completeCount : null, color: 'text-emerald-600' },
                     ].map(({ label, value, color }) => (
                       <div key={label}>
-                        <div className={`font-serif text-2xl ${value > 0 ? color : 'text-text-tertiary'}`}>
-                          {value}
+                        <div className={`font-serif text-2xl ${value != null && value > 0 ? color : 'text-text-tertiary'}`}>
+                          {value ?? '—'}
                         </div>
                         <div className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary">
                           {label}
@@ -391,13 +282,13 @@ export function CommandCenterView() {
                   <div className="flex flex-wrap gap-6">
                     <div>
                       <div className={`font-serif text-2xl ${queueRunning > 0 ? 'text-sky-600' : 'text-text-tertiary'}`}>
-                        {queueRunning}
+                        {data?.queueItems ? queueRunning : '—'}
                       </div>
                       <div className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary">Running</div>
                     </div>
                     <div>
                       <div className={`font-serif text-2xl ${queuePending > 0 ? 'text-text-primary' : 'text-text-tertiary'}`}>
-                        {queuePending}
+                        {data?.queueItems ? queuePending : '—'}
                       </div>
                       <div className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary">Queued</div>
                     </div>
@@ -417,7 +308,7 @@ export function CommandCenterView() {
                           <p className="font-mono text-[var(--admin-label-sm)] text-text-primary truncate group-hover:text-gold transition-colors">
                             {s.title || s.topic}
                           </p>
-                          {s.error_log?.length > 0 && (
+                          {!!s.error_log?.length && (
                             <p className="font-mono text-[var(--admin-label-xs)] text-red-600 truncate">
                               {s.error_log[s.error_log.length - 1]}
                             </p>
@@ -441,7 +332,7 @@ export function CommandCenterView() {
                   </div>
                 )}
 
-                {activeSessions.length === 0 && (
+                {data?.sessions && activeSessions.length === 0 && (
                   <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary px-1">No active sessions.</p>
                 )}
               </div>
@@ -454,7 +345,7 @@ export function CommandCenterView() {
                 href="/admin/distribution"
                 linkLabel="→ Distribution Desk"
               />
-              {approvedPieces.length === 0 ? (
+              {!data?.approvedPieces ? <p>Social queue unavailable.</p> : approvedPieces.length === 0 ? (
                 <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">No approved pieces awaiting scheduling.</p>
               ) : (
                 <div className="space-y-1">
@@ -495,10 +386,10 @@ export function CommandCenterView() {
             <section>
               <SectionHead
                 title="Editorial Attention"
-                href="/admin"
+                href="/admin?view=editorial"
                 linkLabel="→ Editorial"
               />
-              {flaggedDossiers.length === 0 ? (
+              {!data?.editorial ? <p>Editorial status unavailable.</p> : flaggedDossiers.length === 0 ? (
                 <div className="border border-emerald-400/20 bg-emerald-400/5 px-3 py-3">
                   <p className="font-mono text-[var(--admin-label-sm)] text-emerald-700">No active editorial flags.</p>
                 </div>
@@ -507,7 +398,7 @@ export function CommandCenterView() {
                   {flaggedDossiers.map(d => (
                     <a
                       key={d.id}
-                      href="/admin"
+                      href="/admin?view=editorial"
                       className="flex items-start justify-between gap-2 border border-border bg-ground-light/5 px-3 py-2.5 hover:border-gold/30 hover:bg-gold/3 transition-colors group"
                     >
                       <div className="flex-1 min-w-0">
@@ -544,7 +435,7 @@ export function CommandCenterView() {
                 linkLabel="→ Health"
               />
               {!health ? (
-                <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">Loading health data…</p>
+                <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">Health data unavailable.</p>
               ) : (
                 <div className="border border-border bg-ground-light/10 px-4 py-3 space-y-2">
                   {[
@@ -570,7 +461,7 @@ export function CommandCenterView() {
                     },
                     {
                       label: 'Citations Pending',
-                      value: data?.citationCount ?? 0,
+                      value: data?.citationCount ?? null,
                       warn: true,
                     },
                   ].map(({ label, value, warn }) => (
@@ -578,10 +469,10 @@ export function CommandCenterView() {
                       <span className="font-mono text-[var(--admin-label-xs)] text-text-tertiary">{label}</span>
                       <span
                         className={`font-mono text-[var(--admin-label-sm)] font-medium ${
-                          warn && value > 0 ? 'text-amber-700' : 'text-emerald-700'
+                          value == null ? 'text-text-tertiary' : warn && value > 0 ? 'text-amber-700' : 'text-emerald-700'
                         }`}
                       >
-                        {value}
+                        {value ?? '—'}
                       </span>
                     </div>
                   ))}

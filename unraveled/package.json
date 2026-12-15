@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "check:core": "next typegen && tsc --noEmit --incremental false && vitest run && node scripts/check-changed-lint.mjs && git diff --check HEAD -- src scripts package.json"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.80.0",

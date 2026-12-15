@@ -3,47 +3,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AdminShell } from '../_components/AdminShell';
 import { AdminSidebar } from '../_components/AdminSidebar';
-import type { SidebarGroup } from '../_components/AdminSidebar';
+import { SIDEBAR_GROUPS } from '../_components/navigation';
 
 // ── Sidebar ────────────────────────────────────────────────────────────────────
 
-const HEALTH_SIDEBAR_GROUPS: SidebarGroup[] = [
-  {
-    label: 'Command',
-    items: [{ id: 'command', label: 'Command Center', href: '/admin' }],
-  },
-  {
-    label: 'Research',
-    items: [
-      { id: 'studio', label: 'Studio', href: '/admin/studio' },
-    ],
-  },
-  {
-    label: 'Content',
-    items: [
-      { id: 'dossiers', label: 'Dossier Workshop', href: '/admin/dossiers' },
-      { id: 'health', label: 'Content Health', href: '/admin/health' },
-    ],
-  },
-  {
-    label: 'Knowledge',
-    items: [
-      { id: 'knowledge', label: 'Knowledge Hub', href: '/admin/knowledge' },
-    ],
-  },
-  {
-    label: 'Distribution',
-    items: [
-      { id: 'distribution', label: 'Distribution Desk', href: '/admin/distribution' },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { id: 'services', label: 'Service Health', href: '/admin/services' },
-    ],
-  },
-];
+
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -818,7 +782,7 @@ export default function HealthPage() {
     <AdminShell
       sidebar={
         <AdminSidebar
-          groups={HEALTH_SIDEBAR_GROUPS}
+          groups={SIDEBAR_GROUPS}
           activeView="health"
           onSelect={() => {}}
           siteHref="/"

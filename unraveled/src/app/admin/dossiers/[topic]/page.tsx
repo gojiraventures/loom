@@ -11,37 +11,11 @@ import { useState, useEffect, useCallback, useRef, use } from 'react';
 import { pagePlacement, isPageCandidate, SLOTS, SLOT_INFO, type Slot } from '@/lib/topic-image-slots';
 import { isAboutOwnProcess } from '@/lib/research/scope-gate';
 import { AdminShell } from '../../_components/AdminShell';
-import { AdminSidebar, type SidebarGroup } from '../../_components/AdminSidebar';
+import { SIDEBAR_GROUPS } from '../../_components/navigation';
+import { AdminSidebar } from '../../_components/AdminSidebar';
 import { StatusBadge } from '../../_components/StatusBadge';
 
-// ── Sidebar (same as list page) ──────────────────────────────────────────────
-const SIDEBAR_GROUPS: SidebarGroup[] = [
-  { label: 'Command',      items: [{ id: 'command-center', label: 'Command Center', href: '/admin' }] },
-  { label: 'Research',     items: [
-    { id: 'sessions', label: 'Studio',         href: '/admin' },
-    { id: 'thread',   label: 'Discovery',      href: '/admin' },
-    { id: 'media',    label: 'Media Library',  href: '/admin' },
-  ]},
-  { label: 'Content',      items: [
-    { id: 'dossiers',  label: 'Dossier Workshop' },
-    { id: 'content',   label: 'Dossiers (Legacy)', href: '/admin' },
-    { id: 'health',    label: 'Content Health',    href: '/admin' },
-    { id: 'editorial', label: 'Editorial',          href: '/admin' },
-  ]},
-  { label: 'Knowledge',    items: [{ id: 'people', label: 'Entities', href: '/admin' }] },
-  { label: 'Distribution', items: [
-    { id: 'social',       label: 'Social Queue', href: '/admin' },
-    { id: 'engage',       label: 'Replies',      href: '/admin' },
-    { id: 'intelligence', label: 'Performance',  href: '/admin' },
-    { id: 'promo',        label: 'Promo Codes',  href: '/admin' },
-  ]},
-  { label: 'System',       items: [
-    { id: 'agents',    label: 'Agents',    href: '/admin' },
-    { id: 'inbox',     label: 'Inbox',     href: '/admin' },
-    { id: 'analytics', label: 'Analytics', href: '/admin' },
-    { id: 'services',  label: 'Service Health', href: '/admin/services' },
-  ]},
-];
+
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -2349,7 +2323,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                   <ActionBtn onClick={generateSocial} disabled={socialGenerating} variant="gold">
                     {socialGenerating ? 'Generating…' : socialPieces && socialPieces.length > 0 ? '↺ Regenerate Social Package' : '✦ Generate Social Package'}
                   </ActionBtn>
-                  <a href="/admin" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', textDecoration: 'none', border: '1px solid var(--color-border)', padding: '5px 10px', borderRadius: '3px' }}>
+                  <a href="/admin/distribution" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', textDecoration: 'none', border: '1px solid var(--color-border)', padding: '5px 10px', borderRadius: '3px' }}>
                     → Manage in Social Queue
                   </a>
                   {socialMsg && <StatusMsg msg={socialMsg} />}

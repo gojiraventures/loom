@@ -14,16 +14,16 @@ export async function GET() {
 
   const supabase = createServerSupabaseClient();
 
-  const { data, error } = await supabase
+  const { data, count, error } = await supabase
     .from('citation_review_queue')
-    .select('*')
+    .select('*', { count: 'exact' })
     .eq('reviewed', false)
     .order('created_at', { ascending: false })
     .limit(100);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ items: data ?? [], total: data?.length ?? 0 });
+  return NextResponse.json({ items: data ?? [], total: count });
 }
 
 export async function POST(req: Request) {
