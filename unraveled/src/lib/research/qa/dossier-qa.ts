@@ -535,12 +535,25 @@ export async function runQaRound(topic: string, round: number, maxRounds: number
   if (removal) {
     removal.apply();
     d.synthesized_output = sanitizeProseDeep(d.synthesized_output);
-    if (deterministicIssues(d).some(blocking)) {
-      log.push('removal left the article failing hard checks');
+    // Re-verify the EXACT post-removal version with the full checker suite, not
+    // deterministic checks alone. Deleting a flagged claim can still leave a
+    // removal-induced contradiction or an unsupported neighbouring claim that
+    // only the model checks catch, so a pass here must reflect a complete review
+    // of what will actually publish. (This runs only on the rare last-resort
+    // path, so the extra model calls are not on the common round.)
+    const recheckModel = await modelIssues(d);
+    const postIssues = [...deterministicIssues(d), ...recheckModel];
+    const recheckUnavailable = recheckModel.filter((i) => i.path === '@checks');
+    remaining = postIssues;
+    if (recheckUnavailable.length) {
+      // A checker could not run on the removed version — no verdict. Fail closed
+      // to human review rather than passing an unverified article.
+      log.push(`removal done, but ${recheckUnavailable.length} re-check(s) could not run; no verdict, sending to review`);
+    } else if (postIssues.some(blocking)) {
+      log.push(`removal still leaves ${postIssues.filter(blocking).length} blocking issue(s) after full re-check`);
     } else {
-      remaining = remaining.filter((i) => !blocking(i));
       passed = true;
-      log.push(`removed material that kept failing fact-check: ${removal.summary}`);
+      log.push(`removed material that kept failing fact-check and re-verified clean: ${removal.summary}`);
     }
   }
   await save(d, remaining, passed);

@@ -168,19 +168,28 @@ export async function POST(req: NextRequest) {
         generateFn,
       );
 
-      const heroBuffer = await compositeWithBackground(bgResult.buffer, brief);
-
-      if (brief.template === 'carousel_slide' && brief.slides && brief.slides.length > 1) {
-        const remainingSlides = await renderAllSlides(brief);
-        bufferSets = [[heroBuffer, ...remainingSlides.slice(1)]];
-      } else {
-        bufferSets = [[heroBuffer]];
-      }
-
-      usedComfyUI = true;
       generationHistory = bgResult.history;
-      if (bgResult.attempts > 1) {
-        console.log(`[design] ${backendName} validated in ${bgResult.attempts} attempt(s):`, bgResult.history.map(h => `#${h.attempt} ${h.approved ? '✓' : '✗'} ${h.summary}`).join(' | '));
+
+      if (!bgResult.approved) {
+        // The loop exhausted its attempts without a validated image. Do NOT
+        // composite an unverified AI image into a publishable card — fall through
+        // to the solid-color card fallback below (bufferSets stays empty).
+        imageBackendError = `image validation approved no attempt after ${bgResult.attempts}: ${bgResult.history[bgResult.history.length - 1]?.summary ?? 'no summary'}`;
+        console.warn(`[design] ${backendName}: ${imageBackendError} — using solid card instead`);
+      } else {
+        const heroBuffer = await compositeWithBackground(bgResult.buffer, brief);
+
+        if (brief.template === 'carousel_slide' && brief.slides && brief.slides.length > 1) {
+          const remainingSlides = await renderAllSlides(brief);
+          bufferSets = [[heroBuffer, ...remainingSlides.slice(1)]];
+        } else {
+          bufferSets = [[heroBuffer]];
+        }
+
+        usedComfyUI = true;
+        if (bgResult.attempts > 1) {
+          console.log(`[design] ${backendName} validated in ${bgResult.attempts} attempt(s):`, bgResult.history.map(h => `#${h.attempt} ${h.approved ? '✓' : '✗'} ${h.summary}`).join(' | '));
+        }
       }
     } catch (err) {
       imageBackendError = String(err);

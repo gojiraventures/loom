@@ -139,6 +139,13 @@ export interface ValidationAttempt {
 export interface ValidatedResult extends ComfyUIResult {
   attempts: number;
   history: ValidationAttempt[];
+  /**
+   * Whether the RETURNED image passed validation. When false, this is the last
+   * failed attempt after maxAttempts — callers MUST treat it as unverified
+   * (regenerate, hold for review, or use illustration-only) and never publish it
+   * as documentary evidence.
+   */
+  approved: boolean;
 }
 
 /**
@@ -183,8 +190,8 @@ export async function generateWithValidation(
         summary: `Pixel check failed: ${quickCheck.reason}`,
       });
       if (attempt < maxAttempts) continue; // regenerate without wasting a Gemini call
-      // Last attempt — return the bad image (caller will handle)
-      return { ...result, attempts: attempt, history };
+      // Last attempt — return the bad image, flagged unapproved so callers block it.
+      return { ...result, attempts: attempt, history, approved: false };
     }
 
     // Stage 2: Gemini Flash visual inspection
@@ -203,7 +210,7 @@ export async function generateWithValidation(
     console.log(`[comfyui] Attempt ${attempt}: ${validation.approved ? 'APPROVED' : 'FAILED'} — ${validation.summary}${validation.identified_subject ? ` [Identified: ${validation.identified_subject}]` : ''}`);
 
     if (validation.approved || attempt === maxAttempts) {
-      return { ...result, attempts: attempt, history };
+      return { ...result, attempts: attempt, history, approved: validation.approved };
     }
 
     // Build corrected prompt for next attempt — append Gemini's specific fixes
