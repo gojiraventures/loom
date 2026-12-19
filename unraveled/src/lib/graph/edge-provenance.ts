@@ -56,6 +56,53 @@ export interface EdgeProvenance {
  */
 export const AUTO_APPROVE_CONFIDENCE = 0.85;
 
+/**
+ * Derive an edge's confidence from COUNTABLE evidence — the number of distinct
+ * sources and their credibility tiers (1 best … 5 weakest). This is the
+ * CLAUDE.md "CONFIDENCE NUMBERS" rule made concrete: the number comes from
+ * counting real sources, never from a model's self-reported certainty.
+ *
+ * Distinct sources (by URL; untyped/null-URL sources each count once) are
+ * weighted by tier and summed, capped at 1.0. Two strong (tier-1) sources clear
+ * the auto-approve bar on their own; a single mid-tier source does not. Returns
+ * null when there are no sources — "not measurable", which the disposition
+ * treats as queue-for-review, never as a measured-low pass.
+ */
+const TIER_WEIGHT: Record<number, number> = { 1: 0.5, 2: 0.35, 3: 0.2, 4: 0.1, 5: 0.05 };
+
+export function deriveEdgeConfidence(
+  sources: { url?: string | null; credibility_tier: number }[],
+): number | null {
+  if (!sources.length) return null;
+  const seen = new Set<string>();
+  let sum = 0;
+  let counted = 0;
+  for (const s of sources) {
+    // De-dupe by URL so one source cited five times isn't five votes; sources
+    // without a URL can't be de-duped, so each counts on its own.
+    const key = s.url && s.url.trim() ? s.url.trim().toLowerCase() : `__nourl_${counted}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    counted++;
+    sum += TIER_WEIGHT[s.credibility_tier] ?? 0;
+  }
+  return Math.min(1, Math.round(sum * 100) / 100);
+}
+
+/**
+ * A single source can report an allegation; it cannot establish a fact. So an
+ * edge the model proposes as `documented` is downgraded to `suspected` unless at
+ * least two distinct sources back it. `suspected`/`disputed` are never upgraded
+ * here. This is a defamation-safety floor, independent of the confidence score.
+ */
+export function resolveEpistemicStatus(
+  proposed: EpistemicStatus,
+  distinctSourceCount: number,
+): EpistemicStatus {
+  if (proposed === 'documented' && distinctSourceCount < 2) return 'suspected';
+  return proposed;
+}
+
 export interface EdgeDispositionInput {
   epistemic_status: EpistemicStatus;
   confidence: number | null;

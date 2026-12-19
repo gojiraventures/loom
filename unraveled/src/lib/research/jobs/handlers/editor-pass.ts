@@ -5,6 +5,7 @@ import { queryGemini } from '@/lib/research/llm/gemini';
 import { parseJsonResponse } from '@/lib/research/llm/parse';
 import { getFindingsBySession } from '@/lib/research/storage/findings';
 import { extractAndQueueEntities } from '@/lib/research/entity-extractor';
+import { extractAndQueueRelationships } from '@/lib/research/relationship-extractor';
 import type { ResearchJob } from '@/lib/research/storage/jobs';
 import type { SynthesizedOutput, JawDropLayer } from '@/lib/research/types';
 import { pickComponents } from '@/lib/interactive/picker';
@@ -310,13 +311,24 @@ Write the quick brief now.`,
     console.error('[editor-pass] Quick brief generation failed (non-fatal):', err);
   }
 
-  // ── Entity extraction (best-effort, non-fatal) ─────────────────────────────
+  // ── Entity + relationship extraction (best-effort, non-fatal) ──────────────
+  // These populate the knowledge graph: entities first, then the proposed edges
+  // between them. A graph failure must never fail the article.
   let extractionResult = null;
+  let relationshipResult = null;
   try {
     const findings = await getFindingsBySession(job.session_id);
     extractionResult = await extractAndQueueEntities(job.session_id, topic, revised, findings, dossier.id);
+    if (extractionResult) {
+      relationshipResult = await extractAndQueueRelationships(
+        job.session_id,
+        topic,
+        [...extractionResult.people.map((p) => p.name), ...extractionResult.institutions.map((i) => i.name)],
+        findings,
+      );
+    }
   } catch (err) {
-    console.error('[editor-pass] Entity extraction failed (non-fatal):', err);
+    console.error('[editor-pass] Entity/relationship extraction failed (non-fatal):', err);
   }
 
   return {
@@ -332,6 +344,13 @@ Write the quick brief now.`,
           linked_people: extractionResult.linked_people,
           created_institutions: extractionResult.created_institutions,
           linked_institutions: extractionResult.linked_institutions,
+        }
+      : null,
+    relationships: relationshipResult
+      ? {
+          proposed: relationshipResult.proposed,
+          auto_approved: relationshipResult.auto_approved,
+          queued: relationshipResult.queued,
         }
       : null,
   };
