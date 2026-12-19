@@ -103,6 +103,23 @@ export function resolveEpistemicStatus(
   return proposed;
 }
 
+/**
+ * Relationship types whose meaning does NOT depend on which endpoint is subject
+ * vs object — "A collaborated with B" reads the same as "B collaborated with A".
+ * Everything else is directional (A *influenced* / *mentored* / *funded* B), and
+ * the extractor sometimes flips subject/object on those. Only symmetric types
+ * are eligible for auto-approve; directional ties always get a human to confirm
+ * the direction before they can go public. Spans all three vocabularies.
+ */
+export const SYMMETRIC_RELATIONSHIP_TYPES = new Set<string>([
+  'colleague', 'collaborator', 'debated', 'associated', 'family', 'co_appeared',
+  'collaborated', 'competed', 'affiliated',
+]);
+
+export function isDirectionalRelationship(relationshipType: string): boolean {
+  return !SYMMETRIC_RELATIONSHIP_TYPES.has(relationshipType);
+}
+
 export interface EdgeDispositionInput {
   epistemic_status: EpistemicStatus;
   confidence: number | null;
@@ -112,6 +129,12 @@ export interface EdgeDispositionInput {
    * because only the caller has them. This is the single defamation hard stop.
    */
   involvesLivingPrivateIndividual: boolean;
+  /**
+   * True when the relationship type is directional (its meaning depends on
+   * subject/object order). Directional ties never auto-approve — a human
+   * confirms the direction first. See SYMMETRIC_RELATIONSHIP_TYPES.
+   */
+  isDirectional: boolean;
 }
 
 export interface EdgeDisposition {
@@ -133,7 +156,7 @@ export interface EdgeDisposition {
  * place. Human-authored edges don't go through here (they're already approved).
  */
 export function decideEdgeDisposition(input: EdgeDispositionInput): EdgeDisposition {
-  const { epistemic_status, confidence, involvesLivingPrivateIndividual } = input;
+  const { epistemic_status, confidence, involvesLivingPrivateIndividual, isDirectional } = input;
 
   // HARD STOP: the one real legal liability. An unproven tie that names a
   // living private individual must get human eyes before it can go public.
@@ -145,6 +168,16 @@ export function decideEdgeDisposition(input: EdgeDispositionInput): EdgeDisposit
       review_state: 'proposed',
       auto_approved: false,
       reason: 'Queued: unconfirmed tie naming a living private individual (defamation hard stop).',
+    };
+  }
+
+  // Directional types (A influenced/mentored/funded B) can't auto-approve — the
+  // extractor sometimes flips subject/object, so a human confirms direction.
+  if (isDirectional) {
+    return {
+      review_state: 'proposed',
+      auto_approved: false,
+      reason: 'Queued: directional relationship — direction needs human confirmation.',
     };
   }
 

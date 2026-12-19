@@ -35,6 +35,7 @@ import {
   deriveEdgeConfidence,
   resolveEpistemicStatus,
   decideEdgeDisposition,
+  isDirectionalRelationship,
   type EpistemicStatus,
   type EdgeEvidence,
 } from '@/lib/graph/edge-provenance';
@@ -351,7 +352,12 @@ export async function extractAndQueueRelationships(
       );
       const involvesLivingPrivateIndividual =
         (subject.type === 'person' && !subject.died_date) || (object.type === 'person' && !object.died_date);
-      const disposition = decideEdgeDisposition({ epistemic_status: status, confidence, involvesLivingPrivateIndividual });
+      const disposition = decideEdgeDisposition({
+        epistemic_status: status,
+        confidence,
+        involvesLivingPrivateIndividual,
+        isDirectional: isDirectionalRelationship(relType),
+      });
 
       const provenance = {
         evidence,
