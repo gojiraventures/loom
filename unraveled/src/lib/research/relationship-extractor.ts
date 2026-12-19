@@ -25,6 +25,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { slugify } from '@/lib/slugify';
 import type { AgentFinding, SourceReference } from './types';
+/** Findings as loaded from storage carry a row id; evidence links back to it. */
+type FindingWithId = AgentFinding & { id?: string };
 import {
   deriveEdgeConfidence,
   resolveEpistemicStatus,
@@ -68,7 +70,7 @@ Return ONLY valid JSON, no prose.`;
 function buildPrompt(
   topic: string,
   entities: string[],
-  findings: AgentFinding[],
+  findings: FindingWithId[],
 ): string {
   const sampleFindings = findings
     .slice(0, 40)
@@ -116,7 +118,7 @@ Rules:
 function gatherEvidence(
   subjectName: string,
   objectName: string,
-  findings: AgentFinding[],
+  findings: FindingWithId[],
   fallbackQuote: string,
 ): { evidence: EdgeEvidence[]; sources: SourceReference[] } {
   const subj = subjectName.toLowerCase();
@@ -132,14 +134,15 @@ function gatherEvidence(
     if (!haystack.includes(subj) || !haystack.includes(obj)) continue;
 
     const quote = (f.raw_excerpts?.[0] ?? f.claim_text ?? fallbackQuote).slice(0, 500);
+    const findingId = f.id ?? null;
     const findingSources = f.sources ?? [];
     if (findingSources.length === 0) {
       // Supported by a finding but no attached source — record the quote, no URL.
-      evidence.push({ finding_id: null, source_url: null, quote });
+      evidence.push({ finding_id: findingId, source_url: null, quote });
       continue;
     }
     for (const s of findingSources) {
-      evidence.push({ finding_id: null, source_url: s.url ?? null, quote });
+      evidence.push({ finding_id: findingId, source_url: s.url ?? null, quote });
       sources.push(s);
     }
   }
@@ -195,7 +198,7 @@ export async function extractAndQueueRelationships(
   sessionId: string,
   topic: string,
   entityNames: string[],
-  findings: AgentFinding[],
+  findings: FindingWithId[],
 ): Promise<RelationshipExtractionResult> {
   const result: RelationshipExtractionResult = {
     proposed: 0,
