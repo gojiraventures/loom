@@ -218,21 +218,76 @@ function parseRelationships(text: string): ProposedRelationship[] {
   return (obj.relationships ?? []) as ProposedRelationship[];
 }
 
+// Particles and honorifics that aren't distinctive enough to identify a person
+// on their own — never match an entity on just these.
+const NAME_STOPWORDS = new Set([
+  'van', 'von', 'der', 'den', 'del', 'della', 'di', 'da', 'de', 'la', 'le', 'du',
+  'the', 'and', 'of', 'dr', 'mr', 'mrs', 'ms', 'sir', 'jr', 'sr', 'st', 'saint',
+]);
+
+/**
+ * Distinctive lowercase tokens from an entity name — surnames and given names of
+ * three or more letters, minus particles/honorifics. Findings routinely refer to
+ * a person by surname only ("Jessup" for "Morris K. Jessup"), so matching on the
+ * full name alone misses the evidence that actually supports the edge. These
+ * tokens let us spot the entity in a finding even when the full name never
+ * appears verbatim.
+ */
+export function nameTokens(name: string): string[] {
+  return [...new Set(
+    name
+      .toLowerCase()
+      .replace(/[^a-z\s'-]/g, ' ')
+      .split(/\s+/)
+      .map((t) => t.replace(/['-]/g, ''))
+      .filter((t) => t.length >= 3 && !NAME_STOPWORDS.has(t)),
+  )];
+}
+
+/**
+ * Does this (lowercased) finding text refer to the entity? Full-name substring
+ * first; otherwise any distinctive token on a word boundary — "\bford\b" so
+ * "Ford" doesn't match inside "Stanford". Over-matching is acceptable here: the
+ * independent verifier reads the quotes and rejects any edge the evidence
+ * doesn't actually support, so this stage optimizes for recall of real evidence.
+ */
+export function findingMentionsEntity(
+  haystack: string,
+  fullNameLower: string,
+  tokens: string[],
+): boolean {
+  if (fullNameLower && haystack.includes(fullNameLower)) return true;
+  return tokens.some((t) => new RegExp(`\\b${t}\\b`).test(haystack));
+}
+
 function gatherEvidence(
   subjectName: string,
   objectName: string,
   findings: FindingWithId[],
   fallbackQuote: string,
 ): { evidence: EdgeEvidence[]; sources: SourceReference[] } {
-  const subj = subjectName.toLowerCase();
-  const obj = objectName.toLowerCase();
+  const subjFull = subjectName.toLowerCase();
+  const objFull = objectName.toLowerCase();
+  const subjTokens = nameTokens(subjectName);
+  const objTokens = nameTokens(objectName);
   const evidence: EdgeEvidence[] = [];
   const sources: SourceReference[] = [];
 
   for (const f of findings) {
-    const haystack = [f.claim_text, ...(f.raw_excerpts ?? [])].filter(Boolean).join(' ').toLowerCase();
-    if (!haystack.includes(subj) || !haystack.includes(obj)) continue;
-    const quote = (f.raw_excerpts?.[0] ?? f.claim_text ?? fallbackQuote).slice(0, 500);
+    const parts = [f.claim_text, ...(f.raw_excerpts ?? [])].filter(Boolean) as string[];
+    const haystack = parts.join(' ').toLowerCase();
+    if (
+      !findingMentionsEntity(haystack, subjFull, subjTokens) ||
+      !findingMentionsEntity(haystack, objFull, objTokens)
+    ) continue;
+
+    // Prefer the single excerpt that names both entities, so the stored quote is
+    // the actual proof — not an unrelated excerpt that happened to ride along.
+    const both = parts.find((p) => {
+      const h = p.toLowerCase();
+      return findingMentionsEntity(h, subjFull, subjTokens) && findingMentionsEntity(h, objFull, objTokens);
+    });
+    const quote = (both ?? f.raw_excerpts?.[0] ?? f.claim_text ?? fallbackQuote).slice(0, 500);
     const findingId = f.id ?? null;
     const findingSources = f.sources ?? [];
     if (findingSources.length === 0) {

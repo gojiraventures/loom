@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import {
   normalize,
   resolveType,
+  nameTokens,
+  findingMentionsEntity,
   PERSON_PERSON,
   PERSON_INSTITUTION,
   INSTITUTION_INSTITUTION,
@@ -38,4 +40,31 @@ it('returns null for a type with no mapping into the pair vocabulary', () => {
   expect(resolveType('time traveled with', PERSON_PERSON)).toBeNull();
   // "parent" is institution-only; it must not sneak into a person-person edge
   expect(resolveType('parent', PERSON_PERSON)).toBeNull();
+});
+
+// ── Evidence matching: the fix for backfill edges that landed with no quotes ──
+
+it('extracts distinctive name tokens, dropping initials, particles and honorifics', () => {
+  expect(nameTokens('Morris K. Jessup')).toEqual(['morris', 'jessup']);
+  expect(nameTokens('Nikolai van der Levashov')).toEqual(['nikolai', 'levashov']);
+  expect(nameTokens('Dr. Sam Parnia')).toEqual(['sam', 'parnia']);
+});
+
+it('matches a finding that refers to a person by surname only', () => {
+  // "Morris K. Jessup" never appears verbatim, but "Jessup" does — the old
+  // full-name-only match missed exactly this, leaving the edge with no evidence.
+  const haystack = 'the allende letters reached jessup via the varo company'.toLowerCase();
+  expect(findingMentionsEntity(haystack, 'morris k. jessup', nameTokens('Morris K. Jessup'))).toBe(true);
+});
+
+it('does not match a surname token buried inside an unrelated word', () => {
+  // "Ford" must not match inside "Stanford".
+  const haystack = 'a lecture given at stanford university'.toLowerCase();
+  expect(findingMentionsEntity(haystack, 'henry ford', nameTokens('Henry Ford'))).toBe(false);
+});
+
+it('falls back to the full name when a name yields no usable tokens', () => {
+  // "Y2K" has no token ≥3 letters, so only the full-name substring can match.
+  expect(nameTokens('Y2K')).toEqual([]);
+  expect(findingMentionsEntity('the y2k working group'.toLowerCase(), 'y2k', nameTokens('Y2K'))).toBe(true);
 });

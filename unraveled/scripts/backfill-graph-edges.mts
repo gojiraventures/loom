@@ -5,26 +5,44 @@
  * edges between the entities already linked to each dossier. It does NOT re-run
  * research — no agents, no debate, no synthesis. One model call per article.
  *
- *   npx tsx --env-file=.env.local scripts/backfill-graph-edges.mts            (dry run)
- *   npx tsx --env-file=.env.local scripts/backfill-graph-edges.mts --apply    (writes)
+ *   npx tsx --env-file=.env.local scripts/backfill-graph-edges.mts                    (dry run)
+ *   npx tsx --env-file=.env.local scripts/backfill-graph-edges.mts --apply            (writes)
+ *   npx tsx --env-file=.env.local scripts/backfill-graph-edges.mts --apply --reset    (repopulate)
  *
  * Dry run is read-only: it reports which articles are eligible and what it
  * would process, makes no model calls, and writes nothing. --apply runs the
  * relationship extractor against the production database with the service-role
  * key. Edges land as proposals or auto-approved per the locked policy; it never
  * overwrites an edge that already exists.
+ *
+ * --reset (requires --apply) first DELETES every pipeline-generated edge
+ * (proposed_by is not null) across the three edge tables, then repopulates from
+ * scratch. Hand-authored edges (proposed_by null) are left untouched. Use this
+ * after an extractor change so the improved pass can rewrite edges that already
+ * exist — a plain --apply skips anything already in the table.
  */
 import { createServerSupabaseClient } from '../src/lib/supabase';
 import { getFindingsBySession } from '../src/lib/research/storage/findings';
 import { extractAndQueueRelationships } from '../src/lib/research/relationship-extractor';
 
 const APPLY = process.argv.includes('--apply');
+const RESET = process.argv.includes('--reset');
 const sb = createServerSupabaseClient();
 const log = (topic: string, msg: string) =>
   console.log(`[${new Date().toISOString().slice(11, 19)}] ${topic.slice(0, 36).padEnd(36)} ${msg}`);
 
 async function main() {
   console.log(APPLY ? '=== APPLY: writing edges to production ===' : '=== DRY RUN: read-only, no model calls, no writes ===');
+
+  if (RESET) {
+    if (!APPLY) throw new Error('--reset requires --apply (it deletes rows).');
+    console.log('--- RESET: deleting pipeline-generated edges (proposed_by not null) ---');
+    for (const t of ['people_relationships', 'institution_relationships', 'people_institutions']) {
+      const { count, error: delErr } = await sb.from(t).delete({ count: 'exact' }).not('proposed_by', 'is', null);
+      if (delErr) throw new Error(`reset ${t}: ${delErr.message}`);
+      console.log(`    ${t}: deleted ${count ?? 0}`);
+    }
+  }
 
   const { data: dossiers, error } = await sb
     .from('topic_dossiers')
