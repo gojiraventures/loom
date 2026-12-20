@@ -35,10 +35,10 @@ import {
   deriveEdgeConfidence,
   resolveEpistemicStatus,
   decideEdgeDisposition,
-  isDirectionalRelationship,
   type EpistemicStatus,
   type EdgeEvidence,
 } from '@/lib/graph/edge-provenance';
+import { verifyEdges, type VerifyCandidate } from '@/lib/graph/edge-verifier';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
 
@@ -328,78 +328,123 @@ export async function extractAndQueueRelationships(
 
   const now = new Date().toISOString();
 
+  // ── Pass 1: resolve + validate each proposal into a candidate edge ──────────
+  interface Prepared {
+    rel: ProposedRelationship;
+    subject: ResolvedEntity;
+    object: ResolvedEntity;
+    relType: string;
+    sameType: boolean;
+    evidence: EdgeEvidence[];
+    sources: SourceReference[];
+    distinctUrls: Set<string>;
+    status: EpistemicStatus;
+  }
+  const prepared: Prepared[] = [];
   for (const rel of proposals) {
+    if (!rel.subject || !rel.object || !rel.relationship_type) { result.skipped++; continue; }
+    const subject = resolved.get(rel.subject.toLowerCase());
+    const object = resolved.get(rel.object.toLowerCase());
+    if (!subject || !object || subject.id === object.id) { result.skipped++; continue; }
+
+    let vocab: readonly string[];
+    if (subject.type === 'person' && object.type === 'person') vocab = PERSON_PERSON;
+    else if (subject.type === 'institution' && object.type === 'institution') vocab = INSTITUTION_INSTITUTION;
+    else vocab = PERSON_INSTITUTION;
+    const relType = resolveType(rel.relationship_type, vocab);
+    if (!relType) { result.skipped++; continue; }
+
+    const { evidence, sources } = gatherEvidence(subject.name, object.name, findings, rel.supporting_quote);
+    const distinctUrls = new Set(sources.map((s) => (s.url ?? '').trim().toLowerCase()).filter(Boolean));
+    const status = resolveEpistemicStatus(
+      ['documented', 'suspected', 'disputed'].includes(rel.epistemic_status) ? rel.epistemic_status : 'suspected',
+      distinctUrls.size,
+    );
+    prepared.push({ rel, subject, object, relType, sameType: subject.type === object.type, evidence, sources, distinctUrls, status });
+  }
+
+  // ── Pass 2: independent cross-family verification (Gemini) ──────────────────
+  // An edge auto-approves only if the verifier confirms it against its evidence.
+  // If verification itself fails, every edge is treated as unverified (queued),
+  // never silently auto-approved.
+  const candidates: VerifyCandidate[] = prepared.map((p) => ({
+    subject: p.subject.name, subject_type: p.subject.type,
+    relationship_type: p.relType,
+    object: p.object.name, object_type: p.object.type,
+    epistemic_status: p.status,
+    evidence_quotes: p.evidence.map((e) => e.quote).slice(0, 6),
+  }));
+  let verdicts;
+  try {
+    verdicts = await verifyEdges(topic, candidates);
+  } catch (err) {
+    result.errors.push(`Verification failed (edges left for review): ${err instanceof Error ? err.message : String(err)}`);
+    verdicts = candidates.map(() => ({ verdict: 'reject' as const, status: null, reason: 'verifier error' }));
+  }
+
+  // ── Pass 3: dispose + insert ────────────────────────────────────────────────
+  for (let i = 0; i < prepared.length; i++) {
+    const p = prepared[i];
+    const v = verdicts[i] ?? { verdict: 'reject' as const, status: null, reason: 'no verdict' };
     try {
-      if (!rel.subject || !rel.object || !rel.relationship_type) { result.skipped++; continue; }
-      const subject = resolved.get(rel.subject.toLowerCase());
-      const object = resolved.get(rel.object.toLowerCase());
-      if (!subject || !object || subject.id === object.id) { result.skipped++; continue; }
+      // Reject: the verifier couldn't support it — don't create the edge at all.
+      if (v.verdict === 'reject') { result.skipped++; continue; }
 
-      // Pick the vocabulary for this pair and validate the proposed type.
-      let vocab: readonly string[];
-      if (subject.type === 'person' && object.type === 'person') vocab = PERSON_PERSON;
-      else if (subject.type === 'institution' && object.type === 'institution') vocab = INSTITUTION_INSTITUTION;
-      else vocab = PERSON_INSTITUTION;
-      const relType = resolveType(rel.relationship_type, vocab);
-      if (!relType) { result.skipped++; continue; }
+      // Flip: verifier says the direction is reversed. Only valid same-type.
+      let subj = p.subject, obj = p.object;
+      if (v.verdict === 'flip') {
+        if (!p.sameType) { result.skipped++; continue; }
+        [subj, obj] = [obj, subj];
+      }
+      const verified = v.verdict === 'confirm' || v.verdict === 'flip';
 
-      const { evidence, sources } = gatherEvidence(subject.name, object.name, findings, rel.supporting_quote);
-      const distinctUrls = new Set(sources.map((s) => (s.url ?? '').trim().toLowerCase()).filter(Boolean));
-      const confidence = deriveEdgeConfidence(sources);
-      const status = resolveEpistemicStatus(
-        ['documented', 'suspected', 'disputed'].includes(rel.epistemic_status) ? rel.epistemic_status : 'suspected',
-        distinctUrls.size,
-      );
+      // Final status = verifier's judgment, then the single-source floor.
+      const status = resolveEpistemicStatus(v.status ?? p.status, p.distinctUrls.size);
       const involvesLivingPrivateIndividual =
-        (subject.type === 'person' && !subject.died_date) || (object.type === 'person' && !object.died_date);
-      const disposition = decideEdgeDisposition({
-        epistemic_status: status,
-        confidence,
-        involvesLivingPrivateIndividual,
-        isDirectional: isDirectionalRelationship(relType),
-      });
+        (subj.type === 'person' && !subj.died_date) || (obj.type === 'person' && !obj.died_date);
+      const disposition = decideEdgeDisposition({ epistemic_status: status, involvesLivingPrivateIndividual, verified });
+      const confidence = deriveEdgeConfidence(p.sources);
 
       const provenance = {
-        evidence,
-        evidence_urls: [...distinctUrls],
+        evidence: p.evidence,
+        evidence_urls: [...p.distinctUrls],
         epistemic_status: status,
         confidence,
         review_state: disposition.review_state,
         auto_approved: disposition.auto_approved,
         proposed_by: sessionId,
-        reviewed_by: disposition.auto_approved ? 'auto' : null,
+        reviewed_by: disposition.auto_approved ? 'gemini-verify' : null,
         reviewed_at: disposition.auto_approved ? now : null,
-        description: (rel.supporting_quote ?? '').slice(0, 500) || null,
+        description: (p.rel.supporting_quote ?? '').slice(0, 500) || null,
       };
 
       let table: string;
       let keyCols: Record<string, string>;
       let row: Record<string, unknown>;
-      if (subject.type === 'person' && object.type === 'person') {
+      if (subj.type === 'person' && obj.type === 'person') {
         table = 'people_relationships';
-        keyCols = { person_a_id: subject.id, person_b_id: object.id, relationship_type: relType };
-        row = { person_a_id: subject.id, person_b_id: object.id, relationship_type: relType, ...provenance };
-      } else if (subject.type === 'institution' && object.type === 'institution') {
+        keyCols = { person_a_id: subj.id, person_b_id: obj.id, relationship_type: p.relType };
+        row = { person_a_id: subj.id, person_b_id: obj.id, relationship_type: p.relType, ...provenance };
+      } else if (subj.type === 'institution' && obj.type === 'institution') {
         table = 'institution_relationships';
-        keyCols = { institution_a_id: subject.id, institution_b_id: object.id, relationship_type: relType };
-        row = { institution_a_id: subject.id, institution_b_id: object.id, relationship_type: relType, ...provenance };
+        keyCols = { institution_a_id: subj.id, institution_b_id: obj.id, relationship_type: p.relType };
+        row = { institution_a_id: subj.id, institution_b_id: obj.id, relationship_type: p.relType, ...provenance };
       } else {
-        const personE = subject.type === 'person' ? subject : object;
-        const instE = subject.type === 'institution' ? subject : object;
+        const personE = subj.type === 'person' ? subj : obj;
+        const instE = subj.type === 'institution' ? subj : obj;
         table = 'people_institutions';
-        keyCols = { person_id: personE.id, institution_id: instE.id, relationship: relType };
-        row = { person_id: personE.id, institution_id: instE.id, relationship: relType, ...provenance };
+        keyCols = { person_id: personE.id, institution_id: instE.id, relationship: p.relType };
+        row = { person_id: personE.id, institution_id: instE.id, relationship: p.relType, ...provenance };
       }
 
       if (await edgeExists(supabase, table, keyCols)) { result.skipped++; continue; }
-
       const { error } = await supabase.from(table).insert(row);
-      if (error) { result.errors.push(`Edge ${rel.subject} -> ${rel.object}: ${error.message}`); continue; }
+      if (error) { result.errors.push(`Edge ${subj.name} -> ${obj.name}: ${error.message}`); continue; }
       result.proposed++;
       if (disposition.auto_approved) result.auto_approved++;
       else result.queued++;
     } catch (err) {
-      result.errors.push(`Edge "${rel.subject} -> ${rel.object}": ${err instanceof Error ? err.message : String(err)}`);
+      result.errors.push(`Edge "${p.rel.subject} -> ${p.rel.object}": ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

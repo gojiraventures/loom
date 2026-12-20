@@ -122,7 +122,6 @@ export function isDirectionalRelationship(relationshipType: string): boolean {
 
 export interface EdgeDispositionInput {
   epistemic_status: EpistemicStatus;
-  confidence: number | null;
   /**
    * True when either endpoint is a living private individual (died_date null AND
    * not a public figure). The caller computes this from the entity records,
@@ -130,11 +129,12 @@ export interface EdgeDispositionInput {
    */
   involvesLivingPrivateIndividual: boolean;
   /**
-   * True when the relationship type is directional (its meaning depends on
-   * subject/object order). Directional ties never auto-approve — a human
-   * confirms the direction first. See SYMMETRIC_RELATIONSHIP_TYPES.
+   * True when an INDEPENDENT cross-family verifier (see edge-verifier.ts)
+   * confirmed the edge against its evidence — relationship real, direction
+   * correct, status right. Verification is the auto-approve gate: it's what
+   * makes bulk auto-approval trustworthy instead of a blind gate-off.
    */
-  isDirectional: boolean;
+  verified: boolean;
 }
 
 export interface EdgeDisposition {
@@ -156,10 +156,11 @@ export interface EdgeDisposition {
  * place. Human-authored edges don't go through here (they're already approved).
  */
 export function decideEdgeDisposition(input: EdgeDispositionInput): EdgeDisposition {
-  const { epistemic_status, confidence, involvesLivingPrivateIndividual, isDirectional } = input;
+  const { epistemic_status, involvesLivingPrivateIndividual, verified } = input;
 
   // HARD STOP: the one real legal liability. An unproven tie that names a
-  // living private individual must get human eyes before it can go public.
+  // living private individual must get human eyes before it can go public —
+  // even if the verifier confirmed it.
   if (
     involvesLivingPrivateIndividual &&
     (epistemic_status === 'suspected' || epistemic_status === 'disputed')
@@ -171,30 +172,20 @@ export function decideEdgeDisposition(input: EdgeDispositionInput): EdgeDisposit
     };
   }
 
-  // Directional types (A influenced/mentored/funded B) can't auto-approve — the
-  // extractor sometimes flips subject/object, so a human confirms direction.
-  if (isDirectional) {
-    return {
-      review_state: 'proposed',
-      auto_approved: false,
-      reason: 'Queued: directional relationship — direction needs human confirmation.',
-    };
-  }
-
-  if (confidence !== null && confidence >= AUTO_APPROVE_CONFIDENCE) {
+  // Verification is the auto-approve gate. A cross-family verifier confirmed the
+  // relationship, its direction, and its status against the evidence — so even
+  // directional ties are safe to auto-approve here.
+  if (verified) {
     return {
       review_state: 'approved',
       auto_approved: true,
-      reason: `Auto-approved: confidence ${confidence.toFixed(2)} ≥ ${AUTO_APPROVE_CONFIDENCE}.`,
+      reason: 'Auto-approved: independently verified against its evidence.',
     };
   }
 
   return {
     review_state: 'proposed',
     auto_approved: false,
-    reason:
-      confidence === null
-        ? 'Queued: no confidence score.'
-        : `Queued: confidence ${confidence.toFixed(2)} < ${AUTO_APPROVE_CONFIDENCE}.`,
+    reason: 'Queued: not independently verified.',
   };
 }
