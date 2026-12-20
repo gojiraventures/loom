@@ -33,6 +33,7 @@ interface GraphEdge {
   membership_status: string | null;
   strength: number;
   description: string | null;
+  epistemic_status: string | null;
 }
 
 // ── Colour maps ───────────────────────────────────────────────────────────────
@@ -527,7 +528,12 @@ export default function GraphExplorer() {
           fill="none"
           stroke={color}
           strokeWidth={thickness}
-          strokeDasharray={e.covert || e.membership_status === 'assumed' ? '6,4' : undefined}
+          strokeDasharray={
+            e.covert || e.membership_status === 'assumed' ||
+            e.epistemic_status === 'suspected' || e.epistemic_status === 'disputed'
+              ? '6,4'
+              : undefined
+          }
           strokeOpacity={0.9}
         />
         {/* Year label with background pill */}
@@ -1056,6 +1062,12 @@ export default function GraphExplorer() {
                             </span>
                           )}
                           {edge.covert && <span className="font-mono text-[9px] text-red-400/70">covert</span>}
+                          {edge.epistemic_status === 'suspected' && (
+                            <span className="font-mono text-[9px] text-amber-400/80">reported · unconfirmed</span>
+                          )}
+                          {edge.epistemic_status === 'disputed' && (
+                            <span className="font-mono text-[9px] text-rose-400/80">disputed</span>
+                          )}
                         </div>
                       </div>
                     </div>

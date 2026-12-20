@@ -14,6 +14,7 @@ import {
   getPersonTopics,
 } from '@/lib/people';
 import RelationshipGraph from '@/components/people/RelationshipGraph';
+import { EdgeProvenanceBadge } from '@/components/graph/EdgeProvenanceBadge';
 import { PublicDiscourseSection } from '@/components/PublicDiscourseSection';
 import { loadEntityIndex, segmentText } from '@/lib/entity-linker';
 import { LinkedText } from '@/components/LinkedText';
@@ -466,6 +467,7 @@ export default async function PersonPage({ params }: Props) {
                     {c.description && (
                       <p className="text-xs text-text-tertiary mt-0.5 leading-relaxed">{c.description}</p>
                     )}
+                    <EdgeProvenanceBadge status={c.epistemic_status} evidence={c.evidence} />
                   </div>
                   {c.start_year && (
                     <span className="font-mono text-[8px] text-text-tertiary flex-shrink-0">{c.start_year}</span>

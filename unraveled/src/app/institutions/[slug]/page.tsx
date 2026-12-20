@@ -15,6 +15,7 @@ import {
 import { PublicDiscourseSection } from '@/components/PublicDiscourseSection';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
+import { EdgeProvenanceBadge } from '@/components/graph/EdgeProvenanceBadge';
 import { loadEntityIndex, segmentText } from '@/lib/entity-linker';
 import { LinkedText } from '@/components/LinkedText';
 import { normalizeWhitespace } from '@/lib/text';
@@ -508,6 +509,7 @@ export default async function InstitutionPage({ params }: Props) {
                       {c.description && (
                         <p className="text-xs text-text-tertiary mt-0.5 leading-relaxed">{c.description}</p>
                       )}
+                      <EdgeProvenanceBadge status={c.epistemic_status} evidence={c.evidence} />
                     </div>
                     <div className="flex flex-col items-end gap-1 flex-shrink-0">
                       {c.start_year && (

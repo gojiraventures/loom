@@ -62,6 +62,9 @@ export interface InstitutionConnection {
   declassified: boolean;
   start_year: string | null;
   end_year: string | null;
+  epistemic_status: string | null;
+  confidence: number | null;
+  evidence: unknown;
 }
 
 export interface InstitutionEvent {

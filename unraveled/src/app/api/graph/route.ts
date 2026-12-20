@@ -29,14 +29,14 @@ export async function GET() {
       .eq('status', 'published'),
     supabase
       .from('people_connections')
-      .select('id, source_id, target_id, relationship_type, start_year, end_year, strength, bidirectional, description'),
+      .select('id, source_id, target_id, relationship_type, start_year, end_year, strength, bidirectional, description, epistemic_status'),
     supabase
       .from('people_institutions')
-      .select('id, person_id, institution_id, relationship, start_year, end_year, covert, declassified, membership_status, role_title, description')
+      .select('id, person_id, institution_id, relationship, start_year, end_year, covert, declassified, membership_status, role_title, description, epistemic_status')
       .eq('review_state', 'approved'),
     supabase
       .from('institution_connections')
-      .select('id, source_id, target_id, relationship_type, start_year, end_year, covert, declassified, description'),
+      .select('id, source_id, target_id, relationship_type, start_year, end_year, covert, declassified, description, epistemic_status'),
   ]);
 
   // Build node list
@@ -84,6 +84,7 @@ export async function GET() {
       membership_status: null,
       strength: (e.strength as number) ?? 3,
       description: e.description as string | null,
+      epistemic_status: (e.epistemic_status as string | null) ?? null,
     })),
     ...(piEdges ?? []).map((e: Record<string, unknown>) => ({
       id: e.id as string,
@@ -97,6 +98,7 @@ export async function GET() {
       membership_status: e.membership_status as string | null,
       strength: 3,
       description: e.description as string | null,
+      epistemic_status: (e.epistemic_status as string | null) ?? null,
     })),
     ...(iiEdges ?? []).map((e: Record<string, unknown>) => ({
       id: e.id as string,
@@ -110,6 +112,7 @@ export async function GET() {
       membership_status: null,
       strength: 3,
       description: e.description as string | null,
+      epistemic_status: (e.epistemic_status as string | null) ?? null,
     })),
   ];
 
