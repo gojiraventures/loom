@@ -63,7 +63,7 @@ begin
       credentials=coalesce(s.credentials,l.credentials), bio=coalesce(s.bio,l.bio),
       short_bio=coalesce(s.short_bio,l.short_bio), credibility_tier=coalesce(s.credibility_tier,l.credibility_tier),
       born_date=coalesce(s.born_date,l.born_date), born_location=coalesce(s.born_location,l.born_location),
-      died_date=coalesce(s.died_date,l.died_date), current_role=coalesce(s.current_role,l.current_role),
+      died_date=coalesce(s.died_date,l.died_date), "current_role"=coalesce(s."current_role",l."current_role"),
       website_url=coalesce(s.website_url,l.website_url), twitter_handle=coalesce(s.twitter_handle,l.twitter_handle),
       wikipedia_url=coalesce(s.wikipedia_url,l.wikipedia_url), faith=coalesce(s.faith,l.faith),
       political_party=coalesce(s.political_party,l.political_party),
