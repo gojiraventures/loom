@@ -295,6 +295,7 @@ export async function getPersonInstitutions(personId: string): Promise<PersonIns
       institutions (name, slug, institution_type)
     `)
     .eq('person_id', personId)
+    .eq('review_state', 'approved')
     .order('start_year', { ascending: false });
   if (error) return [];
   return ((data ?? []) as unknown[]).map((row: unknown) => {

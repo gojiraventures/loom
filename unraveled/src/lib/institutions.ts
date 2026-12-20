@@ -190,6 +190,7 @@ export async function getPeopleAtInstitution(institutionId: string): Promise<Per
       people (full_name, slug, short_bio, credibility_tier)
     `)
     .eq('institution_id', institutionId)
+    .eq('review_state', 'approved')
     .order('start_year', { ascending: false });
   if (error) throw error;
   return ((data ?? []) as unknown[]).map((row: unknown) => {

@@ -32,7 +32,8 @@ export async function GET() {
       .select('id, source_id, target_id, relationship_type, start_year, end_year, strength, bidirectional, description'),
     supabase
       .from('people_institutions')
-      .select('id, person_id, institution_id, relationship, start_year, end_year, covert, declassified, membership_status, role_title, description'),
+      .select('id, person_id, institution_id, relationship, start_year, end_year, covert, declassified, membership_status, role_title, description')
+      .eq('review_state', 'approved'),
     supabase
       .from('institution_connections')
       .select('id, source_id, target_id, relationship_type, start_year, end_year, covert, declassified, description'),
