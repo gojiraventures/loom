@@ -44,6 +44,13 @@ import { SignupCTA } from '@/components/topic/SignupCTA';
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.unraveledtruth.com';
 
+// Article content lives in the DB (synthesized_output) and gets edited after
+// publish (e.g. editorial fixes), so the page can't be cached forever. ISR: serve
+// cached HTML, regenerate at most once a minute so content edits appear without a
+// redeploy. (Profile routes use force-dynamic; articles are higher-traffic, so
+// ISR keeps them cheap.) Cache Components is off, so this classic config applies.
+export const revalidate = 60;
+
 export async function generateMetadata({
   params,
 }: {
