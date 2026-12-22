@@ -1,3 +1,5 @@
+import {saveArticle} from '@/app/api/admin/dossier/archive';
+import {articleRevision} from '@/lib/article-revision';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { syncAnchorsForTopic } from '@/lib/media/anchor-sync';
@@ -28,7 +30,7 @@ export async function POST(req: NextRequest) {
   // (agents declining the topic) instead of the topic itself.
   const { data: content } = await supabase
     .from('topic_dossiers')
-    .select('synthesized_output, editorial_review')
+    .select('*')
     .eq('topic', topic.trim())
     .maybeSingle();
   // Nothing goes live without passing the QA loop (facts, truncation, internals, sources).
@@ -44,18 +46,15 @@ export async function POST(req: NextRequest) {
   }
 
   // Re-publishing (the "Update" button) keeps the original publish date.
-  const { data: existing } = await supabase
-    .from('topic_dossiers')
-    .select('published, published_at')
-    .eq('topic', topic.trim())
-    .maybeSingle();
-  const publishedAt = existing?.published && existing.published_at ? existing.published_at : now;
-  const { error } = await supabase
-    .from('topic_dossiers')
-    .update({ slug: cleanSlug, published: true, published_at: publishedAt, updated_at: now })
-    .eq('topic', topic.trim());
+  const decision=content?.editorial_review?.operator;
+  if (!content?.published && (!content?.synthesized_output || decision?.state!=='approved' ||
+      decision.revision!==articleRevision(content) || (body as {revision?:string}).revision!==decision.revision)) {
+    return NextResponse.json({error:'Approve the current article revision before publishing.'},{status:409});
+  }
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const publishedAt=content.published&&content.published_at?content.published_at:now;
+  const {error}=await saveArticle(supabase,content,{slug:cleanSlug,published:true,published_at:publishedAt});
+  if(error)return NextResponse.json({error:error.message},{status:error.status});
 
   // Auto-attach anchor media for this topic
   try {
@@ -77,11 +76,9 @@ export async function DELETE(req: NextRequest) {
   if (typeof topic !== 'string') return NextResponse.json({ error: 'topic required' }, { status: 400 });
 
   const supabase = createServerSupabaseClient();
-  const { error } = await supabase
-    .from('topic_dossiers')
-    .update({ published: false, updated_at: new Date().toISOString() })
-    .eq('topic', topic.trim());
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const {data:row}=await supabase.from('topic_dossiers').select('*').eq('topic',topic.trim()).single();
+  if(!row)return NextResponse.json({error:'Article unavailable'},{status:503});
+  const {error}=await saveArticle(supabase,row,{published:false});
+  if(error)return NextResponse.json({error:error.message},{status:error.status});
   return NextResponse.json({ ok: true });
 }

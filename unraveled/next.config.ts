@@ -57,6 +57,30 @@ const nextConfig: NextConfig = {
       tailwindcss: path.resolve(__dirname, "node_modules/tailwindcss"),
     },
   },
+  async rewrites() {
+    return [
+      { source: '/admin/research/leads', destination: '/admin?view=thread' },
+      { source: '/admin/research/projects', destination: '/admin/studio' },
+      { source: '/admin/editorial/articles', destination: '/admin/dossiers' },
+      { source: '/admin/editorial/checks', destination: '/admin?view=editorial' },
+      { source: '/admin/editorial/citations', destination: '/admin/work' },
+      { source: '/admin/editorial/entities', destination: '/admin/work' },
+      { source: '/admin/library/people', destination: '/admin/knowledge' },
+      { source: '/admin/library/media', destination: '/admin?view=media' },
+      { source: '/admin/distribution/content', destination: '/admin/distribution?view=social' },
+      { source: '/admin/distribution/generate', destination: '/admin/distribution?view=generate' },
+      { source: '/admin/distribution/calendar', destination: '/admin/distribution?view=calendar' },
+      { source: '/admin/distribution/engagement', destination: '/admin/distribution?view=replies' },
+      { source: '/admin/distribution/performance', destination: '/admin/distribution?view=performance' },
+      { source: '/admin/growth/promotions', destination: '/admin?view=promo' },
+      { source: '/admin/system/health', destination: '/admin/services' },
+      { source: '/admin/system/jobs', destination: '/admin/work?queue=jobs' },
+      { source: '/admin/system/agents', destination: '/admin?view=agents' },
+      { source: '/admin/system/analytics', destination: '/admin?view=analytics' },
+      { source: '/admin/system/submissions', destination: '/admin?view=inbox' },
+      { source: '/admin/editorial/articles/:topic', destination: '/admin/dossiers/:topic' },
+    ];
+  },
   async redirects() {
     return [...SLUG_FIXES, ...APOSTROPHE_SLUG_FIXES, ...MERGED_DUPLICATE_REDIRECTS].map(([source, destination]) => ({
       source,

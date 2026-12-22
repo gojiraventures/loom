@@ -156,6 +156,9 @@ export function SocialCalendar() {
   const [viewYear, setViewYear]   = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [pieces, setPieces]       = useState<ScheduledPiece[]>([]);
+  const [loadError,setLoadError]=useState(false);
+  const request=useRef(0);
+  const [agenda,setAgenda]=useState(false);
   const [loading, setLoading]     = useState(true);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [platformFilter, setPlatformFilter] = useState<string>('all');
@@ -163,17 +166,18 @@ export function SocialCalendar() {
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadPieces = useCallback(async () => {
-    setLoading(true);
+    const seq=++request.current;
+    setLoading(true);setLoadError(false);
     try {
       const fetches = ['scheduled', 'published'].map(status => {
         const params = new URLSearchParams({ status });
         if (platformFilter !== 'all') params.set('platform', platformFilter);
-        return fetch(`/api/admin/social/pieces?${params}`).then(r => r.json());
+        return fetch(`/api/admin/social/pieces?${params}`).then(async r=>{if(!r.ok)throw Error();const data=await r.json();if(!Array.isArray(data.pieces))throw Error();return data});
       });
       const [sched, pub] = await Promise.all(fetches);
-      setPieces([...(sched.pieces ?? []), ...(pub.pieces ?? [])] as ScheduledPiece[]);
-    } catch { /* silent */ }
-    setLoading(false);
+      if(request.current===seq)setPieces([...sched.pieces,...pub.pieces].filter(p=>p.scheduled_at&&Number.isFinite(Date.parse(p.scheduled_at))));
+    }catch{if(request.current===seq)setLoadError(true)}
+    finally{if(request.current===seq)setLoading(false)}
   }, [platformFilter]);
 
   useEffect(() => { loadPieces(); }, [loadPieces]);
@@ -198,13 +202,13 @@ export function SocialCalendar() {
     try {
       const res = await fetch(`/api/admin/social/design?piece_id=${piece.id}`);
       const data = await res.json();
+      if(!res.ok||!Array.isArray(data.variants))throw Error();
       const selected = (data.variants ?? []).find((v: { selected: boolean; image_url: string }) => v.selected);
-      const url = selected?.image_url ?? data.variants?.[0]?.image_url ?? null;
+      const url = selected?.image_url ?? null;
       imageCache[piece.id] = url;
       setTooltip(t => t?.piece.id === piece.id ? { ...t, imageUrl: url, loading: false } : t);
     } catch {
-      imageCache[piece.id] = null;
-      setTooltip(t => t?.piece.id === piece.id ? { ...t, imageUrl: null, loading: false } : t);
+      setTooltip(null);
     }
   }
 
@@ -213,6 +217,9 @@ export function SocialCalendar() {
   }
 
   const byDate = groupByDate(pieces);
+  const monthKey=viewYear+'-'+String(viewMonth+1).padStart(2,'0');
+  const month=Object.entries(byDate).filter(([key])=>key.startsWith(monthKey)).flatMap(([,rows])=>rows).sort((a,b)=>Date.parse(a.scheduled_at)-Date.parse(b.scheduled_at));
+  if(loadError)return <button className="ut-error" onClick={loadPieces}>Calendar unavailable · Retry</button>;
 
   const daysInMonth  = getDaysInMonth(viewYear, viewMonth);
   const firstDow     = getFirstDayOfWeek(viewYear, viewMonth);
@@ -252,9 +259,11 @@ export function SocialCalendar() {
     <div className="space-y-4">
       {tooltip && <PieceTooltip tooltip={tooltip} />}
 
+      <div className="ut-tools"><button aria-pressed={agenda} onClick={()=>setAgenda(!agenda)}>{agenda?'Hide agenda':'Show agenda'}</button><span className="ut-small">{monthName} · {month.length} dated posts · Eastern time</span></div>
+      {agenda&&<section className="ut-panel space-y-3">{month.map(p=><a key={p.id} className="block border-b border-border pb-2" href={'/admin/distribution/content?topic='+encodeURIComponent(p.topic)+'&piece='+p.id}><strong>{new Date(p.scheduled_at).toLocaleDateString('en-US',{timeZone:'America/New_York'})} · {fmtTime(p.scheduled_at)} · {p.platform}</strong><p>{p.topic} · {p.status}</p></a>)}{!month.length&&!loading&&'No dated posts this month'}</section>}
       {/* Summary strip */}
       <div className="flex items-center gap-4 flex-wrap border border-border bg-ground-light/10 px-4 py-3">
-        <span className="font-mono text-[9px] text-text-tertiary uppercase tracking-widest">Scheduled</span>
+        <span className="font-mono text-[9px] text-text-tertiary uppercase tracking-widest">All dated posts</span>
         {loading ? (
           <span className="font-mono text-[9px] text-text-tertiary animate-pulse">Loading...</span>
         ) : (
@@ -403,6 +412,7 @@ export function SocialCalendar() {
                       const previewText = p.supplementary?.caption ?? p.supplementary?.posts?.[0] ?? p.text_content ?? '';
                       return (
                         <div key={p.id} className="px-4 py-3 space-y-1.5">
+                          <a className="underline text-sm" href={'/admin/distribution/content?topic='+encodeURIComponent(p.topic)+'&piece='+p.id}>Open post →</a>
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className={`font-mono text-[7px] uppercase tracking-widest border px-1 py-0.5 ${PLATFORM_COLOR[p.platform]}/60 border-current/30`}>
                               {PLATFORM_LABEL[p.platform]}

@@ -25,6 +25,28 @@ function withArticleLink(posts: string[], articleUrl: string): string[] {
   return [...posts, `Full research: ${articleUrl}`];
 }
 
+export function planXPosts(piece: QueueablePiece, mode: 'manual' | 'scheduled', slug?: string | null) {
+  const meta = { ...piece.supplementary };
+  const raw = Array.isArray(meta.posts) ? meta.posts : [];
+  const thread = mode === 'manual' ? raw.length > 1 : piece.content_type === 'launch_thread';
+  const posts = thread ? raw : [raw[0] ?? piece.text_content];
+  if (!posts.length || posts.some((p) => typeof p !== 'string' || !p.trim()))
+    throw new Error('Missing post text.');
+  let plan = meta.x_pending_posts;
+  if (!Array.isArray(plan)) {
+    const url = articleUrlFor(slug, piece.topic);
+    plan =
+      mode === 'scheduled'
+        ? withArticleLink(posts, url).map((t) => tagArticleLinks(t, 'x', piece.content_type))
+        : thread || posts[0].includes(url)
+          ? posts
+          : [posts[0] + '\n\n' + url];
+  }
+  if (!Array.isArray(plan) || !plan.length || plan.some((p) => typeof p !== 'string' || !p.trim()))
+    throw Error('Invalid saved thread');
+  return plan as string[];
+}
+
 type Piece = QueueablePiece & { status: string; updated_at: string | null };
 
 async function firstImage(db: SupabaseClient, id: string) {
@@ -51,7 +73,10 @@ function failure(error: string, status = 502) {
 // Both send paths use the same receipts. An unresolved in-flight marker blocks
 // replay after an interrupted request until the actual X account is reconciled.
 export async function deliverX(db: SupabaseClient, piece: Piece, mode: 'manual' | 'scheduled') {
-  if (piece.platform !== 'x' || !(piece.status === 'scheduled' || (mode === 'manual' && piece.status === 'approved'))) {
+  if (
+    piece.platform !== 'x' ||
+    !(piece.status === 'scheduled' || (mode === 'manual' && piece.status === 'approved'))
+  ) {
     return failure('Only approved or scheduled X posts can be sent.', 409);
   }
   const meta = { ...piece.supplementary };
@@ -65,35 +90,40 @@ export async function deliverX(db: SupabaseClient, piece: Piece, mode: 'manual' 
   const token = crypto.randomUUID();
   const table = () => db.from('social_content_pieces');
   const save = async (changes: Record<string, unknown>) => {
-    const { data, error } = await table().update({ ...changes, updated_at: new Date().toISOString() })
-      .eq('id', piece.id).eq('supplementary->>x_sending', token).select('id').single();
+    const { data, error } = await table()
+      .update({ ...changes, updated_at: new Date().toISOString() })
+      .eq('id', piece.id)
+      .eq('supplementary->>x_sending', token)
+      .select('id')
+      .single();
     if (error || !data) throw new Error('Failed to save X delivery state.');
   };
 
   let claimed = false;
   let inFlight = false;
   try {
-    const claim = table().update({ supplementary: { ...meta, x_sending: token } })
-      .eq('id', piece.id).eq('status', piece.status).is('supplementary->>x_sending', null);
-    const version = piece.updated_at == null ? claim.is('updated_at', null) : claim.eq('updated_at', piece.updated_at);
+    const claim = table()
+      .update({ supplementary: { ...meta, x_sending: token } })
+      .eq('id', piece.id)
+      .eq('status', piece.status)
+      .is('supplementary->>x_sending', null);
+    const version =
+      piece.updated_at == null ? claim.is('updated_at', null) : claim.eq('updated_at', piece.updated_at);
     const { data, error } = await version.select('id').maybeSingle();
     if (error) return failure('Could not reserve the X post. Refresh before retrying.');
     if (!data) return failure('Post changed or already sending. Refresh the queue.', 409);
     claimed = true;
 
-    const raw = Array.isArray(meta.posts) ? meta.posts : [];
-    const thread = mode === 'manual' ? raw.length > 1 : piece.content_type === 'launch_thread';
-    const posts = thread ? raw : [raw[0] ?? piece.text_content];
-    if (!posts.length || posts.some(p => typeof p !== 'string' || !p.trim())) throw new Error('Missing post text.');
-    let plan = meta.x_pending_posts;
-    if (!Array.isArray(plan)) {
-      const { data: dossier } = await db.from('topic_dossiers').select('slug').eq('topic', piece.topic).single();
-      const url = articleUrlFor(dossier?.slug, piece.topic);
-      plan = mode === 'scheduled'
-        ? withArticleLink(posts, url).map(t => tagArticleLinks(t, 'x', piece.content_type))
-        : thread || posts[0].includes(url) ? posts : [posts[0] + '\n\n' + url];
-    }
-    if (!Array.isArray(plan) || !plan.length || plan.length < ids.length || plan.some(t => typeof t !== 'string' || !t.trim())) {
+    const { data: dossier } = Array.isArray(meta.x_pending_posts)
+      ? { data: null }
+      : await db.from('topic_dossiers').select('slug').eq('topic', piece.topic).single();
+    const plan = planXPosts(piece, mode, dossier?.slug);
+    if (
+      !Array.isArray(plan) ||
+      !plan.length ||
+      plan.length < ids.length ||
+      plan.some((t) => typeof t !== 'string' || !t.trim())
+    ) {
       throw new Error('Invalid saved thread. Review the post before retrying.');
     }
     const mediaId = ids.length ? undefined : await firstImage(db, piece.id);
@@ -109,18 +139,30 @@ export async function deliverX(db: SupabaseClient, piece: Piece, mode: 'manual' 
       meta.x_pending_posts = plan;
       await save({ supplementary: { ...meta, x_sending: token } });
       inFlight = false;
-      if (i + 1 < plan.length) await new Promise(resolve => setTimeout(resolve, 500));
+      if (i + 1 < plan.length) await new Promise((resolve) => setTimeout(resolve, 500));
     }
     const url = `https://x.com/i/web/status/${ids[0]}`;
     const clean = { ...meta };
-    for (const key of ['post_attempts', 'post_error', 'posted_tweet_ids', 'x_pending_posts']) delete clean[key];
+    for (const key of ['post_attempts', 'post_error', 'posted_tweet_ids', 'x_pending_posts'])
+      delete clean[key];
     await save({
       status: 'published',
       ...(mode === 'manual' ? { scheduled_at: new Date().toISOString() } : {}),
       supplementary: { ...clean, published_tweet_ids: ids, published_tweet_url: url },
     });
-    await recordPublishedPost(db, { topic: piece.topic, platform: 'x', contentPieceId: piece.id, platformPostId: ids[0] });
-    return { ok: true as const, tweet_count: ids.length, tweet_ids: ids, tweet_url: url, had_image: !!mediaId };
+    await recordPublishedPost(db, {
+      topic: piece.topic,
+      platform: 'x',
+      contentPieceId: piece.id,
+      platformPostId: ids[0],
+    });
+    return {
+      ok: true as const,
+      tweet_count: ids.length,
+      tweet_ids: ids,
+      tweet_url: url,
+      had_image: !!mediaId,
+    };
   } catch (err) {
     if (!claimed) return failure('Unable to reserve the X post. Refresh the queue.');
     const unknown = inFlight && !(err instanceof TweetRejected);
@@ -129,7 +171,12 @@ export async function deliverX(db: SupabaseClient, piece: Piece, mode: 'manual' 
     const hold = unknown || (mode === 'scheduled' && attempts >= MAX_ATTEMPTS);
     try {
       await save({
-        supplementary: { ...meta, post_error: message, post_attempts: attempts, ...(unknown ? { x_sending: token } : {}) },
+        supplementary: {
+          ...meta,
+          post_error: message,
+          post_attempts: attempts,
+          ...(unknown ? { x_sending: token } : {}),
+        },
         ...(hold ? { status: 'approved', scheduled_at: null } : {}),
       });
     } catch {

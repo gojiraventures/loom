@@ -18,7 +18,7 @@ export async function GET() {
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('topic_dossiers')
-    .select('topic, title, slug, published, featured, best_convergence_score, key_traditions, summary, synthesized_output, last_researched_at, published_at, updated_at, llm_perspectives, recommended_components, driving_question, overview_summary')
+    .select('topic, title, slug, published, featured, stage:editorial_review->operator->>state, key_traditions, summary, synthesized_output, last_researched_at, published_at, updated_at, llm_perspectives, recommended_components, driving_question, overview_summary')
     .order('updated_at', { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

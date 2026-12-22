@@ -23,7 +23,8 @@ interface Dossier {
   slug: string | null;
   published: boolean;
   featured: boolean;
-  best_convergence_score: number;
+  updated_at: string;
+  stage?:string;
   key_traditions: string[];
   summary: string | null;
   synthesized_output: Record<string, unknown> | null;
@@ -86,7 +87,7 @@ function ReadinessChips({ chips }: { chips: ReadinessChip[] }) {
 // ── List page ────────────────────────────────────────────────────────────────
 
 type FilterStatus = 'all' | 'published' | 'unpublished' | 'needs_review';
-type SortBy = 'unpublished' | 'score' | 'title';
+type SortBy = 'unpublished' | 'oldest' | 'title';
 
 export default function DossiersListPage() {
   const [dossiers, setDossiers] = useState<Dossier[]>([]);
@@ -139,9 +140,9 @@ export default function DossiersListPage() {
     .sort((a, b) => {
       if (sortBy === 'unpublished') {
         if (a.published !== b.published) return a.published ? 1 : -1;
-        return (b.best_convergence_score ?? 0) - (a.best_convergence_score ?? 0);
+        return a.updated_at.localeCompare(b.updated_at);
       }
-      if (sortBy === 'score') return (b.best_convergence_score ?? 0) - (a.best_convergence_score ?? 0);
+      if (sortBy === 'oldest') return a.updated_at.localeCompare(b.updated_at);
       return a.title.localeCompare(b.title);
     });
 
@@ -165,7 +166,7 @@ export default function DossiersListPage() {
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '9px', color: 'var(--color-text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '4px' }}>
                 Content
               </div>
-              <h1 className="font-serif text-2xl text-text-primary">Dossiers</h1>
+              <h1 className="font-serif text-2xl text-text-primary">Articles</h1>
               <p style={{ fontFamily: 'var(--font-sans)', fontSize: '13px', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
                 {loading ? '…' : `${dossiers.length} dossiers`}
                 {!loading && dossiers.filter((d) => d.published).length > 0 && (
@@ -240,7 +241,7 @@ export default function DossiersListPage() {
                 <span style={{ fontFamily: 'var(--font-mono)', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)' }}>
                   Sort:
                 </span>
-                {([['unpublished', 'New First'], ['score', 'Score'], ['title', 'A–Z']] as const).map(([val, lbl]) => (
+                {([['unpublished', 'Unpublished first'], ['oldest', 'Oldest first'], ['title', 'A–Z']] as const).map(([val, lbl]) => (
                   <button
                     key={val}
                     onClick={() => setSortBy(val)}
@@ -333,11 +334,6 @@ export default function DossiersListPage() {
                           <span style={{ fontFamily: 'var(--font-serif)', fontSize: '15px', color: 'var(--color-text-primary)', fontWeight: 500 }}>
                             {d.title}
                           </span>
-                          {d.best_convergence_score > 0 && (
-                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '9px', color: 'var(--color-gold)' }}>
-                              {d.best_convergence_score}
-                            </span>
-                          )}
                           {pendingCount > 0 && (
                             <StatusBadge status="needs_review" label={`${pendingCount} pending review`} />
                           )}
@@ -358,7 +354,7 @@ export default function DossiersListPage() {
                         {d.published ? (
                           <StatusBadge status="published" />
                         ) : (
-                          <StatusBadge status="draft" />
+                          <StatusBadge status="draft" label={d.stage?.replaceAll('_',' ')||'Draft'} />
                         )}
                         {/* Readiness fraction */}
                         <span

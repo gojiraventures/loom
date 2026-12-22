@@ -1,6 +1,6 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { getAllAgents } from '@/lib/research/agents/definitions';
 import type { AgentDefinition } from '@/lib/research/types';
@@ -196,6 +196,7 @@ function AgentsTab() {
 // ── Media Tab ─────────────────────────────────────────────────────────────────
 
 interface MediaRow {
+  author?:string; license?:string;attribution?:string;source?:string;source_page_url?:string;image_url?:string;cropped_url?:string;status?:string;
   id: string;
   topic: string;
   type: string;
@@ -214,156 +215,70 @@ interface MediaRow {
 }
 
 function MediaTab() {
-  const [media, setMedia] = useState<MediaRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [syncResult, setSyncResult] = useState('');
-  const [filterTopic, setFilterTopic] = useState('');
-  const [validating, setValidating] = useState(false);
-  const [validateResult, setValidateResult] = useState<{ checked: number; removed: number; dead: { id: string; title: string; url: string; reason: string }[] } | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const url = filterTopic.trim()
-      ? `/api/admin/anchor-media?topic=${encodeURIComponent(filterTopic.trim())}`
-      : '/api/admin/anchor-media';
-    const res = await fetch(url);
-    const data = await res.json();
-    setMedia(data.media ?? []);
-    setLoading(false);
-  }, [filterTopic]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const syncAll = async () => {
-    setSyncing(true);
-    setSyncResult('');
-    const res = await fetch('/api/admin/anchor-media', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sync_all: true }),
-    });
-    const data = await res.json();
-    setSyncResult(`Synced ${data.synced} items across ${data.topics?.length ?? 0} topics`);
-    setSyncing(false);
-    load();
-  };
-
-  const validateLinks = async () => {
-    if (!confirm('This will check all approved media URLs and delete any that are dead. Continue?')) return;
-    setValidating(true);
-    setValidateResult(null);
-    const res = await fetch('/api/admin/media/validate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topic: filterTopic.trim() || undefined }),
-    });
-    const data = await res.json();
-    setValidateResult(data);
-    setValidating(false);
-    load();
-  };
-
-  const toggle = async (id: string, field: 'approved' | 'featured', current: boolean) => {
-    await fetch('/api/admin/anchor-media', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, [field]: !current }),
-    });
-    setMedia((m) => m.map((r) => r.id === id ? { ...r, [field]: !current } : r));
-  };
-
-  const remove = async (id: string) => {
-    if (!confirm('Remove this media item?')) return;
-    await fetch('/api/admin/anchor-media', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
-    });
-    setMedia((m) => m.filter((r) => r.id !== id));
-  };
-
+  const [kind,setKind]=useState<'media'|'images'>('images');
+  const [media,setMedia]=useState<MediaRow[]>([]);
+  const [total,setTotal]=useState(0);
+  const [page,setPage]=useState(1);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+  const [acting,setActing]=useState(false);
+  const [message,setMessage]=useState('');
+  const [filters,setFilters]=useState('');
+  const [attempt,setAttempt]=useState(0);
+  const reload=()=>{setLoading(true);setAttempt(a=>a+1)};
+  useEffect(()=>{
+    const c=new AbortController();
+    fetch('/api/admin/anchor-media?mode='+kind+'&page='+page+'&'+filters,{signal:c.signal})
+    .then(async r=>{const d=await r.json();if(!r.ok||!Array.isArray(d.media)||!Number.isInteger(d.total))throw Error();if(!c.signal.aborted){setMedia(d.media);setTotal(d.total);setError('')}})
+    .catch(()=>{if(!c.signal.aborted)setError('Media unavailable. Refresh to retry.')})
+    .finally(()=>{if(!c.signal.aborted)setLoading(false)});
+    return ()=>c.abort()
+  },[kind,page,filters,attempt]);
+  async function change(method:string,body:Record<string,unknown>,validate=false){
+    if(acting)return;
+    setActing(true);setMessage('');
+    try{
+     const r=await fetch(validate?'/api/admin/media/validate':'/api/admin/anchor-media',{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+     const data=await r.json();
+     if(!r.ok||(method!=='POST'&&!data.ok))throw Error();
+     setMessage(validate?('Checked '+data.checked+' approved links across all articles · '+data.dead.length+' need inspection. '+data.dead.map((d:{title:string;reason:string})=>d.title+' ('+d.reason+')').join(', ')):method==='POST'?'Synced '+data.synced+' links.':'Saved.');
+     if(!validate)reload();
+    }catch{setMessage('Action not confirmed. Refresh before retrying.')}
+    finally{setActing(false)}
+  }
+  function toggle(id:string,field:string,current:boolean){void change('PATCH',{id,[field]:!current})}
+  function remove(id:string){if(confirm('Remove this media entry from this article?'))void change('DELETE',{id})}
   const typeColor = (type: string) =>
     type === 'youtube' ? 'text-red-400 border-red-400/30' : 'text-sky-400 border-sky-400/30';
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="font-serif text-2xl mb-1">Media Library</h2>
-          <p className="text-sm text-text-secondary">
-            Anchor media (curated) + discovered media (YouTube/podcast API). Approve items to show on topic pages.
-          </p>
-        </div>
-        <div className="flex gap-2 shrink-0">
-          <button
-            onClick={syncAll}
-            disabled={syncing}
-            className="font-mono text-[10px] uppercase tracking-widest border border-gold/40 text-gold px-3 py-2 hover:bg-gold/10 transition-colors disabled:opacity-50"
-          >
-            {syncing ? 'Syncing…' : 'Sync All Anchors'}
-          </button>
-          <button
-            onClick={validateLinks}
-            disabled={validating}
-            className="font-mono text-[10px] uppercase tracking-widest border border-red-400/40 text-red-400 px-3 py-2 hover:bg-red-400/10 transition-colors disabled:opacity-50"
-          >
-            {validating ? 'Checking…' : 'Validate & Purge Dead Links'}
-          </button>
-          <button
-            onClick={load}
-            disabled={loading}
-            className="font-mono text-[10px] uppercase tracking-widest border border-border text-text-tertiary px-3 py-2 hover:border-gold/30 transition-colors disabled:opacity-50"
-          >
-            Refresh
-          </button>
-        </div>
+      <h1>Media library</h1>
+      <div className="ut-tools">
+        {(['images','media'] as const).map(k=><button key={k} aria-pressed={k===kind} onClick={()=>{setKind(k);setFilters('');setPage(1);setMessage('');reload()}}>{k==='images'?'Article images':'Video & audio'}</button>)}
+        {kind==='media'&&<><button disabled={acting} onClick={()=>{if(confirm('Sync all curated links across all topics?'))void change('POST',{sync_all:true})}}>Sync anchors</button><button disabled={acting} onClick={()=>void change('POST',{dry_run:true},true)}>Check links without deleting</button></>}
       </div>
-
-      {syncResult && (
-        <div className="border border-emerald-400/30 bg-emerald-400/5 px-4 py-2 font-mono text-[11px] text-emerald-400">
-          {syncResult}
-        </div>
-      )}
-
-      {validateResult && (
-        <div className={`border px-4 py-3 font-mono text-[11px] space-y-1 ${validateResult.removed > 0 ? 'border-red-400/30 bg-red-400/5' : 'border-emerald-400/30 bg-emerald-400/5'}`}>
-          <div className={validateResult.removed > 0 ? 'text-red-400' : 'text-emerald-400'}>
-            Checked {validateResult.checked} · Removed {validateResult.removed} dead links · {validateResult.checked - validateResult.removed} healthy
-          </div>
-          {validateResult.dead.map((d) => (
-            <div key={d.id} className="text-text-tertiary pl-2 border-l border-red-400/20">
-              {d.title || d.url} — <span className="text-red-400/70">{d.reason}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Filter */}
-      <div className="flex gap-2">
-        <input
-          className="bg-ground-light border border-border px-3 py-1.5 text-sm font-mono text-text-primary focus:outline-none focus:border-gold/50 rounded w-72"
-          placeholder="Filter by topic key…"
-          value={filterTopic}
-          onChange={(e) => setFilterTopic(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && load()}
-        />
-        <button
-          onClick={load}
-          className="font-mono text-[10px] uppercase tracking-widest border border-border text-text-tertiary px-3 py-1.5 hover:border-gold/30 transition-colors"
-        >
-          Filter
-        </button>
+      <form key={kind} className="ut-panel ut-tools" onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);setFilters(new URLSearchParams({q:String(form.get('q')),filter:String(form.get('filter'))}).toString());setPage(1);reload()}}>
+       <input className="flex-1" name="q" aria-label="Find media" placeholder="Title, topic or creator" type="search"/>
+       <select name="filter" aria-label="Media filter"><option value="">All items</option><option value="featured">Featured</option><option value="pending">Needs review</option>{kind==='images'?<><option value="crop">Cropped</option><option value="license">No license recorded</option></>:<option value="anchor">Curated</option>}</select>
+       <button className="ut-primary">Search</button><button type="button" onClick={reload}>Refresh</button>
+      </form>
+      {message&&<p role="status">{message}</p>}
+      {loading?<p>Loading library…</p>:error?<p role="alert" className="ut-error">{error}</p>:<>
+      <div className="ut-tools">{total} matching · showing {media.length?(page-1)*24+1+'–'+((page-1)*24+media.length):0}
+       <button disabled={page===1} onClick={()=>{setPage(p=>p-1);reload()}}>Previous</button>
+       <button disabled={page*24>=total} onClick={()=>{setPage(p=>p+1);reload()}}>Next</button>
       </div>
-
-      {loading && <p className="text-sm text-text-tertiary font-mono">Loading…</p>}
-
-      {!loading && media.length === 0 && (
-        <div className="border border-border p-8 text-center">
-          <p className="text-text-tertiary text-sm mb-3">No media found. Click Sync All Anchors to populate from the seed registry.</p>
-        </div>
-      )}
-
+      {kind==='images'?<div className="ut-grid">{media.map(m=><article className="ut-panel space-y-2" key={m.id}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={m.cropped_url||m.thumbnail_url||m.image_url} alt={m.title||''} loading="lazy" className="w-full h-40 object-contain bg-ground rounded"/>
+      <h3>{m.title||m.topic}</h3><p>{m.source} · {m.license||'License not recorded'}</p>
+      <p className="ut-small">{m.attribution||m.author||'Attribution unavailable'}</p>
+      <p className="ut-small">{m.topic} · {m.status}{m.featured?' · Featured':''}{m.cropped_url?' · Cropped':''}</p>
+      <div className="ut-tools"><a href={'/admin/editorial/articles/'+encodeURIComponent(m.topic)+'?tab=media'}>Placement &amp; crop</a>
+      {m.source_page_url&&/^https?:/i.test(m.source_page_url)&&<a href={m.source_page_url} rel="noreferrer" target="_blank">Source ↗</a>}
+      {m.cropped_url&&m.image_url&&<a href={m.image_url} rel="noreferrer" target="_blank">Original ↗</a>}</div>
+      </article>)}</div>:<fieldset disabled={acting}>
       <div className="space-y-px">
         {media.map((item) => (
           <div key={item.id} className={`border p-4 ${item.is_anchor ? 'border-gold/20 bg-gold/3' : 'border-border'}`}>
@@ -380,7 +295,7 @@ function MediaTab() {
 
               {/* Info */}
               <div className="flex-1 min-w-0">
-                <div className="flex items-start gap-2 justify-between">
+                <div className="flex flex-wrap items-start gap-2 justify-between">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
                       {item.is_anchor && (
@@ -413,7 +328,7 @@ function MediaTab() {
                       {item.approved ? '✓ Live' : 'Approve'}
                     </button>
                     <button
-                      onClick={() => toggle(item.id, 'featured', item.featured)}
+                      aria-label="Toggle featured" onClick={() => toggle(item.id, 'featured', item.featured)}
                       className={`font-mono text-[8px] uppercase tracking-widest border px-2 py-1 rounded transition-colors ${
                         item.featured
                           ? 'border-gold/50 text-gold bg-gold/10'
@@ -431,7 +346,7 @@ function MediaTab() {
                       ↗
                     </a>
                     <button
-                      onClick={() => remove(item.id)}
+                      aria-label="Remove media" onClick={() => remove(item.id)}
                       className="font-mono text-[8px] uppercase tracking-widest border border-border text-text-tertiary hover:text-red-400 hover:border-red-400/30 px-2 py-1 rounded transition-colors"
                     >
                       ✕
@@ -443,6 +358,8 @@ function MediaTab() {
           </div>
         ))}
       </div>
+      </fieldset>}
+      </>}
     </div>
   );
 }
@@ -460,9 +377,9 @@ function OllamaBanner() {
   }, []);
 
   useEffect(() => {
-    check();
+    const initial = setTimeout(check, 0);
     const id = setInterval(check, 30_000);
-    return () => clearInterval(id);
+    return () => {clearTimeout(initial);clearInterval(id)};
   }, [check]);
 
   if (!status?.enabled || status.online !== false) return null;
@@ -744,9 +661,11 @@ export default function AdminPage() {
 }
 
 function AdminContent() {
-  const selected = useSearchParams().get('view');
+  const path=usePathname();
+  const legacy=useSearchParams().get('view');
+  const selected=SIDEBAR_GROUPS.flatMap(g=>g.items).find(i=>i.href===path)?.id??legacy;
   const view = SIDEBAR_GROUPS.flatMap(group => group.items)
-    .find(item => item.href === `/admin?view=${selected}`)?.id ?? 'command-center';
+    .find(item => ['thread','media','editorial','promo','agents','analytics','inbox'].includes(item.id) && item.id === selected)?.id ?? 'command-center';
 
   return (
     <AdminShell
@@ -761,6 +680,7 @@ function AdminContent() {
       <OllamaBanner />
 
       <div className="px-6 py-8 max-w-5xl">
+        {view !== 'command-center' && view !== 'media' && <h1 className="mb-5">{SIDEBAR_GROUPS.flatMap(g=>g.items).find(i=>i.id===view)?.label}</h1>}
         {view === 'command-center' && <CommandCenterView />}
         {view === 'analytics'    && <AnalyticsTab />}
         {view === 'inbox'        && <InboxTab />}

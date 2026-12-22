@@ -1,12 +1,13 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, usePathname } from 'next/navigation';
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { AdminShell } from '../_components/AdminShell';
 import { AdminSidebar } from '../_components/AdminSidebar';
 import { SIDEBAR_GROUPS } from '../_components/navigation';
 import { IntelligenceTab } from '../IntelligenceTab';
 import { SocialCalendar } from '../SocialCalendar';
+import { PostPreview } from './PostPreview';
 import { easternToUtcIso } from '@/lib/social/eastern-time';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -40,6 +41,7 @@ interface ContentPiece {
     posts?: string[];
     slides?: { header?: string; body: string }[];
     caption?: string;
+    buffer_post_id?: string;
     x_sending?: string;
     post_error?: string;
     posted_tweet_ids?: string[];
@@ -52,7 +54,10 @@ interface ContentPiece {
   scheduled_at: string | null;
   created_at: string;
   _designs?: DesignVariant[];
+  _designError?: boolean;
+  updated_at:string;
   _qa?: QAResult | null;
+  _qaError?:boolean;
   _publishing?: boolean;
   _publishError?: string;
 }
@@ -159,7 +164,8 @@ function ValidationChips({ piece }: { piece: ContentPiece }) {
 
   if (piece.platform === 'instagram') {
     const hasImage = piece._designs?.some(d => d.selected);
-    if (!hasImage) chips.push({ text: 'IG: no image selected', error: true });
+    if (piece._designError) chips.push({text:'Designs unavailable',error:true});
+    else if (!hasImage) chips.push({ text: 'IG: no image selected', error: true });
   }
 
   if (piece.platform === 'facebook') {
@@ -278,6 +284,9 @@ function GenerateView() {
   const [dossiers, setDossiers] = useState<Dossier[]>([]);
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
   const [pieces, setPieces] = useState<ContentPiece[]>([]);
+  const [articleError,setArticleError]=useState(false);
+  const [postError,setPostError]=useState(false);
+  const requestId=useRef(0);
   const [loadingDossiers, setLoadingDossiers] = useState(true);
   const [loadingPieces, setLoadingPieces] = useState(false);
   const [genStatus, setGenStatus] = useState('');
@@ -285,33 +294,16 @@ function GenerateView() {
   const [pieceActions, setPieceActions] = useState<Record<string, string>>({});
 
   // ── Scheduler state ────
-  const [schedStartDate, setSchedStartDate] = useState(() => {
-    const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10);
-  });
-  const [schedSlots, setSchedSlots] = useState(3);
-  const [schedPlatforms, setSchedPlatforms] = useState<string[]>(['x', 'instagram', 'facebook']);
-  const [schedStatus, setSchedStatus] = useState('');
-  const [scheduling, setScheduling] = useState(false);
-  const [clearing, setClearing] = useState(false);
-
   useEffect(() => {
     async function loadDossiers() {
       try {
-        const sessRes = await fetch('/api/admin/sessions');
-        const sessData = await sessRes.json();
-        const complete = (sessData.sessions ?? []).filter(
-          (s: { status: string }) => s.status === 'complete'
-        ) as { id: string; topic: string; created_at: string }[];
-        const topicMap: Record<string, boolean> = {};
-        const sorted = [...complete].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-        const topics = sorted.filter(s => { if (topicMap[s.topic]) return false; topicMap[s.topic] = true; return true; }).map(s => s.topic);
-        const results = await Promise.all(topics.map(t =>
-          fetch(`/api/admin/dossier?topic=${encodeURIComponent(t)}`).then(r => r.json()).then(d => d.dossier as Dossier | null).catch(() => null)
-        ));
-        const published = results.filter((d): d is Dossier => !!d && d.published);
+        const response=await fetch('/api/admin/dossiers');
+        const data=await response.json();
+        if(!response.ok||!Array.isArray(data.dossiers))throw Error();
+        const published=data.dossiers.filter((d:Dossier)=>d.published);
         setDossiers(published);
-        if (published.length > 0) setSelectedTopic(published[0].topic);
-      } finally {
+        if (published.length > 0) setSelectedTopic(new URLSearchParams(location.search).get('topic') || published[0].topic);
+      } catch {setArticleError(true)} finally {
         setLoadingDossiers(false);
       }
     }
@@ -319,11 +311,16 @@ function GenerateView() {
   }, []);
 
   const loadPieces = useCallback(async (topic: string) => {
+    const request=++requestId.current;
+    setPostError(false);
     setLoadingPieces(true);
+    try {
     const res = await fetch(`/api/admin/social/pieces?${new URLSearchParams({ topic })}`);
     const data = await res.json();
-    setPieces(data.pieces ?? []);
-    setLoadingPieces(false);
+    if(!res.ok||!Array.isArray(data.pieces))throw Error();
+    if(request===requestId.current)setPieces(data.pieces);
+    }catch{if(request===requestId.current){setPieces([]);setPostError(true)}}
+    finally{if(request===requestId.current)setLoadingPieces(false)}
   }, []);
 
   useEffect(() => { if (selectedTopic) void loadPieces(selectedTopic); }, [selectedTopic, loadPieces]);
@@ -357,9 +354,9 @@ function GenerateView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ piece_id: pieceId }),
       });
-      const data = await res.json() as { result?: string; summary?: string; error?: string };
+      const data = await res.json() as { qa?:QAResult; error?: string };
       if (!res.ok) throw new Error(data.error ?? 'QA failed');
-      setPieceActions(a => ({ ...a, [pieceId]: `QA: ${data.result ?? 'done'} — ${data.summary ?? ''}` }));
+      setPieceActions(a => ({ ...a, [pieceId]: `QA: ${data.qa?.result ?? 'done'} — ${data.qa?.summary ?? ''}` }));
     } catch (err) {
       setPieceActions(a => ({ ...a, [pieceId]: `error: ${err instanceof Error ? err.message : String(err)}` }));
     }
@@ -382,53 +379,6 @@ function GenerateView() {
     }
   }
 
-  async function scheduleAll() {
-    setScheduling(true);
-    setSchedStatus('Scheduling…');
-    try {
-      const res = await fetch('/api/admin/social/schedule/global', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ start_date: schedStartDate, slots_per_day: schedSlots, platforms: schedPlatforms }),
-      });
-      const data = await res.json() as {
-        total_scheduled?: number; calendar?: Record<string, unknown[]>; error?: string;
-        buffer_errors?: unknown[]; still_scheduled?: unknown[];
-      };
-      if (!res.ok) throw new Error(data.error ?? 'Schedule failed');
-      const dayCount = data.calendar ? Object.keys(data.calendar).length : 0;
-      const warnings = [
-        data.buffer_errors?.length ? `${data.buffer_errors.length} Instagram/Facebook posts Buffer didn't accept (left in Approved)` : '',
-        data.still_scheduled?.length ? `${data.still_scheduled.length} already-queued posts couldn't be pulled from Buffer (kept on their old time)` : '',
-      ].filter(Boolean);
-      setSchedStatus(`Scheduled ✓ — ${data.total_scheduled ?? 0} pieces across ${dayCount} days${warnings.length ? ` · ⚠ ${warnings.join(' · ')}` : ''}`);
-      if (selectedTopic) void loadPieces(selectedTopic);
-    } catch (err) {
-      setSchedStatus(`Error: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setScheduling(false);
-    }
-  }
-
-  async function clearAll() {
-    if (!confirm('Clear all scheduled timestamps? Posts will return to Approved status.')) return;
-    setClearing(true);
-    setSchedStatus('Clearing…');
-    try {
-      const res = await fetch('/api/admin/social/schedule/global', { method: 'DELETE' });
-      const data = await res.json() as { still_scheduled?: unknown[]; error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Clear failed');
-      setSchedStatus(data.still_scheduled?.length
-        ? `Cleared, except ${data.still_scheduled.length} posts Buffer wouldn't remove (still scheduled)`
-        : 'Cleared ✓ — all posts back to Approved and removed from Buffer');
-      if (selectedTopic) void loadPieces(selectedTopic);
-    } catch (err) {
-      setSchedStatus(`Error: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setClearing(false);
-    }
-  }
-
   const draftPieces = pieces.filter(p => p.status === 'draft' || p.status === 'rejected');
   const approvedPieces = pieces.filter(p => p.status === 'approved');
 
@@ -437,7 +387,7 @@ function GenerateView() {
       {/* ── Article selector ── */}
       <div>
         <label className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-text-tertiary block mb-1">Article</label>
-        {loadingDossiers ? (
+        {articleError ? <button onClick={()=>location.reload()}>Couldn’t load articles · Retry</button> : loadingDossiers ? (
           <p className="text-sm text-text-tertiary">Loading…</p>
         ) : (
           <select
@@ -479,7 +429,7 @@ function GenerateView() {
       {selectedTopic && (
         <section className="border border-border bg-ground-light/20 p-5 rounded space-y-4">
           <h2 className="font-mono font-medium text-[var(--admin-label)] text-gold">Per-piece QA & Auto-fix</h2>
-          {loadingPieces ? (
+          {postError ? <button onClick={()=>selectedTopic&&void loadPieces(selectedTopic)}>Couldn’t load posts · Retry</button> : loadingPieces ? (
             <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary animate-pulse">Loading pieces…</p>
           ) : draftPieces.length === 0 ? (
             <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">No draft pieces — generate content first.</p>
@@ -500,6 +450,7 @@ function GenerateView() {
                           {CONTENT_TYPE_LABELS[p.content_type] ?? p.content_type}
                         </span>
                       </div>
+                      <a className="text-xs underline" href={`/admin/distribution/content?topic=${encodeURIComponent(p.topic)}&piece=${p.id}`}>Preview →</a>
                       <p className="text-xs text-text-tertiary line-clamp-1">{preview}</p>
                       {action && (
                         <p className={`font-mono text-[var(--admin-label-sm)] mt-1 ${action.startsWith('error') ? 'text-red-400' : action.includes('✓') || action.startsWith('QA:') ? 'text-emerald-400' : 'text-text-tertiary'}`}>
@@ -510,14 +461,14 @@ function GenerateView() {
                     <div className="flex gap-1.5 shrink-0">
                       <button
                         onClick={() => void runQA(p.id)}
-                        disabled={!!action && !action.startsWith('error')}
+                        disabled={action==='running QA…'||action==='fixing…'}
                         className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-amber-400/40 text-amber-400 hover:bg-amber-400/10 rounded transition-colors disabled:opacity-40"
                       >
                         QA
                       </button>
                       <button
                         onClick={() => void runAutoFix(p.id)}
-                        disabled={!!action && !action.startsWith('error')}
+                        disabled={action==='running QA…'||action==='fixing…'}
                         className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-sky-400/40 text-sky-400 hover:bg-sky-400/10 rounded transition-colors disabled:opacity-40"
                       >
                         Fix
@@ -531,77 +482,7 @@ function GenerateView() {
         </section>
       )}
 
-      {/* ── Global Scheduler ── */}
-      <section className="border border-border bg-ground-light/20 p-5 rounded space-y-4">
-        <div>
-          <h2 className="font-mono font-medium text-[var(--admin-label)] text-gold mb-1">Global Scheduler</h2>
-          <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">
-            Schedule all approved pieces across platforms. {approvedPieces.length} approved for selected article.
-          </p>
-        </div>
-        <div className="grid grid-cols-3 gap-3 max-w-lg">
-          <div>
-            <label className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary block mb-1">Start date</label>
-            <input
-              type="date"
-              value={schedStartDate}
-              onChange={e => setSchedStartDate(e.target.value)}
-              className="w-full bg-ground border border-border px-2 py-1.5 text-sm text-text-primary font-mono focus:outline-none focus:border-gold/40"
-            />
-          </div>
-          <div>
-            <label className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary block mb-1">Slots / day</label>
-            <input
-              type="number"
-              min={1} max={10}
-              value={schedSlots}
-              onChange={e => setSchedSlots(parseInt(e.target.value) || 1)}
-              className="w-full bg-ground border border-border px-2 py-1.5 text-sm text-text-primary font-mono focus:outline-none focus:border-gold/40"
-            />
-          </div>
-          <div>
-            <label className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary block mb-1">Platforms</label>
-            <div className="flex gap-1">
-              {['x', 'instagram', 'facebook'].map(pl => (
-                <button
-                  key={pl}
-                  onClick={() => setSchedPlatforms(prev =>
-                    prev.includes(pl) ? prev.filter(p => p !== pl) : [...prev, pl]
-                  )}
-                  className={`font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-1.5 py-1 border rounded transition-colors ${
-                    schedPlatforms.includes(pl)
-                      ? PLATFORM_COLORS[pl]
-                      : 'border-border text-text-tertiary'
-                  }`}
-                >
-                  {pl === 'x' ? 'X' : pl === 'instagram' ? 'IG' : 'FB'}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          <button
-            onClick={scheduleAll}
-            disabled={scheduling || clearing}
-            className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest px-4 py-2 border border-emerald-400/40 text-emerald-400 bg-emerald-400/5 hover:bg-emerald-400/10 rounded transition-colors disabled:opacity-40"
-          >
-            {scheduling ? '⊙ Scheduling…' : 'Schedule All'}
-          </button>
-          <button
-            onClick={clearAll}
-            disabled={scheduling || clearing}
-            className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest px-4 py-2 border border-red-400/30 text-red-400 hover:bg-red-400/10 rounded transition-colors disabled:opacity-40"
-          >
-            {clearing ? '⊙ Clearing…' : 'Clear All'}
-          </button>
-          {schedStatus && (
-            <span className={`font-mono text-[var(--admin-label-sm)] ${schedStatus.startsWith('Error') ? 'text-red-400' : 'text-emerald-400'}`}>
-              {schedStatus}
-            </span>
-          )}
-        </div>
-      </section>
+      {selectedTopic&&<a className="underline" href={`/admin/distribution/content?topic=${encodeURIComponent(selectedTopic)}`}>Preview and schedule posts ({approvedPieces.length} approved) →</a>}
     </div>
   );
 }
@@ -618,20 +499,43 @@ function SocialKanbanCard({
   onUnschedule: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  useEffect(()=>{
+    if(new URLSearchParams(location.search).get('piece')===piece.id){
+      setExpanded(true);
+      document.getElementById(piece.id)?.scrollIntoView({block:'center'});
+    }
+  },[piece.id]);
+  const [previewReady,setPreviewReady]=useState('');
+  const reviewed=previewReady===piece.updated_at&&!!previewReady;
+  const [designMsg,setDesignMsg]=useState('');
+  async function design(variant_id?:string){
+    setDesignMsg('Saving…');
+    try{
+      const response=await fetch('/api/admin/social/design'+(variant_id?'/select':''),{
+        method:variant_id?'PATCH':'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({piece_id:piece.id,variant_id})
+      });
+      if(!response.ok)throw Error();
+      const url=new URL(location.href);
+      url.searchParams.set('topic',piece.topic);
+      url.searchParams.set('piece',piece.id);
+      location.assign(url);
+    }catch{setDesignMsg('Design change not confirmed. Reload before retrying.')}
+  }
   const posts = piece.supplementary?.posts ?? [];
   const sending = Boolean(piece.supplementary?.x_sending);
   const partial = Boolean(piece.supplementary?.posted_tweet_ids?.length);
   const selectedDesign = piece._designs?.find(d => d.selected);
 
   return (
-    <div className={`border rounded bg-ground-light/10 transition-colors ${
+    <div id={piece.id} className={`border rounded bg-ground-light/10 transition-colors ${
       piece.status === 'scheduled' ? 'border-gold/30' :
       piece.status === 'published' ? 'border-violet-400/20' :
       piece.status === 'approved' ? 'border-emerald-400/20' :
       piece.status === 'rejected' ? 'border-red-400/10 opacity-50' :
       'border-border'
     }`}>
-      <div className="p-3 cursor-pointer" onClick={() => setExpanded(!expanded)}>
+      <div role="button" aria-expanded={expanded} tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setExpanded(!expanded)}}} className="p-3 cursor-pointer" onClick={() => setExpanded(!expanded)}>
         <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
           <span className={`font-mono text-[var(--admin-label-xs)] uppercase tracking-widest border px-1 py-0.5 shrink-0 ${PLATFORM_COLORS[piece.platform]}`}>
             {piece.platform === 'x' ? 'X' : piece.platform === 'instagram' ? 'IG' : piece.platform === 'facebook' ? 'FB' : piece.platform.toUpperCase()}
@@ -663,6 +567,7 @@ function SocialKanbanCard({
           <p className="font-mono text-[var(--admin-label-xs)] text-gold/80 mt-1">{fmtScheduled(piece.scheduled_at)}</p>
         )}
 
+        {piece.status==='scheduled'&&['instagram','facebook'].includes(piece.platform)&&<p className="ut-small break-all">{piece.supplementary?.buffer_post_id?'Buffer ID · '+piece.supplementary.buffer_post_id:'No Buffer ID · Verify channel history before rescheduling'}</p>}
         {selectedDesign && !expanded && (
           <div className="mt-1.5 border border-border overflow-hidden relative" style={{ paddingBottom: '28%' }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -684,17 +589,22 @@ function SocialKanbanCard({
 
       {expanded && (
         <div className="px-3 pb-3 border-t border-border/40 pt-2 space-y-2">
-          <p className="text-xs text-text-secondary leading-relaxed whitespace-pre-wrap">
-            {posts.length > 0 ? posts.map((p, i) => `${i+1}. ${p}`).join('\n\n') : piece.text_content}
-          </p>
-
-          {selectedDesign && (
-            <div className="border border-border overflow-hidden relative" style={{ paddingBottom: `${(selectedDesign.height / selectedDesign.width * 100).toFixed(2)}%` }}>
+          {piece.status==='rejected'&&<p>Changes needed</p>}
+          {piece.status==='draft'&&<p className="text-xs">{piece._qaError?'QA unavailable · Reload':piece._qa?'In review · QA '+piece._qa.result+' · '+piece._qa.summary:'Draft · Run QA before approval'}</p>}
+          {piece.status==='draft'&&!piece._designError&&<div className="flex flex-wrap gap-2 text-xs">
+            {!piece._designs?.length&&<button className="underline" disabled={!!designMsg} onClick={()=>void design()}>Generate designs</button>}
+            {piece._designs?.map(v=><button className="border p-1 rounded" disabled={!!designMsg||v.selected} key={v.id} onClick={()=>void design(v.id)}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={selectedDesign.image_url} alt="" className="absolute inset-0 w-full h-full object-cover" />
-            </div>
-          )}
-
+              <img alt={v.variant_label} src={v.image_url} width={80}/>{v.selected?'Selected':'Choose'}
+            </button>)}
+            {designMsg&&<p role="status">{designMsg}</p>}
+          </div>}
+          {piece._designError?<button className="text-red-700" onClick={()=>location.reload()}>Couldn’t load designs · Retry</button>:
+            !piece._designs?.length?<p className="text-xs">No designs generated</p>:!selectedDesign?<p className="text-xs">Choose an image</p>:null}
+          <PostPreview key={piece.id+piece.updated_at} id={piece.id} platform={piece.platform} revision={piece.updated_at} onReady={setPreviewReady}/>
+          {piece.supplementary?.posted_tweet_ids?.map((id,i)=><a className="block text-sm underline" key={id} href={'https://x.com/i/status/'+encodeURIComponent(id)} rel="noreferrer" target="_blank">Verify delivered segment {i+1} ↗</a>)}
+          {(partial||sending)&&<p className="ut-error">Check delivery receipts before any retry. Manual replay is locked.</p>}
+          {piece.status!=='published'&&<a className="text-xs underline" href={`/admin/distribution/generate?topic=${encodeURIComponent(piece.topic)}`}>Run QA or fix copy</a>}
           {piece.status === 'published' && piece.supplementary?.published_tweet_url && (
             <a href={piece.supplementary.published_tweet_url} target="_blank" rel="noopener noreferrer"
               className="font-mono text-[var(--admin-label-xs)] text-sky-400 hover:text-sky-300 block">
@@ -704,7 +614,7 @@ function SocialKanbanCard({
 
           <div className="flex flex-wrap gap-1.5 pt-1 border-t border-border/30">
             {piece.status === 'draft' && (
-              <button onClick={() => onSetStatus(piece.id, 'approved')}
+              <button disabled={!reviewed||!piece._qa||!!designMsg||piece._designError||(piece.platform==='instagram'||!!piece._designs?.length)&&!selectedDesign||piece._qa?.result==='block'} onClick={() => onSetStatus(piece.id, 'approved')}
                 className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 bg-emerald-400/10 border border-emerald-400/30 text-emerald-400 hover:bg-emerald-400/20 transition-colors">
                 Approve
               </button>
@@ -715,12 +625,12 @@ function SocialKanbanCard({
                   className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-border text-text-tertiary hover:text-text-secondary transition-colors">
                   Unapprove
                 </button>
-                <button onClick={() => onSchedule(piece.id)}
+                <button disabled={!reviewed||partial||piece._designError} onClick={() => onSchedule(piece.id)}
                   className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 bg-gold/10 border border-gold/40 text-gold hover:bg-gold/20 transition-colors ml-auto">
                   Schedule
                 </button>
                 {piece.platform === 'x' && !partial && (
-                  <button onClick={() => onPublish(piece.id)} disabled={piece._publishing}
+                  <button onClick={() => onPublish(piece.id)} disabled={previewReady!=="manual-"+piece.updated_at||piece._publishing||piece._designError}
                     className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-sky-400/30 text-sky-400 hover:bg-sky-400/10 disabled:opacity-50">
                     {piece._publishing ? 'Posting...' : 'Post Now'}
                   </button>
@@ -734,7 +644,7 @@ function SocialKanbanCard({
                   Unschedule
                 </button>
                 {piece.platform === 'x' && !partial && (
-                  <button onClick={() => onPublish(piece.id)} disabled={piece._publishing}
+                  <button onClick={() => onPublish(piece.id)} disabled={previewReady!=="manual-"+piece.updated_at||piece._publishing||piece._designError}
                     className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-sky-400/30 text-sky-400 hover:bg-sky-400/10 disabled:opacity-50 ml-auto">
                     {piece._publishing ? 'Posting...' : 'Post Now'}
                   </button>
@@ -777,6 +687,9 @@ function SocialQueueView() {
   const [dossiers, setDossiers] = useState<Dossier[]>([]);
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
   const [pieces, setPieces] = useState<ContentPiece[]>([]);
+  const [articleError,setArticleError]=useState(false);
+  const [postError,setPostError]=useState(false);
+  const requestId=useRef(0);
   const [loadingDossiers, setLoadingDossiers] = useState(true);
   const [loadingPieces, setLoadingPieces] = useState(false);
   const [platformFilter, setPlatformFilter] = useState<string>('all');
@@ -788,49 +701,39 @@ function SocialQueueView() {
   useEffect(() => {
     async function load() {
       try {
-        const sessRes = await fetch('/api/admin/sessions');
-        const sessData = await sessRes.json();
-        const complete = (sessData.sessions ?? []).filter(
-          (s: { status: string }) => s.status === 'complete'
-        ) as { id: string; topic: string; created_at: string }[];
-        const topicMap: Record<string, boolean> = {};
-        const sorted = [...complete].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-        const topics = sorted.filter(s => { if (topicMap[s.topic]) return false; topicMap[s.topic] = true; return true; }).map(s => s.topic);
-        const results = await Promise.all(topics.map(t =>
-          fetch(`/api/admin/dossier?topic=${encodeURIComponent(t)}`).then(r => r.json()).then(d => d.dossier as Dossier | null).catch(() => null)
-        ));
-        const published = results.filter((d): d is Dossier => !!d && d.published);
+        const response=await fetch('/api/admin/dossiers');
+        const data=await response.json();
+        if(!response.ok||!Array.isArray(data.dossiers))throw Error();
+        const published=data.dossiers.filter((d:Dossier)=>d.published);
         setDossiers(published);
-        if (published.length > 0) setSelectedTopic(published[0].topic);
-      } catch { /* silent */ }
+        if (published.length > 0) setSelectedTopic(new URLSearchParams(location.search).get('topic') || published[0].topic);
+      } catch {setArticleError(true)}
       finally { setLoadingDossiers(false); }
     }
     load();
   }, []);
 
   const loadPieces = useCallback(async (topic: string) => {
+    const request=++requestId.current;
+    setPostError(false);
     setLoadingPieces(true);
+    try {
     setPublishedPage(0);
     const res = await fetch(`/api/admin/social/pieces?${new URLSearchParams({ topic })}`);
     const data = await res.json();
-    const loaded: ContentPiece[] = data.pieces ?? [];
-    setPieces(loaded);
-    setLoadingPieces(false);
-    if (loaded.length === 0) return;
-    const designResults = await Promise.allSettled(
-      loaded.map(p =>
-        fetch(`/api/admin/social/design?piece_id=${encodeURIComponent(p.id)}`)
-          .then(r => r.ok ? r.json() : { variants: [] })
-          .then(d => ({ id: p.id, variants: (d.variants ?? []) as DesignVariant[] }))
-      )
-    );
-    const designMap: Record<string, DesignVariant[]> = {};
-    for (const r of designResults) {
-      if (r.status === 'fulfilled' && r.value.variants.length > 0) designMap[r.value.id] = r.value.variants;
-    }
-    if (Object.keys(designMap).length > 0) {
-      setPieces(prev => prev.map(p => designMap[p.id] ? { ...p, _designs: designMap[p.id] } : p));
-    }
+    if(!res.ok||!Array.isArray(data.pieces))throw Error();
+    const loaded:ContentPiece[]=data.pieces;
+    const ready=await Promise.all(loaded.map(async piece=>{
+      try{
+        const response=await fetch('/api/admin/social/design?piece_id='+encodeURIComponent(piece.id));
+        const body=await response.json();
+        if(!response.ok||!Array.isArray(body.variants))throw Error();
+        return {...piece,_designs:body.variants};
+      }catch{return {...piece,_designError:true}}
+    }));
+    if(request===requestId.current)setPieces(ready);
+    }catch{if(request===requestId.current){setPieces([]);setPostError(true)}}
+    finally{if(request===requestId.current)setLoadingPieces(false)}
   }, []);
 
   useEffect(() => { if (selectedTopic) loadPieces(selectedTopic); }, [selectedTopic, loadPieces]);
@@ -842,41 +745,28 @@ function SocialQueueView() {
   async function setStatus(id: string, status: ContentPiece['status']) {
     const res = await fetch('/api/admin/social/pieces', {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status }),
-    });
-    if (res.ok) updatePiece(id, { status });
+      body: JSON.stringify({ id, status, revision:pieces.find(p=>p.id===id)?.updated_at }),
+    }).catch(()=>new Response(null,{status:503}));
+    const saved=await res.json().catch(()=>null);
+    if(res.ok&&saved?.piece)updatePiece(id,{...saved.piece,_qa:null,_publishError:undefined});
+    else updatePiece(id,{_publishError:saved?.error||'Save failed. Retry.'});
     return res.ok;
   }
 
-  // Approve every designed piece in QA at once; QA-blocked pieces are left for a human
-  const [bulkStatus, setBulkStatus] = useState('');
-  async function approveAll(list: ContentPiece[]) {
-    const eligible = list.filter(p => p._qa?.result !== 'block');
-    const skipped = list.length - eligible.length;
-    let ok = 0;
-    setBulkStatus(`Approving ${eligible.length}…`);
-    for (const p of eligible) if (await setStatus(p.id, 'approved')) ok++;
-    setBulkStatus(`Approved ${ok}${ok < eligible.length ? ` (${eligible.length - ok} failed)` : ''}${skipped ? ` · ${skipped} QA-blocked left for review` : ''}`);
+  const booking=useRef(new Set<string>());
+  async function changeSchedule(id:string,scheduled_at:string|null){
+    if(booking.current.has(id))return;
+    booking.current.add(id);
+    try{
+      const res=await fetch('/api/admin/social/pieces',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,revision:pieces.find(p=>p.id===id)?.updated_at,status:scheduled_at?'scheduled':'approved',scheduled_at})});
+      const data=await res.json();
+      if(!res.ok||!data.piece)throw Error(data.error||'Schedule not confirmed. Reload before retrying.');
+      updatePiece(id,{...data.piece,_publishError:undefined});
+    }catch(err){updatePiece(id,{_publishError:err instanceof Error?err.message:'Schedule unavailable. Reload to verify.'})}
+    finally{booking.current.delete(id);setScheduleModalId(null)}
   }
-
-  async function schedulePiece(id: string, scheduledAt: string) {
-    const res = await fetch('/api/admin/social/pieces', {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status: 'scheduled', scheduled_at: scheduledAt }),
-    });
-    if (res.ok) updatePiece(id, { status: 'scheduled', scheduled_at: scheduledAt, _publishError: undefined });
-    else updatePiece(id, { _publishError: ((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Schedule failed' });
-    setScheduleModalId(null);
-  }
-
-  async function unschedulePiece(id: string) {
-    const res = await fetch('/api/admin/social/pieces', {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status: 'approved', scheduled_at: null }),
-    });
-    if (res.ok) updatePiece(id, { status: 'approved', scheduled_at: null, _publishError: undefined });
-    else updatePiece(id, { _publishError: ((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Unschedule failed' });
-  }
+  const schedulePiece=changeSchedule;
+  const unschedulePiece=(id:string)=>changeSchedule(id,null);
 
   async function publishPiece(pieceId: string) {
     setPublishConfirmId(null);
@@ -904,7 +794,7 @@ function SocialQueueView() {
   const filtered = pieces.filter(p => platformFilter === 'all' || p.platform === platformFilter);
 
   // Column assignment (client-side computed)
-  const colDraft      = filtered.filter(p => (p.status === 'draft' || p.status === 'rejected') && (!p._designs || p._designs.length === 0));
+  const colDraft      = filtered.filter(p => p.status === 'rejected' || (p.status === 'draft' && !p._designs?.length));
   const colNeedsDesign = filtered.filter(p => p.status === 'draft' && (p._designs?.length ?? 0) > 0 && !p._designs?.some(d => d.selected));
   const colQA         = filtered.filter(p => p.status === 'draft' && p._designs?.some(d => d.selected) === true);
   const colApproved   = filtered.filter(p => p.status === 'approved');
@@ -938,11 +828,12 @@ function SocialQueueView() {
           onCancel={() => setScheduleModalId(null)} />
       )}
 
+      <div className="ut-tools"><a href="/admin/distribution/calendar">Calendar</a><a href="/admin/work?queue=delivery">Delivery issues</a>{selectedTopic&&<a href={'/admin/distribution/generate?topic='+encodeURIComponent(selectedTopic)}>Generate &amp; QA</a>}</div>
       {/* Article selector */}
       <div className="flex items-end gap-4 flex-wrap">
         <div className="flex-1 min-w-[240px]">
           <label className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-text-tertiary block mb-1">Article</label>
-          {loadingDossiers ? (
+          {articleError ? <button onClick={()=>location.reload()}>Couldn’t load articles · Retry</button> : loadingDossiers ? (
             <p className="text-sm text-text-tertiary">Loading...</p>
           ) : (
             <select value={selectedTopic ?? ''} onChange={e => setSelectedTopic(e.target.value)}
@@ -962,12 +853,12 @@ function SocialQueueView() {
         </div>
       </div>
 
-      {loadingPieces ? (
+      {postError ? <button onClick={()=>selectedTopic&&void loadPieces(selectedTopic)}>Couldn’t load posts · Retry</button> : loadingPieces ? (
         <p className="font-mono text-sm text-text-tertiary animate-pulse">Loading...</p>
       ) : pieces.length === 0 && selectedTopic ? (
         <div className="border border-border bg-ground-light/20 p-8 text-center">
           <p className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-text-tertiary mb-2">No content yet</p>
-          <p className="text-sm text-text-secondary">Go to Social Queue in the main admin to generate content for this article.</p>
+          <p className="text-sm text-text-secondary"><a className="underline" href={`/admin/distribution/generate?topic=${encodeURIComponent(selectedTopic)}`}>Generate content for this article →</a></p>
         </div>
       ) : (
         <div className="flex gap-3 overflow-x-auto pb-4">
@@ -981,17 +872,9 @@ function SocialQueueView() {
             {colNeedsDesign.map(p => <SocialKanbanCard key={p.id} piece={p} {...sharedCardProps} />)}
           </SocialKanbanColumn>
 
-          <SocialKanbanColumn title="QA" count={colQA.length}
-            accentClass="border-amber-400/30 text-amber-400" emptyText="No pieces in QA"
-            action={colQA.length > 1 ? (
-              <div className="space-y-1">
-                <button onClick={() => void approveAll(colQA)}
-                  className="w-full font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-emerald-400/30 text-emerald-400 hover:bg-emerald-400/10">
-                  Approve all {colQA.length}
-                </button>
-                {bulkStatus && <p className="font-mono text-[var(--admin-label-xs)] text-text-tertiary">{bulkStatus}</p>}
-              </div>
-            ) : undefined}>
+          <SocialKanbanColumn title="Design selected" count={colQA.length}
+            accentClass="border-amber-400/30 text-amber-400" emptyText="No designs selected"
+          >
             {colQA.map(p => <SocialKanbanCard key={p.id} piece={p} {...sharedCardProps} />)}
           </SocialKanbanColumn>
 
@@ -1394,15 +1277,22 @@ function PromoView() {
   const [success, setSuccess] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
 
-  async function load() {
-    setLoading(true);
-    const res = await fetch('/api/admin/promo-codes');
-    const data = await res.json() as { codes: PromoCode[] };
-    setCodes(data.codes ?? []);
-    setLoading(false);
+  const [loadFailed,setLoadFailed]=useState(false);
+  async function load(signal?:AbortSignal) {
+    try {
+      const res = await fetch('/api/admin/promo-codes',{signal});
+      if(!res.ok) throw Error();
+      const data = await res.json() as { codes: PromoCode[] };
+      if(!signal?.aborted){setCodes(data.codes ?? []);setLoadFailed(false)}
+    } catch {if(!signal?.aborted)setLoadFailed(true)}
+    finally {if(!signal?.aborted)setLoading(false)}
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const controller=new AbortController();
+    void load(controller.signal);
+    return ()=>controller.abort();
+  }, []);
 
   async function copyCode(code: string) {
     try {
@@ -1515,6 +1405,7 @@ function PromoView() {
       {/* Code list */}
       <section>
         <h2 className="font-mono font-medium text-[var(--admin-label)] text-gold mb-4">All Codes</h2>
+        {loadFailed && <button className="ut-error" onClick={()=>load()}>Codes unavailable · Retry</button>}
         {loading ? (
           <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">Loading...</p>
         ) : codes.length === 0 ? (
@@ -1579,9 +1470,11 @@ export default function DistributionPage() {
 }
 
 function DistributionContent() {
-  const selected = useSearchParams().get('view');
+  const fallback=useSearchParams().get('view');
+  const path=usePathname();
+  const selected = SIDEBAR_GROUPS.flatMap(g=>g.items).find(i=>i.href===path)?.id ?? fallback;
   const view = SIDEBAR_GROUPS.flatMap(group => group.items)
-    .find(item => !item.href && item.id === selected)?.id ?? 'social';
+    .find(item => ['social','generate','calendar','replies','performance','promo'].includes(item.id) && item.id === selected)?.id ?? 'social';
 
   function setView(next: string) {
     const url = new URL(window.location.href);
@@ -1604,7 +1497,7 @@ function DistributionContent() {
       <div className="px-6 py-8 max-w-[1400px]">
         {/* Section heading */}
         <div className="mb-6">
-          <h1 className="font-serif text-2xl text-text-primary">Distribution Desk</h1>
+          <h1 className="font-serif text-2xl text-text-primary">{SIDEBAR_GROUPS.flatMap(g=>g.items).find(i=>i.id===view)?.label}</h1>
           <p className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-text-tertiary mt-1">
             {view === 'social'      && 'Social Queue — 6-stage pipeline'}
             {view === 'generate'    && 'Generate & QA — generate content, run QA, schedule'}

@@ -32,12 +32,22 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if(topic&&data?.length){
+    const {data:checks,error:checkError}=await supabase.from('social_qa_results')
+      .select('content_piece_id,result,summary,checked_at,issues').in('content_piece_id',data.map(p=>p.id));
+    const byId=new Map(checks?.map(q=>[q.content_piece_id,q]));
+    return NextResponse.json({pieces:data.map(p=>{
+      const qa=byId.get(p.id);
+      return {...p,_qaError:!!checkError,_qa:qa&&Date.parse(qa.checked_at)>=Date.parse(p.updated_at)?qa:null};
+    })});
+  }
   return NextResponse.json({ pieces: data ?? [] });
 }
 
 export async function PATCH(req: NextRequest) {
   const body = await req.json() as {
     id: string;
+    revision?: string;
     status?: string;
     text_content?: string;
     supplementary?: Record<string, unknown>;
@@ -50,12 +60,24 @@ export async function PATCH(req: NextRequest) {
 
   const { data: current, error: loadErr } = await supabase
     .from('social_content_pieces')
-    .select('id, topic, platform, content_type, text_content, supplementary, status, scheduled_at')
+    .select('id, topic, platform, content_type, text_content, supplementary, status, scheduled_at, updated_at')
     .eq('id', body.id)
     .single();
   if (loadErr || !current) return NextResponse.json({ error: 'Piece not found' }, { status: 404 });
   const piece = current as QueueablePiece & { status: string; scheduled_at: string | null };
 
+  if(body.revision!==undefined&&body.revision!==current.updated_at)return NextResponse.json({error:'Post changed. Reload and review it again.'},{status:409});
+  if(body.status==='scheduled'&&(!['approved','scheduled'].includes(piece.status)||!body.scheduled_at||!(Date.parse(body.scheduled_at)>Date.now()))){
+    return NextResponse.json({error:'Choose a future time for an approved post.'},{status:409});
+  }
+  if(body.status==='approved'&&piece.status!=='scheduled'){
+    if(piece.status!=='draft'||body.revision!==current.updated_at)
+      return NextResponse.json({error:'Post changed. Reload and review before approving.'},{status:409});
+    const {data:qa,error:qaError}=await supabase.from('social_qa_results').select('result,checked_at')
+      .eq('content_piece_id',body.id).maybeSingle();
+    if(qaError||!qa||!['pass','flag'].includes(qa.result)||!(Date.parse(qa.checked_at)>=Date.parse(current.updated_at)))
+      return NextResponse.json({error:'Run QA on this revision and clear blocking issues before approval.'},{status:409});
+  }
   if (piece.platform === 'x') {
     if (piece.supplementary?.x_sending) {
       return NextResponse.json({ error: 'X delivery pending. Refresh and verify before editing.' }, { status: 409 });
@@ -135,6 +157,7 @@ export async function PATCH(req: NextRequest) {
     .update(update)
     .eq('id', body.id)
     .eq('status', piece.status)
+    .eq('updated_at',current.updated_at)
     .is('supplementary->>x_sending', null)
     .select()
     .single();

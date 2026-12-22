@@ -96,6 +96,9 @@ function ServicesView() {
   }, [auto, load]);
 
   const summary = data?.summary;
+  const [attention,setAttention]=useState(false);
+  const rank={down:0,warn:1,off:2,ok:3};
+  const visible=data?.services.filter(s=>!attention||toneOf(s)!=='ok').sort((a,b)=>rank[toneOf(a)]-rank[toneOf(b)]);
 
   return (
     <div className="space-y-6">
@@ -132,7 +135,7 @@ function ServicesView() {
       {/* Summary bar */}
       {summary && (
         <div className="flex flex-wrap gap-8 border border-border bg-ground-light/10 px-6 py-4">
-          <Stat label="Operational" value={summary.ok} color="var(--status-complete)" />
+          <Stat label="Operational" value={data?.services.filter(s=>toneOf(s)==='ok').length??0} color="var(--status-complete)" />
           <Stat label="Degraded" value={summary.deprecationWarnings} color="var(--status-approval)" />
           <Stat label="Down" value={summary.down} color="var(--status-failed)" />
           <Stat label="Not Configured" value={summary.unconfigured} color="var(--color-text-tertiary)" />
@@ -145,10 +148,12 @@ function ServicesView() {
         </div>
       )}
 
-      {/* Service cards */}
+      <div className="ut-tools"><label><input type="checkbox" checked={attention} onChange={e=>setAttention(e.target.checked)}/> Needs attention</label><a href="/admin/system/jobs">Active jobs</a><a href="/admin/work?queue=failures">Failed attempts</a><a href="/admin/health">Maintenance</a></div>
+      {visible?.length===0&&<p>No matching services.</p>}
       <div className="space-y-3">
-        {data?.services.map((s) => (
-          <ServiceRow key={s.id} s={s} />
+        {visible?.map((s) => (
+          <div key={s.id}><ServiceRow s={s} />
+          {toneOf(s)!=='ok'&&<p className="ut-small mt-1">{toneOf(s)==='down'?'Check the provider response and recheck service health before retrying affected jobs.':toneOf(s)==='warn'?'Confirm model availability for the configured account.':'Check deployment credentials if this service is needed.'}</p>}</div>
         ))}
         {loading && !data && (
           <p className="font-mono text-[11px] text-text-tertiary">Running probes…</p>

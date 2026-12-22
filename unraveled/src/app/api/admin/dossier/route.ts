@@ -1,3 +1,5 @@
+import {saveArticle} from '@/app/api/admin/dossier/archive';
+import {articleRevision} from '@/lib/article-revision';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 
@@ -9,12 +11,12 @@ export async function GET(req: NextRequest) {
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('topic_dossiers')
-    .select('id, topic, title, slug, published, featured, best_convergence_score, key_traditions, summary, synthesized_output, last_researched_at, published_at, llm_perspectives, recommended_components, selected_components, driving_question, overview_summary')
+    .select('*')
     .eq('topic', topic)
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 404 });
-  return NextResponse.json({ dossier: data });
+  return NextResponse.json({ dossier: {...data,revision:articleRevision(data)} });
 }
 
 // PATCH /api/admin/dossier
@@ -22,6 +24,7 @@ export async function GET(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const body = await req.json() as {
     topic: string;
+    revision?:string;
     featured?: boolean;
     selected_components?: unknown[];
     driving_question?: string;
@@ -50,11 +53,10 @@ export async function PATCH(req: NextRequest) {
   }
 
   const supabase = createServerSupabaseClient();
-  const { error } = await supabase
-    .from('topic_dossiers')
-    .update(updates)
-    .eq('topic', topic);
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, ...updates });
+  const {data:row,error:loadError}=await supabase.from('topic_dossiers').select('*').eq('topic',topic).single();
+  if(loadError||!row)return NextResponse.json({error:'Article unavailable'},{status:503});
+  if(body.revision&&body.revision!==articleRevision(row))return NextResponse.json({error:'Article changed. Reload before saving.'},{status:409});
+  const {error,data}=await saveArticle(supabase,row,updates);
+  if(error)return NextResponse.json({error:error.message},{status:error.status});
+  return NextResponse.json({ ok:true,revision:articleRevision(data), ...updates });
 }

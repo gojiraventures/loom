@@ -17,14 +17,14 @@ export default function CommandCenterPage() {
       sidebar={
         <AdminSidebar
           groups={SIDEBAR_GROUPS}
-          activeView="command"
+          activeView="command-center"
           onSelect={() => {}}
           siteHref="/"
           feedbackHref="/admin/feedback"
         />
       }
     >
-      <div className="px-6 py-8 max-w-5xl">
+      <div className="px-6 py-8 max-w-7xl mx-auto">
         <CommandCenterView />
       </div>
     </AdminShell>

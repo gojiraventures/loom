@@ -1,3 +1,4 @@
+import {saveArticle} from '@/app/api/admin/dossier/archive';
 /**
  * POST /api/admin/dossier/overview
  * Generates plain-language Overview content for a topic using Claude.
@@ -109,7 +110,7 @@ export async function POST(req: NextRequest) {
 
   const { data: dossier, error } = await supabase
     .from('topic_dossiers')
-    .select('title, synthesized_output, quick_brief')
+    .select('*')
     .eq('topic', body.topic)
     .single();
 
@@ -188,9 +189,7 @@ Write all sections below. Return ONLY valid JSON, no markdown:
     return NextResponse.json({ error: 'Failed to parse Claude response', raw: rawText }, { status: 500 });
   }
 
-  const { error: updateErr } = await supabase
-    .from('topic_dossiers')
-    .update({
+  const { error: updateErr } = await saveArticle(supabase,dossier,{
       overview_summary: parsed.overview_summary,
       narrative_bridge: parsed.narrative_bridge ?? null,
       overview_findings: parsed.overview_findings ?? null,
@@ -200,11 +199,10 @@ Write all sections below. Return ONLY valid JSON, no markdown:
       overview_advocate_summary: parsed.overview_advocate_summary,
       overview_skeptic_summary: parsed.overview_skeptic_summary,
       origin_context: parsed.origin_context ?? null,
-    })
-    .eq('topic', body.topic);
+    });
 
   if (updateErr) {
-    return NextResponse.json({ error: updateErr.message }, { status: 500 });
+    return NextResponse.json({ error: updateErr.message }, { status: updateErr.status });
   }
 
   return NextResponse.json({

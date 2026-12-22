@@ -141,13 +141,12 @@ export function AnalyticsTab() {
         <div className="border border-border">
           <div className="px-4 py-2 border-b border-border bg-ground-light/20 flex gap-3">
             <span className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary flex-1">Article</span>
-            <span className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary w-16 text-center">Score</span>
             <span className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary w-16 text-center">Ratings</span>
             <span className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary w-16 text-center">Avg ★</span>
           </div>
           <div className="divide-y divide-border/40 max-h-80 overflow-y-auto">
             {content.allArticles
-              .sort((a, b) => b.rating_count - a.rating_count || b.score - a.score)
+              .sort((a, b) => b.rating_count - a.rating_count)
               .map((a) => (
                 <div key={a.slug} className="flex items-center gap-3 px-4 py-2.5 hover:bg-ground-light/10 transition-colors">
                   <a
@@ -158,7 +157,6 @@ export function AnalyticsTab() {
                   >
                     {a.title}
                   </a>
-                  <span className="font-mono text-[10px] text-text-tertiary w-16 text-center">{a.score}</span>
                   <span className="font-mono text-[10px] text-text-tertiary w-16 text-center">{a.rating_count}</span>
                   <span className={`font-mono text-[10px] w-16 text-center ${a.avg_rating ? 'text-gold' : 'text-text-tertiary'}`}>
                     {a.avg_rating ?? '—'}

@@ -1,3 +1,4 @@
+import {saveArticle} from '@/app/api/admin/dossier/archive';
 /**
  * POST /api/admin/editorial/apply-fix   { dossierId, flagId }
  * POST /api/admin/editorial/apply-fix   { dossierId, flagId, action: 'dismiss' }
@@ -67,20 +68,21 @@ export async function POST(req: NextRequest) {
   const supabase = createServerSupabaseClient();
   const { data: dossier, error } = await supabase
     .from('topic_dossiers')
-    .select('id, synthesized_output, editorial_review')
+    .select('*')
     .eq('id', dossierId)
     .single();
   if (error || !dossier) return NextResponse.json({ error: 'Dossier not found' }, { status: 404 });
 
   const review = dossier.editorial_review as { flags?: EditorialFlag[] } | null;
-  const flags = review?.flags ?? [];
+  const flags = [...(review?.flags ?? [])];
   const flagIndex = flags.findIndex((f) => f.id === flagId);
   if (flagIndex === -1) return NextResponse.json({ error: 'Flag not found' }, { status: 404 });
   const flag = flags[flagIndex];
 
   if (action === 'dismiss') {
     flags[flagIndex] = { ...flag, status: 'dismissed' };
-    await supabase.from('topic_dossiers').update({ editorial_review: { ...review, flags } }).eq('id', dossierId);
+    const {error:failure}=await saveArticle(supabase,dossier,{editorial_review:{...review,flags}});
+    if(failure)return NextResponse.json({error:failure.message},{status:failure.status});
     return NextResponse.json({ ok: true, flag: flags[flagIndex] });
   }
 
@@ -133,16 +135,13 @@ export async function POST(req: NextRequest) {
   }
 
   flags[flagIndex] = { ...flag, status: 'resolved' };
-  const { error: updateError } = await supabase
-    .from('topic_dossiers')
-    .update({
+  const { error: updateError } = await saveArticle(supabase,dossier,{
       synthesized_output: updatedOutput,
       editorial_review: { ...review, flags },
       updated_at: new Date().toISOString(),
-    })
-    .eq('id', dossierId);
+    });
 
-  if (updateError) return NextResponse.json({ error: updateError.message }, { status: 500 });
+  if (updateError) return NextResponse.json({ error: updateError.message }, { status: updateError.status });
 
   return NextResponse.json({ ok: true, flag: flags[flagIndex] });
 }

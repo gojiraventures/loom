@@ -33,7 +33,7 @@ export async function PATCH(req: NextRequest) {
   const { error } = await supabase
     .from('submissions')
     .update(updates)
-    .eq('id', id);
+    .eq('id', id).select('id').single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });

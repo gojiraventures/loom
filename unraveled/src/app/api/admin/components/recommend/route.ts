@@ -1,3 +1,4 @@
+import {saveArticle} from '@/app/api/admin/dossier/archive';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { pickComponents } from '@/lib/interactive/picker';
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest) {
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('topic_dossiers')
-    .select('synthesized_output')
+    .select('*')
     .eq('topic', topic)
     .single();
 
@@ -26,21 +27,13 @@ export async function POST(req: NextRequest) {
   const recommendations = pickComponents(data.synthesized_output as SynthesizedOutput);
 
   // Seed selected_components from recommendations (all enabled) if not already set
-  const { data: existing } = await supabase
-    .from('topic_dossiers')
-    .select('selected_components')
-    .eq('topic', topic)
-    .single();
-
+  const existing=data;
   const update: Record<string, unknown> = { recommended_components: recommendations };
   if (!existing?.selected_components || (existing.selected_components as unknown[]).length === 0) {
     update.selected_components = recommendations;
   }
 
-  await supabase
-    .from('topic_dossiers')
-    .update(update)
-    .eq('topic', topic);
-
+  const {error:failure}=await saveArticle(supabase,data,update);
+  if(failure)return NextResponse.json({error:failure.message},{status:failure.status});
   return NextResponse.json({ recommendations });
 }

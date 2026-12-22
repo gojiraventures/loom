@@ -10,7 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { getBufferPostStatus } from '@/lib/external/buffer-api';
+import { receipt } from '@/lib/social/buffer-receipt';
 import { recordPublishedPost } from '@/lib/social/published-posts';
 
 export const maxDuration = 60;
@@ -26,9 +26,12 @@ export async function GET(req: NextRequest) {
   // Find all scheduled pieces that have been handed off to Buffer
   const { data: pieces, error } = await supabase
     .from('social_content_pieces')
-    .select('id, topic, platform, supplementary')
+    .select('id, topic, platform, supplementary, updated_at')
     .eq('status', 'scheduled')
-    .not('supplementary->buffer_post_id', 'is', null);
+    .in('platform', ['facebook', 'instagram'])
+    .not('supplementary->>buffer_post_id', 'is', null)
+    .lte('scheduled_at', new Date().toISOString())
+    .order('scheduled_at');
 
   if (error) {
     console.error('[buffer-sync] DB error:', error.message);
@@ -39,6 +42,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: true, checked: 0, published: 0 });
   }
 
+  let checked = 0;
   let published = 0;
   let errors = 0;
 
@@ -47,30 +51,41 @@ export async function GET(req: NextRequest) {
     const bufferPostId = supplementary?.buffer_post_id as string | undefined;
     if (!bufferPostId) continue;
 
-    const bufferStatus = await getBufferPostStatus(bufferPostId);
-
-    if (bufferStatus === 'sent') {
-      await supabase
+    const result = await receipt(bufferPostId);
+    checked++;
+    if (result.status === 'credentials' || result.status === 'unavailable') {
+      console.error('[buffer-sync] Receipt check stopped', result.status);
+      return NextResponse.json(
+        { ok: false, checked, published, errors, reason: result.status },
+        { status: 503 },
+      );
+    }
+    if (result.status === 'sent') {
+      const { data: changed, error: writeError } = await supabase
         .from('social_content_pieces')
         .update({
           status: 'published',
-          supplementary: { ...(supplementary ?? {}), buffer_published_at: new Date().toISOString() },
+          supplementary: { ...supplementary, buffer_published_at: result.sentAt },
         })
-        .eq('id', piece.id);
-
-      await recordPublishedPost(supabase, { topic: piece.topic, platform: piece.platform, contentPieceId: piece.id, platformPostId: bufferPostId });
+        .eq('id', piece.id)
+        .eq('status', 'scheduled')
+        .eq('updated_at', piece.updated_at)
+        .eq('supplementary->>buffer_post_id', bufferPostId)
+        .select('id')
+        .maybeSingle();
+      if (writeError || !changed) {
+        errors++;
+        continue;
+      }
+      await recordPublishedPost(supabase, {
+        topic: piece.topic,
+        platform: piece.platform,
+        contentPieceId: piece.id,
+        platformPostId: bufferPostId,
+        publishedAt: result.sentAt,
+      });
       published++;
-      console.log(`[buffer-sync] Marked ${piece.platform} piece ${piece.id} as published (Buffer post ${bufferPostId})`);
-    } else if (bufferStatus === 'error') {
-      errors++;
-      console.warn(`[buffer-sync] Buffer post ${bufferPostId} for piece ${piece.id} is in error state`);
-    }
+    } else if (['unknown', 'error', 'draft'].includes(result.status)) errors++;
   }
-
-  return NextResponse.json({
-    ok: true,
-    checked: pieces.length,
-    published,
-    errors,
-  });
+  return NextResponse.json({ ok: errors === 0, checked, published, errors });
 }

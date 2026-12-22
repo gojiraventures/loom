@@ -1,4 +1,7 @@
 'use client';
+import {AdminShell} from '../_components/AdminShell';
+import {AdminSidebar} from '../_components/AdminSidebar';
+import {SIDEBAR_GROUPS} from '../_components/navigation';
 
 import { useEffect, useState, useCallback } from 'react';
 
@@ -44,9 +47,12 @@ export default function FeedbackQueuePage() {
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState<string | null>(null);
 
+  const [error,setError]=useState('');
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await fetch('/api/admin/feedback');
+    setError('');
+    try{const res = await fetch('/api/admin/feedback');
+    if(!res.ok)throw Error();
     if (res.ok) {
       const data = await res.json() as { submissions: Submission[] };
       const sorted = [...data.submissions].sort((a, b) =>
@@ -55,31 +61,34 @@ export default function FeedbackQueuePage() {
       );
       setSubmissions(sorted);
     }
-    setLoading(false);
+    }catch{setError('Feedback unavailable. Refresh to retry.')}finally{setLoading(false)}
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
   const updateStatus = async (id: string, status: string) => {
     setWorking(id + status);
-    await fetch('/api/admin/feedback', {
+    setError('');
+    try{const res=await fetch('/api/admin/feedback', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, status }),
     });
+    if(!res.ok||!(await res.json()).ok)throw Error();
     setSubmissions((prev) => prev.map((s) => s.id === id ? { ...s, status } : s));
-    setWorking(null);
+    }catch{setError('Status change failed. Refresh to verify.')}finally{setWorking(null)}
   };
 
   const banUser = async (submission: Submission) => {
     if (!submission.user_id) return;
     if (!confirm('Ban this account? This sets their profile to banned and revokes all sessions.')) return;
     setWorking(submission.id + 'ban');
-    await fetch('/api/admin/feedback/ban', {
+    const res=await fetch('/api/admin/feedback/ban', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: submission.user_id }),
-    });
+    }).catch(()=>null);
+    if(!res?.ok){setError('Account action not confirmed.');setWorking(null);return}
     await updateStatus(submission.id, 'dismissed');
     setWorking(null);
   };
@@ -88,7 +97,8 @@ export default function FeedbackQueuePage() {
   const resolved = submissions.filter((s) => !['pending', 'reviewing'].includes(s.status));
 
   return (
-    <div className="min-h-screen bg-ground text-text-primary">
+    <AdminShell sidebar={<AdminSidebar activeView="feedback" groups={SIDEBAR_GROUPS} onSelect={()=>{}}/>}>
+    {error&&<p className="ut-error" role="alert">{error}</p>}
       <div className="max-w-5xl mx-auto px-6 py-12">
 
         {/* Header */}
@@ -97,7 +107,7 @@ export default function FeedbackQueuePage() {
             <a href="/admin" className="font-mono text-[9px] text-text-tertiary hover:text-gold transition-colors">
               ← Admin
             </a>
-            <h1 className="font-serif text-2xl mt-2">Feedback Queue</h1>
+            <h1 className="font-serif text-2xl mt-2">Feedback</h1>
           </div>
           <button
             onClick={load}
@@ -158,7 +168,7 @@ export default function FeedbackQueuePage() {
           </div>
         )}
       </div>
-    </div>
+    </AdminShell>
   );
 }
 

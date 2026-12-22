@@ -29,6 +29,7 @@ export async function GET() {
   }
 
   return NextResponse.json({
+    unavailable: Object.entries({people:peopleStats?.[0],institutions:instStats?.[0],locations:locStats?.[0],articles:dossierCoverage?.[0],history:lastRuns}).filter(([,value])=>!value).map(([name])=>name),
     people: peopleStats?.[0] ?? {},
     institutions: instStats?.[0] ?? {},
     locations: locStats?.[0] ?? {},
