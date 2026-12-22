@@ -1,3 +1,4 @@
+import {saveArticle} from '@/app/api/admin/dossier/archive';
 /**
  * POST /api/admin/dossier/driving-question
  *
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
 
   const { data: dossier, error: dossierError } = await supabase
     .from('topic_dossiers')
-    .select('title, summary, synthesized_output')
+    .select('*')
     .eq('topic', topic)
     .single();
 
@@ -66,13 +67,10 @@ Write the driving question.`,
   const question = stripTypographicDashes(response.text.trim().replace(/^["']|["']$/g, ''));
 
   // Save to dossier
-  const { error: saveError } = await supabase
-    .from('topic_dossiers')
-    .update({ driving_question: question })
-    .eq('topic', topic);
+  const { error: saveError } = await saveArticle(supabase,dossier,{ driving_question: question });
 
   if (saveError) {
-    return NextResponse.json({ error: saveError.message }, { status: 500 });
+    return NextResponse.json({ error: saveError.message }, { status: saveError.status });
   }
 
   return NextResponse.json({ ok: true, driving_question: question });

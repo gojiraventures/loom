@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import {useSearchParams} from 'next/navigation';
+import { Suspense, useState, useEffect, useCallback } from 'react';
 import { AdminShell } from '../_components/AdminShell';
 import { AdminSidebar } from '../_components/AdminSidebar';
 import { SIDEBAR_GROUPS } from '../_components/navigation';
@@ -334,12 +335,14 @@ type EntityItem =
   | { _type: 'institution'; _id: string; _name: string; _status: string | null; data: InstitutionRow };
 
 function GlobalEntitiesView() {
+  const [failed,setFailed]=useState(false);
   const [people, setPeople] = useState<PersonRow[]>([]);
   const [institutions, setInstitutions] = useState<InstitutionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [nameQuery, setNameQuery] = useState('');
+  useEffect(() => { const name=new URLSearchParams(location.search).get('name'); if(name) setNameQuery(name); }, []);
   const [enriching, setEnriching] = useState(false);
   const [enrichResult, setEnrichResult] = useState('');
   const [rowStatus, setRowStatus] = useState<Record<string, string>>({});
@@ -352,8 +355,11 @@ function GlobalEntitiesView() {
         fetch('/api/admin/institutions'),
       ]);
       const [pd, id] = await Promise.all([pRes.json(), iRes.json()]);
-      setPeople(pd.people ?? []);
-      setInstitutions(id.institutions ?? []);
+      if(!pRes.ok||!iRes.ok||!Array.isArray(pd.people)||!Array.isArray(id.institutions))throw Error();
+      setFailed(false);
+      setPeople(pd.people);
+      setInstitutions(id.institutions);
+    } catch {setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -478,7 +484,8 @@ function GlobalEntitiesView() {
 
   return (
     <div className="space-y-5">
-      {/* Stats bar */}
+      {failed&&<div role="alert" className="ut-error">Profiles unavailable. <button onClick={load}>Retry</button></div>}
+      <a href="/admin/library/relationships">Inspect relationships and possible duplicates →</a>
       <div className="flex gap-6 border border-border bg-ground-light/20 px-4 py-3">
         <div>
           <div className="font-serif text-xl text-gold">{counts.people}</div>
@@ -1487,14 +1494,19 @@ function EnrichmentReviewView() {
 // ── Page ───────────────────────────────────────────────────────────────────────
 
 export default function KnowledgePage() {
-  const [view, setView] = useState<KnowledgeView>('entities');
+  return <Suspense fallback="Loading profiles…"><KnowledgeContent/></Suspense>;
+}
+
+function KnowledgeContent(){
+  const mode=useSearchParams().get('mode');
+  const [view, setView] = useState<KnowledgeView>(mode==='review'?'review':'entities');
 
   return (
     <AdminShell
       sidebar={
         <AdminSidebar
           groups={SIDEBAR_GROUPS}
-          activeView={view}
+          activeView="knowledge"
           onSelect={(v) => setView(v as KnowledgeView)}
           siteHref="/"
           feedbackHref="/admin/feedback"
@@ -1503,7 +1515,8 @@ export default function KnowledgePage() {
     >
       <div className="px-6 py-8 max-w-5xl">
         <div className="mb-6">
-          <h1 className="font-serif text-2xl text-text-primary">Knowledge</h1>
+          <h1 className="font-serif text-2xl text-text-primary">Profiles</h1>
+          <div className="flex gap-4 my-3 text-sm">{(['entities','review','add'] as const).map(k=><button key={k} className={view===k?'underline':''} onClick={()=>setView(k)}>{{entities:'People and institutions',review:'Enrichment review',add:'Add profile'}[k]}</button>)}</div>
           <p className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-text-tertiary mt-1">
             {view === 'entities' && 'Global Entities — merged people + institutions'}
             {view === 'add'      && 'Add Entities — create people, institutions & wishlist'}

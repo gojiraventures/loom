@@ -13,6 +13,8 @@ import { isAboutOwnProcess } from '@/lib/research/scope-gate';
 import { AdminShell } from '../../_components/AdminShell';
 import { SIDEBAR_GROUPS } from '../../_components/navigation';
 import { AdminSidebar } from '../../_components/AdminSidebar';
+import {VersionHistory} from '../../_components/VersionHistory';
+import {editorialLabel} from '@/lib/admin-work';
 import { StatusBadge } from '../../_components/StatusBadge';
 
 
@@ -22,12 +24,15 @@ import { StatusBadge } from '../../_components/StatusBadge';
 interface ComponentRecord { id: string; label: string; reason: string; enabled: boolean; data: unknown; }
 
 interface Dossier {
+  revision: string;
   id: string;
   topic: string;
   title: string;
   slug: string | null;
   related_slugs?: string[] | null;
   editorial_review?: {
+    decisions?: {state:string;decidedAt:string;note:string;revision:string}[];
+    operator?: {state:string;revision:string;note:string};
     status?: string;
     editorial_summary?: string;
     error?: string;
@@ -455,8 +460,9 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       // Load dossier + find session ID in parallel
       const [dossierRes, sessRes] = await Promise.all([
         fetch(`/api/admin/dossier?topic=${encodeURIComponent(topic)}`),
-        fetch('/api/admin/sessions'),
+        fetch('/api/admin/sessions?topic='+encodeURIComponent(topic)),
       ]);
+      if(!sessRes.ok||!dossierRes.ok)throw Error('Article or investigation unavailable. Reload to retry.');
       const dossierData = await dossierRes.json() as { dossier?: Dossier };
       const sessData    = await sessRes.json()    as { sessions?: Array<{ id: string; topic: string; status: string; created_at: string }> };
 
@@ -535,6 +541,22 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
     }
   };
 
+  const [decisionMsg,setDecisionMsg]=useState('');
+  const decision=dossier?.editorial_review?.operator;
+  const stage=decision&&decision.revision===dossier?.revision?decision.state:'draft';
+  async function decide(state:string){
+    const note=state==='changes_needed'?window.prompt('What needs to change?'):'';
+    if(state==='changes_needed'&&!note?.trim())return;
+    setDecisionMsg('Saving…');
+    try{
+      const response=await fetch('/api/admin/dossier/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic,state,note,revision:dossier?.revision})});
+      const result=await response.json();
+      if(!response.ok||!result.ok)throw Error(result.error||'Save failed');
+      await loadDossier();
+      setDecisionMsg('');
+    }catch(error){setDecisionMsg(error instanceof Error?error.message:'Save failed. Retry.')}
+  }
+
   const publishOrUpdate = async () => {
     if (!slugInput.trim()) return;
     const isUpdate = dossier?.published ?? false;
@@ -543,7 +565,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       const res = await fetch('/api/admin/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic, slug: slugInput.trim() }),
+        body: JSON.stringify({ topic, slug: slugInput.trim(), revision:dossier?.revision }),
       });
       const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error as string);
@@ -575,11 +597,11 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       const res = await fetch('/api/admin/dossier', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic, related_slugs: relatedInput.split(',').map((x) => x.trim()).filter(Boolean) }),
+        body: JSON.stringify({ topic, revision:dossier?.revision, related_slugs: relatedInput.split(',').map((x) => x.trim()).filter(Boolean) }),
       });
       const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error as string);
-      setDossier((d) => d && { ...d, related_slugs: data.related_slugs as string[] });
+      setDossier((d) => d && { ...d, revision:data.revision as string, related_slugs: data.related_slugs as string[] });
       setRelatedInput(null);
       setRelatedMsg('saved ✓');
     } catch (err) {
@@ -592,11 +614,11 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       const res = await fetch('/api/admin/dossier', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic, slug: slugInput.trim() }),
+        body: JSON.stringify({ topic, slug: slugInput.trim(), revision:dossier?.revision }),
       });
       const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error as string);
-      setDossier((d) => d && { ...d, slug: data.slug as string });
+      setDossier((d) => d && { ...d, revision:data.revision as string, slug: data.slug as string });
       setSlugInput(data.slug as string);
       setSlugSaveMsg('saved ✓');
     } catch (err) {
@@ -629,7 +651,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       const res = await fetch('/api/admin/dossier', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic, featured: next }),
+        body: JSON.stringify({ topic, revision:dossier?.revision, featured: next }),
       });
       if (!res.ok) throw new Error('Failed');
       setFeatStatus(next ? 'featured ★' : 'unfeatured');
@@ -643,9 +665,11 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       const res = await fetch('/api/admin/dossier', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic, driving_question: dqValue }),
+        body: JSON.stringify({ topic, revision:dossier?.revision, driving_question: dqValue }),
       });
       if (!res.ok) throw new Error('Failed');
+      const saved=await safeJson(res);
+      setDossier(d=>d&&{...d,revision:saved.revision as string,driving_question:saved.driving_question as string});
       setDqStatus('saved ✓');
       setTimeout(() => setDqStatus(''), 2500);
     } catch { setDqStatus('error'); }
@@ -663,6 +687,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       const data = await res.json() as { ok?: boolean; driving_question?: string; error?: string };
       if (!res.ok || !data.ok) throw new Error(data.error ?? 'Failed');
       setDqValue(data.driving_question ?? '');
+      await loadDossier();
       setDqStatus('generated ✓');
       setTimeout(() => setDqStatus(''), 3000);
     } catch (err) {
@@ -739,7 +764,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       const res = await fetch('/api/admin/dossier', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic, selected_components: updated }),
+        body: JSON.stringify({ topic, revision:dossier?.revision, selected_components: updated }),
       });
       if (!res.ok) throw new Error('Failed');
       setComponentStatus((s) => ({ ...s, [componentId]: enabled ? 'enabled ✓' : 'disabled' }));
@@ -760,7 +785,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       });
       const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error as string);
-      setResynthStatus(`done — ${data.findingsUsed} findings, score ${data.convergenceScore}`);
+      setResynthStatus(`done — ${data.findingsUsed} findings`);
       loadDossier();
     } catch (err) {
       setResynthStatus(`error: ${err instanceof Error ? err.message : String(err)}`);
@@ -1299,7 +1324,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
           sidebar={<AdminSidebar groups={SIDEBAR_GROUPS} activeView="dossiers" onSelect={() => {}} />}
         >
           <div className="px-6 py-8">
-            <a href="/admin/dossiers" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-text-tertiary)', textDecoration: 'none' }}>
+            <a href="/admin/editorial/articles" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-text-tertiary)', textDecoration: 'none' }}>
               ← Dossiers
             </a>
             <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label)', color: 'var(--status-failed)', marginTop: '16px' }}>
@@ -1319,7 +1344,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
       <AdminShell
         sidebar={<AdminSidebar groups={SIDEBAR_GROUPS} activeView="dossiers" onSelect={() => {}} />}
       >
-        <div className="flex min-h-screen">
+        <div className="ut-article-layout flex min-h-screen">
           {/* Step rail: the workshop in order */}
           <nav
             aria-label="Workshop steps"
@@ -1335,8 +1360,9 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                 locked:   { sym: '○', color: 'var(--color-border)' },
                 loading:  { sym: '…', color: 'var(--color-text-tertiary)' },
               };
-              return groups.map((g) => (
-                <div key={g} style={{ marginBottom: '18px' }}>
+              return groups.map((g) => {
+                const stepsInGroup = (
+                <div style={{ marginBottom: '18px' }}>
                   <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-text-tertiary)', marginBottom: '6px' }}>{g}</p>
                   {STEPS.filter((st) => st.group === g).map((st) => {
                     const num = st.id === 'settings' ? null : ++n;
@@ -1365,7 +1391,19 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                     );
                   })}
                 </div>
-              ));
+                );
+                if (g === 'After publishing' || g === 'Advanced') {
+                  return (
+                    <details key={g} style={{ marginBottom: '12px' }}>
+                      <summary style={{ cursor: 'pointer', fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-text-tertiary)', padding: '8px 4px' }}>
+                        {g}
+                      </summary>
+                      {stepsInGroup}
+                    </details>
+                  );
+                }
+                return <div key={g}>{stepsInGroup}</div>;
+              });
             })()}
           </nav>
 
@@ -1374,17 +1412,15 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
 
             {/* Breadcrumb */}
             <div className="flex items-center gap-2 mb-3" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)' }}>
-              <a href="/admin/dossiers" style={{ color: 'var(--color-text-tertiary)', textDecoration: 'none' }}>← All dossiers</a>
+              <a href="/admin/editorial/articles" style={{ color: 'var(--color-text-tertiary)', textDecoration: 'none' }}>← Articles</a>
             </div>
 
             {/* Title: full width, never squeezed by buttons */}
             <h1 className="font-serif text-2xl text-text-primary leading-tight" style={{ maxWidth: '60ch' }}>{dossier.title}</h1>
             <div className="flex items-center gap-3 mt-2 flex-wrap">
-              <StatusBadge status={dossier.published ? 'published' : 'draft'} label={dossier.published ? 'Live' : 'Draft, not live'} />
+              <StatusBadge status={dossier.published ? 'published' : 'draft'} label={dossier.published ? 'Published' : editorialLabel(stage)} />
               {dossier.featured && <StatusBadge status="complete" label="Featured" />}
-              {dossier.best_convergence_score > 0 && (
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-gold)' }}>{dossier.best_convergence_score} score</span>
-              )}
+
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: 'var(--color-text-tertiary)' }}>{topic}</span>
               {dossier.published && dossier.slug && (
                 <a href={`/topics/${dossier.slug}`} target="_blank" rel="noopener noreferrer"
@@ -1393,6 +1429,14 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                 </a>
               )}
             </div>
+
+            <div className="ut-tools my-4">
+              {sessionId&&<><a href={'/admin/research/projects?session='+sessionId}>Investigation</a><a href={'/admin/editorial/citations?session='+sessionId}>Citation issues</a></>}
+              <button className="ut-primary" onClick={()=>setActiveTab('publish')}>Review &amp; publish</button>
+              {dossier.published&&<a href={'/admin/distribution/content?topic='+encodeURIComponent(topic)}>Social content</a>}
+            </div>
+            {steps&&<div className="ut-grid">{STEPS.filter(s=>['research','overview','media','entities'].includes(s.id)).map(s=><button key={s.id} className="ut-kpi text-left text-sm" onClick={()=>setActiveTab(s.id)}>{s.label} · {steps[s.id].state}<span className="block ut-small">{steps[s.id].note}</span></button>)}</div>}
+            <VersionHistory key={topic+dossier.revision+(dossier.editorial_review?.decisions?.length??0)} topic={topic} current={{...dossier,revision:undefined}} decisions={dossier.editorial_review?.decisions} revision={dossier.revision} />
 
             {/* Step intro */}
             {(() => {
@@ -1478,6 +1522,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                           This article is live at <a href={`/topics/${dossier.slug}`} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--status-complete)' }}>/topics/{dossier.slug}</a>. Edits you make in the other steps show up on the live page straight away; there is nothing to re-publish.
                         </p>
                         <div className="flex items-center gap-2 flex-wrap mt-3">
+                          <a className="text-sm underline" href={`/admin/distribution/generate?topic=${encodeURIComponent(topic)}`}>Create social post →</a>
                           <ActionBtn onClick={unpublish} disabled={publishStatus === 'unpublishing…'} variant="danger">Unpublish</ActionBtn>
                           {publishStatus && <StatusMsg msg={publishStatus} />}
                         </div>
@@ -1485,12 +1530,19 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                     ) : (
                       <>
                         <p style={{ fontSize: '13px', color: 'var(--color-text-primary)' }}>
-                          {requiredOk
+                          {stage!=='approved' ? 'Approve this revision before publishing.' : requiredOk
                             ? recommended.every((r) => r.ok) ? 'Everything is ready.' : 'Ready to publish. The recommended items above are still open; you can publish now and finish them later.'
                             : 'Finish the required items above to publish.'}
                         </p>
                         <div className="flex items-center gap-2 flex-wrap mt-3">
-                          <ActionBtn onClick={publishOrUpdate} disabled={!requiredOk || publishStatus.endsWith('…')} variant="publish">
+                          <strong>{stage.replaceAll('_',' ')}</strong>
+                          {stage==='changes_needed'&&<span>{decision?.note}</span>}
+                          {stage==='in_review'?<>
+                            <ActionBtn disabled={decisionMsg==='Saving…'} onClick={()=>void decide('changes_needed')}>Request changes</ActionBtn>
+                            <ActionBtn disabled={!requiredOk||decisionMsg==='Saving…'} onClick={()=>void decide('approved')}>Approve revision</ActionBtn>
+                          </>:stage!=='approved'&&<ActionBtn disabled={decisionMsg==='Saving…'} onClick={()=>void decide('in_review')}>Submit for review</ActionBtn>}
+                          {decisionMsg&&<span role="status">{decisionMsg}</span>}
+                          <ActionBtn onClick={publishOrUpdate} disabled={stage!=='approved'||!requiredOk || publishStatus.endsWith('…')} variant="publish">
                             {publishStatus === 'publishing…' ? 'Publishing…' : `↑ Publish to /topics/${slugInput.trim() || '…'}`}
                           </ActionBtn>
                           {publishStatus && <StatusMsg msg={publishStatus} />}
@@ -2272,7 +2324,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
 
                 {entities !== null && entities.people.length === 0 && entities.institutions.length === 0 && (
                   <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label)', color: 'var(--color-text-tertiary)' }}>
-                    No entities extracted yet. Click "Extract Entities" above.
+                    No entities extracted yet. Click &quot;Extract Entities&quot; above.
                   </p>
                 )}
                 {entities === null && (
@@ -2323,7 +2375,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                   <ActionBtn onClick={generateSocial} disabled={socialGenerating} variant="gold">
                     {socialGenerating ? 'Generating…' : socialPieces && socialPieces.length > 0 ? '↺ Regenerate Social Package' : '✦ Generate Social Package'}
                   </ActionBtn>
-                  <a href="/admin/distribution" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', textDecoration: 'none', border: '1px solid var(--color-border)', padding: '5px 10px', borderRadius: '3px' }}>
+                  <a href={`/admin/distribution/content?topic=${encodeURIComponent(topic)}`} style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', textDecoration: 'none', border: '1px solid var(--color-border)', padding: '5px 10px', borderRadius: '3px' }}>
                     → Manage in Social Queue
                   </a>
                   {socialMsg && <StatusMsg msg={socialMsg} />}

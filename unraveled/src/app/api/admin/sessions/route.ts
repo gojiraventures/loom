@@ -40,7 +40,7 @@ export async function DELETE(req: NextRequest) {
   return NextResponse.json({ ok: true });
 }
 
-export async function GET() {
+export async function GET(req:Request) {
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase
     .from('research_sessions')
@@ -52,5 +52,20 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  const params=new URL(req.url).searchParams;
+  const topic=params.get('topic');
+  if(topic){
+    const {data:matches,error:lookupError}=await supabase.from('research_sessions')
+      .select('id,topic,status,created_at').eq('topic',topic).eq('status','complete').order('created_at',{ascending:false}).limit(1);
+    if(lookupError)return NextResponse.json({error:'Session unavailable'},{status:503});
+    return NextResponse.json({sessions:matches});
+  }
+  const focus=params.get('focus');
+  if(focus && !data?.some(row=>row.id===focus)){
+    const {data: extra}=await supabase.from('research_sessions')
+      .select('id, topic, title, status, pipeline_locked, session_type, research_questions, synthesized_output, created_at, started_at, completed_at, error_log')
+      .eq('id',focus).maybeSingle();
+    if(extra)data?.push(extra);
+  }
   return NextResponse.json({ sessions: data ?? [] });
 }

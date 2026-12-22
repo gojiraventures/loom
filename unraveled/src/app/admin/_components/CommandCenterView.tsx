@@ -1,488 +1,536 @@
 'use client';
+import { References } from './References';
+import { Priorities } from './Priorities';
+import { useEffect, useState } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import {
+  queues,
+  sections,
+  workUrl,
+  isQueue,
+  citationState,
+  editorialLabel,
+  type Queue,
+} from '@/lib/admin-work';
+import { AdminShell } from './AdminShell';
+import { AdminSidebar } from './AdminSidebar';
+import { SIDEBAR_GROUPS } from './navigation';
 
-import { loadDashboard } from './dashboard';
-import { useState, useEffect } from 'react';
-
-// ── Types ──────────────────────────────────────────────────────────────────────
-
-type CCData = Awaited<ReturnType<typeof loadDashboard>>;
-
-// Session statuses that mean the pipeline is actively working (mirrors Studio)
-const RUNNING_STATUSES = ['researching', 'researched', 'cross_validating', 'converging', 'debating', 'synthesizing'];
-
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
-function timeAgo(iso: string): string {
-  const ms = Date.now() - new Date(iso).getTime();
-  const m = Math.floor(ms / 60000);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+type Row = Record<string, string>;
+const button =
+  'inline-flex items-center border border-border rounded-md px-3 py-2 text-xs font-medium hover:bg-ground-light disabled:opacity-50';
+function destination(r: Row) {
+  if (r.platform)
+    return '/admin/distribution/content?topic=' + encodeURIComponent(r.topic) + '&piece=' + r.id;
+  if (r.full_name || r.name) return '/admin/knowledge?name=' + encodeURIComponent(r.full_name || r.name);
+  if (r.job_type || r.session_id || r.status === 'pending_review')
+    return '/admin/research/projects?session=' + (r.session_id || r.id);
+  if (r.updated_at) return '/admin/editorial/articles/' + encodeURIComponent(r.topic);
+  return '/admin/research/projects?lead=' + r.id;
 }
-
-function sessionStatusColor(s: string): string {
-  if (s === 'running') return 'text-sky-600';
-  if (s === 'awaiting_approval') return 'text-amber-600';
-  if (s === 'failed') return 'text-red-600';
-  if (s === 'complete') return 'text-emerald-600';
-  return 'text-text-tertiary';
-}
-
-function sessionStatusLabel(s: string): string {
-  if (s === 'awaiting_approval') return 'Needs Approval';
-  if (s === 'complete') return 'Complete';
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function platformLabel(p: string): string {
-  if (p === 'x') return 'X';
-  if (p === 'instagram') return 'IG';
-  if (p === 'facebook') return 'FB';
-  return p.toUpperCase();
-}
-
-function platformColor(p: string): string {
-  if (p === 'x') return 'text-text-primary border-border';
-  if (p === 'instagram') return 'text-pink-600 border-pink-200';
-  if (p === 'facebook') return 'text-blue-600 border-blue-200';
-  return 'text-text-tertiary border-border';
-}
-
-// ── KPI Tile ───────────────────────────────────────────────────────────────────
-
-function KpiTile({
-  label,
-  value,
-  sub,
-  href,
-  warn,
-}: {
-  label: string;
-  value: number | string;
-  sub?: string;
-  href: string;
-  warn?: boolean;
-}) {
+function Citation({ row, refresh }: { row: Row; refresh: () => void }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(action: string) {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/admin/health/citations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: row.id, action, reviewer_note: note, previous: row.reviewer_note }),
+      });
+      if (!response.ok || !(await response.json()).ok) throw Error();
+      refresh();
+    } catch {
+      setError('Decision not confirmed. Refresh to verify or retry.');
+      setBusy(false);
+    }
+  }
   return (
-    <a
-      href={href}
-      className="flex-1 min-w-[140px] border border-border bg-ground-light/20 px-5 py-4 hover:border-gold/30 hover:bg-gold/3 transition-colors group"
-    >
-      <p className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary mb-2">{label}</p>
-      <p
-        className={`font-serif text-3xl leading-none ${
-          warn && +value > 0 ? 'text-amber-700' : 'text-text-primary'
-        } group-hover:text-gold transition-colors`}
-      >
-        {typeof value === 'number' ? value.toLocaleString() : value}
-      </p>
-      {sub && (
-        <p className="font-mono text-[var(--admin-label-xs)] text-text-tertiary mt-1.5">{sub}</p>
+    <div className="space-y-3 text-sm">
+      <strong>{citationState(row)}</strong>
+      {row.citation_type === 'doi' && (
+        <a
+          className="ml-3 underline"
+          target="_blank"
+          rel="noreferrer"
+          href={'https://doi.org/' + encodeURI(row.citation_raw.replace(/^doi:\s*/i, ''))}
+        >
+          Inspect DOI ↗
+        </a>
       )}
-    </a>
-  );
-}
-
-// ── Section header ─────────────────────────────────────────────────────────────
-
-function SectionHead({
-  title,
-  href,
-  linkLabel = '→ View all',
-}: {
-  title: string;
-  href: string;
-  linkLabel?: string;
-}) {
-  return (
-    <div className="flex items-center justify-between border-b border-border pb-2 mb-3">
-      <p className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-text-tertiary">{title}</p>
-      <a
-        href={href}
-        className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary hover:text-gold transition-colors"
-      >
-        {linkLabel}
-      </a>
-    </div>
-  );
-}
-
-// ── Main View ──────────────────────────────────────────────────────────────────
-
-export function CommandCenterView() {
-  const [data, setData] = useState<CCData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const unavailable = data?.unavailable ?? [];
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-
-  const [refresh, setRefresh] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    loadDashboard().then(snapshot => {
-      if (cancelled) return;
-      setData(snapshot);
-      if (!snapshot.unavailable.length) setLastUpdated(new Date());
-      setLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, [refresh]);
-
-  // ── Derived ────────────────────────────────────────────────────────────────
-
-  const sessions = data?.sessions ?? [];
-  const activeSessions = sessions.filter(s => !['complete', 'failed'].includes(s.status));
-  // Needs approval = sessions in pending_review or with a job waiting at an approval gate
-  const awaitingIds = new Set(data?.awaitingSessionIds ?? []);
-  for (const s of sessions) if (s.status === 'pending_review') awaitingIds.add(s.id);
-  const awaitingCount = awaitingIds.size;
-  const runningCount = sessions.filter(s => RUNNING_STATUSES.includes(s.status) && !awaitingIds.has(s.id)).length;
-  const failedCount = sessions.filter(s => s.status === 'failed').length;
-  const completeCount = sessions.filter(s => s.status === 'complete').length;
-
-  const queueItems = data?.queueItems ?? [];
-  const queuePending = queueItems.filter(q => q.status === 'queued').length;
-  const queueRunning = queueItems.filter(q => q.status === 'running').length;
-
-  const approvedPieces = data?.approvedPieces ?? [];
-
-  // Editorial: parse flags, filter to dossiers with active (non-resolved) flags
-  const flaggedDossiers = (data?.editorial ?? [])
-    .map(d => {
-      const review = d.editorial_review;
-      if (!review) return null;
-      const activeFlags = review.flags;
-      if (activeFlags.length === 0) return null;
-      const highCount = activeFlags.filter(f => f.severity === 'high').length;
-      const mediumCount = activeFlags.filter(f => f.severity === 'medium').length;
-      return { ...d, activeFlags, flagCount: activeFlags.length, highCount, mediumCount };
-    })
-    .filter((d): d is NonNullable<typeof d> => d !== null)
-    .sort((a, b) => b.highCount - a.highCount || b.flagCount - a.flagCount)
-    .slice(0, 6);
-
-  const health = data?.health ?? null;
-  const approvalsKnown = data?.sessions && data.awaitingSessionIds;
-
-  const now = new Date();
-  const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-
-  // ── Render ─────────────────────────────────────────────────────────────────
-
-  return (
-    <div className="space-y-8">
-      {/* ── Header ── */}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary mb-1">
-            Command Center
-          </p>
-          <h1 className="font-serif text-3xl text-text-primary leading-none">Archive Room</h1>
-          <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary mt-2">
-            Overview of research, editorial, and distribution operations.
-          </p>
-        </div>
-        <div className="text-right space-y-1 shrink-0">
-          <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">{dateStr}</p>
-          <p className="font-mono text-[var(--admin-label-xs)] text-text-tertiary">
-            Last full refresh{' '}
-            {lastUpdated?.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) ?? '—'}
-          </p>
+      <p>{row.claim_text}</p>
+      <p>
+        {row.resolved_title} ·{' '}
+        {/^https?:\/\//i.test(row.citation_raw) ? (
+          <a className="underline" href={row.citation_raw} rel="noreferrer" target="_blank">
+            {row.citation_raw}
+          </a>
+        ) : (
+          row.citation_raw
+        )}
+      </p>
+      <p className="text-text-secondary">
+        {row.agent_id} · {row.resolution_status} {row.source_issue} {row.error_detail}
+      </p>
+      {row.reviewer_note && <p className="whitespace-pre-wrap">{row.reviewer_note}</p>}
+      {!row.reviewed && (
+        <textarea
+          aria-label="Evidence or reason"
+          className="border border-border rounded p-2 w-full"
+          value={note}
+          placeholder="Source, supporting passage, correction needed or reason to ignore"
+          onChange={(e) => setNote(e.target.value)}
+        />
+      )}
+      <div className="flex flex-wrap gap-2">
+        <a className={button} href={destination(row)}>
+          Inspect investigation
+        </a>
+        {(row.reviewed
+          ? ['Reopen']
+          : [
+              'Save evidence',
+              'Ignore with reason',
+              ...(row.resolution_status === 'resolved' ? ['Confirm support'] : []),
+            ]
+        ).map((action) => (
           <button
-            onClick={() => { setLoading(true); setRefresh(n => n + 1); }}
-            disabled={loading}
-            className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-3 py-1 border border-border text-text-tertiary hover:text-gold hover:border-gold/30 transition-colors disabled:opacity-40"
+            key={action}
+            className={button}
+            disabled={busy || (!row.reviewed && !note.trim())}
+            onClick={() => save(action)}
           >
-            {loading ? '⟳ Loading…' : '↺ Refresh'}
+            {action}
           </button>
-        </div>
+        ))}
       </div>
-
-      {unavailable.length > 0 && (
-        <p role="alert" className="border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          Unavailable — {unavailable.join(', ')}. Use Refresh to retry.
+      {error && (
+        <p role="alert" className="text-red-700">
+          {error}
         </p>
       )}
-
-      {/* ── KPI Tiles ── */}
-      <div className="flex flex-wrap gap-3">
-        <KpiTile
-          label="Research Active"
-          value={data?.sessions ? activeSessions.length : '—'}
-          sub={!data?.sessions || !data.awaitingSessionIds ? (loading ? 'Loading…' : 'Status unavailable') : runningCount > 0 ? `${runningCount} running` : 'none running'}
-          href="/admin/studio"
-        />
-        <KpiTile
-          label="Dossiers Published"
-          value={health?.dossiers.total_published ?? '—'}
-          sub={`${health?.dossiers.not_entity_scanned ?? '—'} not entity-scanned`}
-          href="/admin/dossiers"
-          warn={false}
-        />
-        <KpiTile
-          label="Citations Pending"
-          value={data?.citationCount ?? '—'}
-          sub="in review queue"
-          href="/admin/health"
-          warn={(data?.citationCount ?? 0) > 0}
-        />
-        <KpiTile
-          label="Replies Pending"
-          value={data?.replyCount ?? '—'}
-          sub="priority: respond"
-          href="/admin/distribution?view=replies"
-          warn={(data?.replyCount ?? 0) > 0}
-        />
-      </div>
-
-      {loading ? (
-        <div className="space-y-2">
-          {[1, 2, 3].map(i => (
-            <div key={i} className="h-12 bg-ground-light/20 rounded animate-pulse" />
-          ))}
+    </div>
+  );
+}
+function List({
+  id,
+  page = 1,
+  preview = false,
+  filters = '',
+}: {
+  id: Queue;
+  page?: number;
+  preview?: boolean;
+  filters?: string;
+}) {
+  const [result, setResult] = useState<{ rows: Row[]; total: number } | null>();
+  const [version, setVersion] = useState(0);
+  const [section, title, defaultScope, action] = queues[id];
+  const scope = new URLSearchParams(filters).get('range') === 'all' ? 'All reviewed citations' : defaultScope;
+  const link = (page = 1) => workUrl(id, page) + (filters ? '&' + filters : '');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [batchNote, setBatchNote] = useState('');
+  const [outcome, setOutcome] = useState('');
+  const [saving, setSaving] = useState(false);
+  async function annotate() {
+    const targets = result?.rows.filter((r) => selected.includes(r.id)) ?? [];
+    if (!targets.length || !batchNote.trim() || saving) return;
+    if (!confirm('Add this note to ' + targets.length + ' selected issues? All remain open.')) return;
+    setSaving(true);
+    const failed: string[] = [];
+    for (const r of targets) {
+      try {
+        const response = await fetch('/api/admin/health/citations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: r.id,
+            previous: r.reviewer_note,
+            action: 'Save evidence',
+            reviewer_note: batchNote,
+          }),
+        });
+        if (!response.ok || !(await response.json()).ok) throw Error();
+      } catch {
+        failed.push(r.id);
+      }
+    }
+    setSelected(failed);
+    setSaving(false);
+    if (!failed.length) setBatchNote('');
+    setOutcome(
+      targets.length - failed.length + ' saved · ' + failed.length + ' unconfirmed. All issues remain open.',
+    );
+    refresh();
+  }
+  const refresh = () => {
+    setResult(undefined);
+    setVersion((n) => n + 1);
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/admin/work?queue=' + id + '&page=' + page + (preview ? '&preview=1' : '&' + filters), {
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+      .then(async (r) => {
+        if (!r.ok) throw Error();
+        const data = await r.json();
+        if (!Array.isArray(data.rows) || !Number.isInteger(data.total)) throw Error();
+        if (!controller.signal.aborted) setResult(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResult(null);
+      });
+    return () => controller.abort();
+  }, [id, page, preview, version, filters]);
+  const offset = (page - 1) * 50;
+  return (
+    <section className="ut-tile rounded-xl bg-white border border-border p-5 min-w-0 space-y-3">
+      <div className="flex flex-wrap gap-2 justify-between items-start">
+        <div>
+          <a className="font-semibold hover:underline" href={link()}>
+            {title} ↗
+          </a>
+          <p className="text-xs mt-1 text-text-secondary">{scope}</p>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-          {/* ── Left column (3/5) ── */}
-          <div className="lg:col-span-3 space-y-8">
-
-            {/* Research Pipeline */}
-            <section>
-              <SectionHead title="Research Pipeline" href="/admin/studio" linkLabel="→ Open Studio" />
-              <div className="space-y-3">
-                {/* Session status summary */}
-                <div className="border border-border bg-ground-light/10 px-4 py-3">
-                  <p className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary mb-3">
-                    Sessions (last 50)
-                  </p>
-                  <div className="flex flex-wrap gap-6">
-                    {[
-                      { label: 'Running',      value: approvalsKnown ? runningCount : null,  color: 'text-sky-600' },
-                      { label: 'Needs Approval', value: approvalsKnown ? awaitingCount : null, color: 'text-amber-600' },
-                      { label: 'Failed',        value: data?.sessions ? failedCount : null,   color: 'text-red-600' },
-                      { label: 'Complete',      value: data?.sessions ? completeCount : null, color: 'text-emerald-600' },
-                    ].map(({ label, value, color }) => (
-                      <div key={label}>
-                        <div className={`font-serif text-2xl ${value != null && value > 0 ? color : 'text-text-tertiary'}`}>
-                          {value ?? '—'}
-                        </div>
-                        <div className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary">
-                          {label}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Auto Queue status */}
-                <div className="border border-border bg-ground-light/10 px-4 py-3">
-                  <p className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary mb-3">
-                    Auto Queue
-                  </p>
-                  <div className="flex flex-wrap gap-6">
-                    <div>
-                      <div className={`font-serif text-2xl ${queueRunning > 0 ? 'text-sky-600' : 'text-text-tertiary'}`}>
-                        {data?.queueItems ? queueRunning : '—'}
-                      </div>
-                      <div className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary">Running</div>
-                    </div>
-                    <div>
-                      <div className={`font-serif text-2xl ${queuePending > 0 ? 'text-text-primary' : 'text-text-tertiary'}`}>
-                        {data?.queueItems ? queuePending : '—'}
-                      </div>
-                      <div className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary">Queued</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Active sessions list */}
-                {activeSessions.length > 0 && (
-                  <div className="space-y-1">
-                    {activeSessions.slice(0, 5).map(s => (
-                      <a
-                        key={s.id}
-                        href="/admin/studio"
-                        className="flex items-center justify-between gap-3 border border-border bg-ground-light/5 px-3 py-2 hover:border-gold/30 hover:bg-gold/3 transition-colors group"
-                      >
-                        <div className="flex-1 min-w-0">
-                          <p className="font-mono text-[var(--admin-label-sm)] text-text-primary truncate group-hover:text-gold transition-colors">
-                            {s.title || s.topic}
-                          </p>
-                          {!!s.error_log?.length && (
-                            <p className="font-mono text-[var(--admin-label-xs)] text-red-600 truncate">
-                              {s.error_log[s.error_log.length - 1]}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-3 shrink-0">
-                          <span className={`font-mono text-[var(--admin-label-xs)] uppercase tracking-widest ${sessionStatusColor(s.status)}`}>
-                            {sessionStatusLabel(s.status)}
-                          </span>
-                          <span className="font-mono text-[var(--admin-label-xs)] text-text-tertiary">
-                            {timeAgo(s.created_at)}
-                          </span>
-                        </div>
-                      </a>
-                    ))}
-                    {activeSessions.length > 5 && (
-                      <p className="font-mono text-[var(--admin-label-xs)] text-text-tertiary px-1">
-                        +{activeSessions.length - 5} more active
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {data?.sessions && activeSessions.length === 0 && (
-                  <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary px-1">No active sessions.</p>
-                )}
-              </div>
-            </section>
-
-            {/* Social Snapshot */}
-            <section>
-              <SectionHead
-                title="Social Queue"
-                href="/admin/distribution"
-                linkLabel="→ Distribution Desk"
-              />
-              {!data?.approvedPieces ? <p>Social queue unavailable.</p> : approvedPieces.length === 0 ? (
-                <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">No approved pieces awaiting scheduling.</p>
-              ) : (
-                <div className="space-y-1">
-                  <p className="font-mono text-[var(--admin-label-xs)] text-text-tertiary mb-2">
-                    {approvedPieces.length} piece{approvedPieces.length !== 1 ? 's' : ''} approved — ready to schedule
-                  </p>
-                  {approvedPieces.slice(0, 5).map(p => (
-                    <a
-                      key={p.id}
-                      href="/admin/distribution"
-                      className="flex items-center gap-3 border border-border bg-ground-light/5 px-3 py-2 hover:border-gold/30 hover:bg-gold/3 transition-colors group"
-                    >
-                      <span className={`font-mono text-[var(--admin-label-xs)] uppercase tracking-widest border px-1.5 py-0.5 shrink-0 ${platformColor(p.platform)}`}>
-                        {platformLabel(p.platform)}
-                      </span>
-                      <p className="font-mono text-[var(--admin-label-sm)] text-text-primary flex-1 truncate group-hover:text-gold transition-colors">
-                        {p.text_content?.slice(0, 80) ?? p.topic}
-                      </p>
-                      <span className="font-mono text-[var(--admin-label-xs)] text-text-tertiary shrink-0">
-                        {p.content_type?.replace(/_/g, ' ')}
-                      </span>
-                    </a>
-                  ))}
-                  {approvedPieces.length > 5 && (
-                    <p className="font-mono text-[var(--admin-label-xs)] text-text-tertiary px-1">
-                      +{approvedPieces.length - 5} more
-                    </p>
-                  )}
-                </div>
-              )}
-            </section>
-          </div>
-
-          {/* ── Right column (2/5) ── */}
-          <div className="lg:col-span-2 space-y-8">
-
-            {/* Editorial Attention */}
-            <section>
-              <SectionHead
-                title="Editorial Attention"
-                href="/admin?view=editorial"
-                linkLabel="→ Editorial"
-              />
-              {!data?.editorial ? <p>Editorial status unavailable.</p> : flaggedDossiers.length === 0 ? (
-                <div className="border border-emerald-400/20 bg-emerald-400/5 px-3 py-3">
-                  <p className="font-mono text-[var(--admin-label-sm)] text-emerald-700">No active editorial flags.</p>
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {flaggedDossiers.map(d => (
-                    <a
-                      key={d.id}
-                      href="/admin?view=editorial"
-                      className="flex items-start justify-between gap-2 border border-border bg-ground-light/5 px-3 py-2.5 hover:border-gold/30 hover:bg-gold/3 transition-colors group"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className="font-mono text-[var(--admin-label-sm)] text-text-primary truncate group-hover:text-gold transition-colors">
-                          {d.title}
-                        </p>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          {d.highCount > 0 && (
-                            <span className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-red-600">
-                              {d.highCount} high
-                            </span>
-                          )}
-                          {d.mediumCount > 0 && (
-                            <span className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-amber-600">
-                              {d.mediumCount} med
-                            </span>
-                          )}
-                          <span className="font-mono text-[var(--admin-label-xs)] text-text-tertiary">
-                            {d.flagCount} flag{d.flagCount !== 1 ? 's' : ''}
-                          </span>
-                        </div>
-                      </div>
-                    </a>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {/* Content Health mini */}
-            <section>
-              <SectionHead
-                title="Content Health"
-                href="/admin/health"
-                linkLabel="→ Health"
-              />
-              {!health ? (
-                <p className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">Health data unavailable.</p>
-              ) : (
-                <div className="border border-border bg-ground-light/10 px-4 py-3 space-y-2">
-                  {[
-                    {
-                      label: 'People – Needs Review',
-                      value: health.people.needs_review,
-                      warn: true,
-                    },
-                    {
-                      label: 'People – Missing Facts',
-                      value: health.people.missing_born,
-                      warn: true,
-                    },
-                    {
-                      label: 'Institutions – Needs Review',
-                      value: health.institutions.needs_review,
-                      warn: true,
-                    },
-                    {
-                      label: 'Dossiers – Not Entity-Scanned',
-                      value: health.dossiers.not_entity_scanned,
-                      warn: true,
-                    },
-                    {
-                      label: 'Citations Pending',
-                      value: data?.citationCount ?? null,
-                      warn: true,
-                    },
-                  ].map(({ label, value, warn }) => (
-                    <div key={label} className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[var(--admin-label-xs)] text-text-tertiary">{label}</span>
-                      <span
-                        className={`font-mono text-[var(--admin-label-sm)] font-medium ${
-                          value == null ? 'text-text-tertiary' : warn && value > 0 ? 'text-amber-700' : 'text-emerald-700'
-                        }`}
-                      >
-                        {value ?? '—'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-          </div>
+        {result && (
+          <a href={link()} className="text-xs font-medium rounded-full bg-ground-light px-3 py-1">
+            {['Open', 'Active', 'Matching', 'Completed'][section]} {result.total.toLocaleString()} · showing{' '}
+            {result.rows.length ? offset + 1 + '–' + (offset + result.rows.length) : 0}
+          </a>
+        )}
+      </div>
+      {outcome && <p role="status">{outcome}</p>}
+      {!preview && id === 'citations' && selected.length > 0 && (
+        <div className="ut-tools">
+          <input
+            aria-label="Batch evidence note"
+            placeholder="Evidence or triage note"
+            maxLength={3000}
+            className="flex-1"
+            value={batchNote}
+            disabled={saving}
+            onChange={(e) => setBatchNote(e.target.value)}
+          />
+          <button disabled={saving || !batchNote.trim() || !result} onClick={annotate}>
+            {saving ? 'Saving…' : 'Add note to ' + selected.length}
+          </button>
+          <button disabled={saving} onClick={() => setSelected([])}>
+            Clear
+          </button>
         </div>
       )}
+      {result === undefined ? (
+        <p role="status">Loading…</p>
+      ) : result === null ? (
+        <button className={button} onClick={refresh}>
+          Unavailable · Retry
+        </button>
+      ) : (
+        <>
+          {!result.total && <p className="text-sm text-text-tertiary">No matching records</p>}
+          {result.rows.map((r) => {
+            const label = r.claim_text || r.full_name || r.name || r.title || r.job_type || r.topic;
+            const date = r.reviewed_at || r.published_at || r.updated_at || r.created_at;
+            return (
+              <article key={r.id || r.topic} className="border-t border-border pt-3 text-sm break-words">
+                {!preview && r.citation_raw !== undefined ? (
+                  <fieldset disabled={saving}>
+                    {id === 'citations' && (
+                      <label className="ut-small flex gap-2 mb-2">
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(r.id)}
+                          onChange={(e) =>
+                            setSelected(
+                              e.target.checked ? [...selected, r.id] : selected.filter((n) => n !== r.id),
+                            )
+                          }
+                        />{' '}
+                        Select for triage · {date && new Date(date).toLocaleDateString()}
+                      </label>
+                    )}
+                    <Citation
+                      row={r}
+                      refresh={() => {
+                        setSelected([]);
+                        refresh();
+                      }}
+                    />
+                  </fieldset>
+                ) : (
+                  <>
+                    <a
+                      className={preview ? 'line-clamp-2 hover:underline' : 'font-semibold hover:underline'}
+                      href={r.citation_raw !== undefined ? workUrl(id) : destination(r)}
+                    >
+                      {label}
+                    </a>
+                    <p className="text-xs mt-1 text-text-secondary">
+                      {[
+                        r.platform,
+                        r.citation_raw !== undefined
+                          ? citationState(r)
+                          : editorialLabel(r.stage || r.status || (id === 'articles' ? 'draft' : '')),
+                        date && new Date(date).toLocaleDateString(),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    {!preview && (
+                      <div className="my-3 space-y-2">
+                        <p>
+                          {r.job_type && (
+                            <span className="block ut-small">
+                              Job {r.id} · Session {r.session_id} · Created{' '}
+                              {new Date(r.created_at).toLocaleString()} · Updated{' '}
+                              {r.updated_at ? new Date(r.updated_at).toLocaleString() : 'unknown'}
+                            </span>
+                          )}
+                          {r.problem ||
+                            r.last_error ||
+                            r.extraction_notes ||
+                            r.short_bio ||
+                            r.angle ||
+                            r.text_content ||
+                            (r.job_type ? '' : r.session_id)}
+                        </p>
+                        <a className={button} href={destination(r)}>
+                          {action} →
+                        </a>
+                      </div>
+                    )}
+                  </>
+                )}
+              </article>
+            );
+          })}
+          {!preview && (
+            <nav className="flex gap-3">
+              {page > 1 && (
+                <a className={button} href={link(page - 1)}>
+                  Previous
+                </a>
+              )}
+              <button className={button} onClick={refresh}>
+                Refresh
+              </button>
+              {offset + result.rows.length < result.total && (
+                <a className={button} href={link(page + 1)}>
+                  Next
+                </a>
+              )}
+            </nav>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+export function CommandCenterView() {
+  return (
+    <div className="space-y-8">
+      <header>
+        <h1 className="text-3xl tracking-tight font-semibold">Today</h1>
+        <p className="mt-2 text-sm text-text-secondary">
+          Start with the urgent items below. Other queues are grouped by status.
+        </p>
+        <button className={button + ' mt-4'} onClick={() => location.reload()}>
+          Refresh
+        </button>
+      </header>
+      <Priorities />
+      {sections.map((name, i) => (
+        <QueueSection key={name} name={name} index={i} />
+      ))}
     </div>
+  );
+}
+
+function QueueSection({ name, index }: { name: string; index: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="ut-panel" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-lg font-semibold py-1">
+            <span
+              className={
+                'inline-block rounded-full w-2 h-2 mr-2 ' + ['bg-amber-500', 'bg-sky-500', 'bg-red-500', 'bg-emerald-600'][index]
+              }
+            />
+            {name}
+      </summary>
+      {open && (
+          <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+            {(Object.keys(queues) as Queue[])
+              .filter((k) => queues[k][0] === index)
+              .map((k) => (
+                <List key={k} id={k} preview />
+              ))}
+          </div>
+      )}
+    </details>
+  );
+}
+export function WorkPage() {
+  const params = useSearchParams();
+  const path = usePathname();
+  const key =
+    params.get('queue') ||
+    (path.endsWith('/entities') ? 'people' : path.endsWith('/jobs') ? 'jobs' : 'citations');
+  const page = Number(params.get('page') || 1);
+  if (!isQueue(key)) return <a href="/admin/command-center">Unknown queue · Command Center</a>;
+  const query = new URLSearchParams();
+  for (const name of ['q', 'session', 'resolution', 'type', 'range', 'order', 'job', 'age', 'reference']) {
+    const value = params.get(name);
+    if (value) query.set(name, value);
+  }
+  const reference = key === 'citations' ? params.get('reference') || '' : '';
+  const grouped = key === 'citations' && params.get('grouped') === '1' && !reference;
+  const graph = key === 'people' || key === 'institutions';
+  return (
+    <AdminShell
+      sidebar={
+        <AdminSidebar groups={SIDEBAR_GROUPS} activeView={graph ? 'entities' : key} onSelect={() => {}} />
+      }
+    >
+      <div className="max-w-4xl mx-auto py-8 px-5 space-y-5">
+        <a className="text-sm" href="/admin/command-center">
+          Command Center / {sections[queues[key][0]]}
+        </a>
+        <h1 className="font-semibold text-2xl">
+          {graph ? 'Entity and relationship review' : queues[key][1]}
+        </h1>
+        {['jobs', 'completed', 'failures', 'approvals'].includes(key) && (
+          <section className="ut-panel space-y-4">
+            <nav className="ut-tools">
+              {(['jobs', 'failures', 'approvals', 'completed'] as const).map((k) => (
+                <a
+                  className={button}
+                  key={k}
+                  aria-current={key === k ? 'page' : undefined}
+                  href={workUrl(k) + '&' + query.toString()}
+                >
+                  {k === 'jobs' ? 'Active' : queues[k][1]}
+                </a>
+              ))}
+              <a href="/admin/system/health">Service health</a>
+            </nav>
+            <form className="ut-tools" action="/admin/work">
+              <input type="hidden" name="queue" value={key} />
+              <input
+                name="job"
+                placeholder="Job type"
+                aria-label="Job type"
+                defaultValue={params.get('job') || ''}
+              />
+              <input
+                name="session"
+                placeholder="Session ID"
+                aria-label="Session ID"
+                defaultValue={params.get('session') || ''}
+              />
+              <select name="age" aria-label="Last updated" defaultValue={params.get('age') || ''}>
+                <option value="">Any update time</option>
+                <option value="1">No updates for 1 hour</option>
+                <option value="24">No updates for 24 hours</option>
+              </select>
+              <button>Filter</button>
+              <a href={workUrl(key)}>Reset</a>
+            </form>
+          </section>
+        )}
+        {graph && (
+          <div className="space-y-3">
+            <a className={button} href={workUrl('people')}>
+              People
+            </a>{' '}
+            <a className={button} href={workUrl('institutions')}>
+              Institutions
+            </a>{' '}
+            <a className={button} href="/admin/knowledge?mode=review">
+              Enrichment review
+            </a>
+            <p className="text-sm">
+              <a href="/admin/library/relationships">
+                Review existing relationships and possible duplicates →
+              </a>{' '}
+              Decisions are private. Automated proposals and merges are pending.
+            </p>
+          </div>
+        )}
+        {(key === 'citations' || key === 'decisions') && (
+          <div>
+            <a className={button} href={workUrl('citations')}>
+              Open issues
+            </a>{' '}
+            <a className={button} href={workUrl('decisions')}>
+              Recent decisions
+            </a>{' '}
+            <a className={button} href="/admin/editorial/citations?grouped=1">
+              Group draft references
+            </a>
+          </div>
+        )}
+        {(grouped || reference) && <References selected={reference} />}
+        {!grouped && !reference && (key === 'citations' || key === 'decisions') && (
+          <form className="ut-panel space-y-3" action="/admin/work">
+            <input type="hidden" name="queue" value={key} />
+            {params.get('session') && (
+              <p className="ut-small">
+                <input type="hidden" name="session" value={params.get('session')!} />
+                Investigation · {params.get('session')}
+              </p>
+            )}
+            <div className="ut-tools">
+              <input
+                name="q"
+                className="flex-1"
+                type="search"
+                placeholder="Claim, citation, agent or note"
+                aria-label="Search citations"
+                defaultValue={params.get('q') || ''}
+              />
+              <select
+                aria-label="Issue category"
+                name="resolution"
+                defaultValue={params.get('resolution') || ''}
+              >
+                <option value="">All categories</option>
+                <option value="unresolvable">Source lookup</option>
+                <option value="paywall_suspected">Source unavailable</option>
+                <option value="needs_human">Claim review</option>
+                <option value="resolved">Source resolved</option>
+              </select>
+              <select aria-label="Source type" name="type" defaultValue={params.get('type') || ''}>
+                <option value="">All sources</option>
+                {['doi', 'url', 'journal', 'book', 'canonical'].map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+              {key === 'decisions' ? (
+                <select name="range" aria-label="History window" defaultValue={params.get('range') || ''}>
+                  <option value="">Last seven days</option>
+                  <option value="all">All history</option>
+                </select>
+              ) : (
+                <select name="order" aria-label="Sort by age" defaultValue={params.get('order') || ''}>
+                  <option value="">Oldest first</option>
+                  <option value="newest">Newest first</option>
+                </select>
+              )}
+              <button className="ut-primary">Apply</button>
+              <a href={workUrl(key)}>Reset</a>
+            </div>
+          </form>
+        )}
+        {!grouped && (
+          <List key={key + page + query.toString()} id={key} page={page} filters={query.toString()} />
+        )}
+      </div>
+    </AdminShell>
   );
 }

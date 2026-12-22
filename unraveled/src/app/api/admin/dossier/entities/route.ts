@@ -27,6 +27,22 @@ export async function GET(req: NextRequest) {
 
   const supabase = createServerSupabaseClient();
 
+  // Entity links use the dossier ID, while the editor passes the research
+  // session ID. Resolve the article before loading its linked profiles.
+  const { data: session } = await supabase
+    .from('research_sessions')
+    .select('topic')
+    .eq('id', sessionId)
+    .maybeSingle();
+  const { data: dossier } = session?.topic
+    ? await supabase
+        .from('topic_dossiers')
+        .select('id')
+        .eq('topic', session.topic)
+        .maybeSingle()
+    : { data: null };
+  const dossierId = dossier?.id;
+
   // People: created by this session (source_session_id) OR linked via people_topics
   const [{ data: stubPeople }, { data: linkedPeople }] = await Promise.all([
     supabase
@@ -36,7 +52,7 @@ export async function GET(req: NextRequest) {
     supabase
       .from('people_topics')
       .select('role, context, person:person_id(id, full_name, slug, status, credibility_tier, short_bio, research_state, research_error, research_started_at)')
-      .eq('topic_id', sessionId),
+      .eq('topic_id', dossierId ?? sessionId),
   ]);
 
   // Institutions: created by this session OR linked via institution_topics
@@ -48,7 +64,7 @@ export async function GET(req: NextRequest) {
     supabase
       .from('institution_topics')
       .select('role, context, institution:institution_id(id, name, slug, status, institution_type, short_bio, research_state, research_error, research_started_at)')
-      .eq('topic_id', sessionId),
+      .eq('topic_id', dossierId ?? sessionId),
   ]);
 
   // Merge: stub records + linked records (dedupe by id)

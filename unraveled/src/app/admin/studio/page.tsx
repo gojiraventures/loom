@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {SessionSearch,useInvestigation} from './Investigation';
 import Link from 'next/link';
 import { AdminShell } from '../_components/AdminShell';
 import { SIDEBAR_GROUPS } from '../_components/navigation';
@@ -51,7 +52,7 @@ interface Session {
   pipeline_locked: boolean;
 }
 
-interface ResearchJob {
+export interface ResearchJob {
   id: string;
   session_id: string;
   topic: string;
@@ -508,7 +509,7 @@ function ApprovalPreview({ job, topic }: { job: ResearchJob; topic: string }) {
         <div className="text-sm text-text-primary font-serif">{outline.title ?? '(no title)'}</div>
         {outline.subtitle && <div className="text-xs text-text-secondary">{outline.subtitle}</div>}
         <div className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">
-          Convergence {outline.convergence_score ?? '–'} · {String(o.finding_count ?? 0)} findings · {String(o.tradition_count ?? 0)} traditions
+          {String(o.finding_count ?? 0)} findings · {String(o.tradition_count ?? 0)} traditions
         </div>
         {outline.traditions_analyzed?.length ? (
           <div className="text-xs text-text-tertiary">{outline.traditions_analyzed.join(' · ')}</div>
@@ -552,7 +553,7 @@ function SessionDetailPanel({
   onClose: () => void;
   onRefresh: () => void;
 }) {
-  const sessionJobs = jobs.filter((j) => j.session_id === session.id);
+  const {sessionJobs,panel,ready}=useInvestigation(session.id,jobs);
   const [actionStatus, setActionStatus] = useState<Record<string, string>>({});
   const [continueStatus, setContinueStatus] = useState('');
   const [rerunStatus, setRerunStatus] = useState('');
@@ -562,7 +563,7 @@ function SessionDetailPanel({
 
   useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
 
-  const canContinue =
+  const canContinue = ready &&
     ['researched', 'failed', 'cross_validating', 'converging', 'debating', 'synthesizing'].includes(session.status) &&
     !session.pipeline_locked;
 
@@ -608,7 +609,7 @@ function SessionDetailPanel({
       setActionStatus((s) => ({
         ...s,
         review: action === 'approve'
-          ? `approved ✓ — ${data.findingsUsed ?? ''} findings, score ${data.convergenceScore ?? ''}`
+          ? `approved ✓ — ${data.findingsUsed ?? ''} findings`
           : 'rejected',
       }));
       onRefresh();
@@ -713,7 +714,7 @@ function SessionDetailPanel({
       {/* Backdrop — click to close */}
       <div className="fixed inset-0 bg-black/30 z-40" onClick={onClose} />
       {/* Slide-in drawer so the panel is always visible on click, regardless of scroll */}
-      <aside className="fixed right-0 top-0 h-screen w-[560px] max-w-[92vw] overflow-y-auto bg-ground border-l border-border z-50 shadow-2xl">
+      <aside className="fixed right-0 top-0 h-screen w-[780px] max-w-[92vw] overflow-y-auto bg-ground border-l border-border z-50 shadow-2xl">
       {/* Header */}
       <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
@@ -735,7 +736,7 @@ function SessionDetailPanel({
             href={`/admin/dossiers/${encodeURIComponent(session.topic)}`}
             className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-gold/70 hover:text-gold border border-gold/20 hover:border-gold/40 px-2 py-1 rounded transition-colors"
           >
-            Open Dossier →
+            Article →
           </a>
           <button
             onClick={onClose}
@@ -747,8 +748,9 @@ function SessionDetailPanel({
       </div>
 
       <div className="p-5 space-y-5">
+        {panel}
         {/* Phase timeline */}
-        <div>
+        {ready&&<div>
           <div className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-text-tertiary mb-3">Research Pipeline</div>
           <div className="space-y-3">
             {PHASE_JOB_TYPES.map(({ label, types }, i) => {
@@ -833,6 +835,7 @@ function SessionDetailPanel({
                     {phaseJobs.filter((j) => j.status === 'failed').map((j) => (
                       <div key={j.id} className="mt-1.5 flex items-center gap-2 pl-2 flex-wrap">
                         <span className="font-mono text-[var(--admin-label-sm)] text-red-400">{JOB_TYPE_LABELS[j.job_type] ?? j.job_type}</span>
+                        {typeof j.params?.agent_id==='string'&&<span className="ut-small">{j.params.agent_id}</span>}
                         {j.last_error && (
                           <span className="font-mono text-[var(--admin-label-sm)] text-red-400/60 truncate max-w-xs">{j.last_error}</span>
                         )}
@@ -855,11 +858,11 @@ function SessionDetailPanel({
               );
             })}
           </div>
-        </div>
+        </div>}
 
         {/* Session-level actions */}
         <div className="flex flex-wrap gap-2 pt-3 border-t border-border">
-          {session.status === 'pending_review' && !actionStatus['review'] && (
+          {ready && session.status === 'pending_review' && (!actionStatus['review']||actionStatus['review'].startsWith('error')) && (
             <>
               <button
                 onClick={() => reviewSession('approve')}
@@ -1068,7 +1071,7 @@ export default function StudioPage() {
   const refresh = useCallback(async () => {
     try {
       const [sessRes, queueRes, backlogRes, jobsRes] = await Promise.all([
-        fetch('/api/admin/sessions'),
+        fetch('/api/admin/sessions?focus='+encodeURIComponent(new URLSearchParams(location.search).get('session')||'')),
         fetch('/api/admin/research-queue'),
         fetch('/api/admin/backlog'),
         fetch('/api/admin/jobs'),
@@ -1083,8 +1086,17 @@ export default function StudioPage() {
         jobsRes.json() as Promise<{ jobs?: ResearchJob[] }>,
       ]);
       setSessions(sessData.sessions ?? []);
+      const url = new URL(location.href);
+      const target = sessData.sessions?.find(s=>s.id===url.searchParams.get('session'));
+      if(target){
+        setSelectedSession(target);
+        url.searchParams.delete('session');
+        history.replaceState(history.state,'',url);
+      }
       setQueueItems(queueData.items ?? []);
       setBacklogItems(backlogData.items ?? []);
+      const lead=url.searchParams.get('lead');
+      if(lead)requestAnimationFrame(()=>document.getElementById('lead-'+lead)?.scrollIntoView({block:'center'}));
       setJobs(jobsData.jobs ?? []);
       setLoadError(null);
       setLastLoaded(new Date());
@@ -1301,9 +1313,9 @@ export default function StudioPage() {
       <div className="px-6 py-8 min-w-0">
         {/* Header */}
         <div className="mb-6">
-          <h1 className="font-serif text-2xl mb-1">Research Studio</h1>
+          <h1 className="font-serif text-2xl mb-1">Investigations</h1>
           <p className="font-mono text-[var(--admin-label-sm)] text-text-secondary">
-            {backlogCol.length} backlog · {queuedCol.length + queuedSessions.length} queued · {runningSessionItems.length + runningQueueItems.length} running · {approvalCol.length} need review
+            Recent board · {backlogCol.length} backlog · {queuedCol.length + queuedSessions.length} queued · {runningSessionItems.length + runningQueueItems.length} running · {approvalCol.length} need review
             <button
               onClick={() => void refresh()}
               className="ml-4 text-text-tertiary hover:text-gold transition-colors"
@@ -1325,6 +1337,7 @@ export default function StudioPage() {
           </div>
         )}
 
+        <SessionSearch/>
         {/* Needs you */}
         {needsYou.length > 0 && (
           <div className="mb-6 border border-gold/30 rounded">
@@ -1363,7 +1376,7 @@ export default function StudioPage() {
           {/* ── Backlog ── */}
           <KanbanColumn title="Backlog" count={backlogCol.length}>
             {backlogCol.length === 0 ? <EmptySlot /> : backlogCol.map((item) => (
-              <div key={item.id} className="border border-border bg-ground-light/60 rounded px-3 py-2.5">
+              <div id={"lead-"+item.id} key={item.id} className="border border-border bg-ground-light/60 rounded px-3 py-2.5">
                 <div className="text-sm text-text-primary font-medium leading-snug mb-0.5">
                   {item.title || item.topic}
                 </div>
@@ -1624,7 +1637,7 @@ export default function StudioPage() {
 
         {/* Session Detail Panel */}
         {selectedSession && (
-          <SessionDetailPanel
+          <SessionDetailPanel key={selectedSession.id}
             session={selectedSession}
             jobs={jobs}
             onClose={() => setSelectedSession(null)}

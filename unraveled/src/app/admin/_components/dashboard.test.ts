@@ -27,8 +27,8 @@ it('gives each shared admin item its own destination', () => {
   const links = SIDEBAR_GROUPS.flatMap(group => group.items.map(item => item.href));
   expect(new Set(links).size).toBe(links.length);
   expect(links.every(link => link?.startsWith('/admin') && link !== '/admin')).toBe(true);
-  expect(links).toEqual(expect.arrayContaining(['/admin/health', '/admin?view=editorial',
-    '/admin/distribution?view=replies', '/admin/distribution?view=performance']));
+  expect(links).toEqual(expect.arrayContaining(['/admin/health', '/admin/editorial/checks',
+    '/admin/distribution/engagement', '/admin/distribution/performance']));
 });
 
 it('uses exact totals when the returned page is shorter than the queue', async () => {

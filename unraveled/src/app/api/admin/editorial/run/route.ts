@@ -1,3 +1,4 @@
+import {saveArticle} from '@/app/api/admin/dossier/archive';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import Anthropic from '@anthropic-ai/sdk';
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
   const supabase = createServerSupabaseClient();
   const { data: dossier, error } = await supabase
     .from('topic_dossiers')
-    .select('id, title, synthesized_output')
+    .select('*')
     .eq('id', dossierId)
     .single();
 
@@ -103,13 +104,10 @@ Return:
     status: 'pending_review',
   };
 
-  const { error: saveErr } = await supabase
-    .from('topic_dossiers')
-    .update({ editorial_review: review })
-    .eq('id', dossierId);
+  const { error: saveErr } = await saveArticle(supabase,dossier,{ editorial_review: {...review,decisions:dossier.editorial_review?.decisions} });
 
   if (saveErr) {
-    return NextResponse.json({ error: saveErr.message }, { status: 500 });
+    return NextResponse.json({ error: saveErr.message }, { status: saveErr.status });
   }
 
   return NextResponse.json(review);

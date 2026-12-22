@@ -76,23 +76,6 @@ interface ActionState {
   error?: string;
 }
 
-interface CitationQueueItem {
-  id: string;
-  session_id: string;
-  agent_id: string;
-  claim_text: string;
-  citation_raw: string;
-  citation_type: string;
-  resolution_status: string;
-  resolved_title: string | null;
-  similarity_score: number | null;
-  error_detail: string | null;
-  priority?: string | null;
-  flag_type?: string | null;
-  source_issue?: string | null;
-  created_at: string;
-}
-
 // ── Action definitions ─────────────────────────────────────────────────────────
 
 const ACTIONS = [
@@ -281,7 +264,7 @@ function ActionCard({
           <p className="text-xs text-text-tertiary">{action.description}</p>
         </div>
         <button
-          onClick={() => onRun(action.id)}
+          onClick={() => {if(window.confirm(action.label+"?\n"+action.description))onRun(action.id)}}
           disabled={isRunning}
           className="font-mono text-[8px] uppercase tracking-widest px-3 py-1.5 border border-border text-text-tertiary hover:text-gold hover:border-gold/30 transition-colors disabled:opacity-40 shrink-0"
         >
@@ -337,6 +320,7 @@ function ActionCard({
               ? new Date(lastRun.finished_at).toLocaleString()
               : new Date(lastRun.started_at).toLocaleString()}
           </span>
+          {lastRun.error && <p className="ut-error">{lastRun.error}</p>}
           {lastRun.summary && <SummaryPills summary={lastRun.summary as Record<string, unknown>} />}
         </div>
       )}
@@ -344,28 +328,12 @@ function ActionCard({
   );
 }
 
-// ── Citation priority color ────────────────────────────────────────────────────
-
-function priorityColor(p: string | null | undefined) {
-  if (!p) return 'text-text-tertiary border-border';
-  if (p === 'high') return 'text-red-400 border-red-400/30 bg-red-400/5';
-  if (p === 'medium') return 'text-amber-400 border-amber-400/30 bg-amber-400/5';
-  return 'text-text-tertiary border-border';
-}
-
-function resolutionColor(s: string) {
-  if (s === 'resolved') return 'text-emerald-400';
-  if (s === 'unresolved' || s === 'failed') return 'text-red-400';
-  if (s === 'needs_human') return 'text-amber-400';
-  return 'text-text-tertiary';
-}
-
 // ── Main view ──────────────────────────────────────────────────────────────────
 
 function ContentHealthView() {
   const [data, setData] = useState<HealthData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [citations, setCitations] = useState<CitationQueueItem[]>([]);
+
   const [actionStates, setActionStates] = useState<Record<ActionId, ActionState>>({
     'backfill-links':  { status: 'idle' },
     'backfill-topics': { status: 'idle' },
@@ -375,29 +343,21 @@ function ContentHealthView() {
   });
   const pollingRefs = useRef<Record<string, ReturnType<typeof setInterval>>>({});
 
+  const [warning,setWarning]=useState("");
   const loadStats = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/health/stats');
-      if (res.ok) setData(await res.json());
+      if(!res.ok) throw Error();
+      const result=await res.json();
+      setData(result);
+      setWarning(result.unavailable?.length?'Unavailable metrics · '+result.unavailable.join(', '):'');
+    } catch {setWarning('Refresh failed. Displayed metrics may be stale.');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const loadCitations = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/health/citations');
-      if (res.ok) {
-        const json = await res.json();
-        setCitations(json.items ?? []);
-      }
-    } catch { /* ignore */ }
-  }, []);
-
-  useEffect(() => {
-    loadStats();
-    loadCitations();
-  }, [loadStats, loadCitations]);
+  useEffect(() => { void loadStats(); }, [loadStats]);
 
   useEffect(() => {
     return () => {
@@ -409,7 +369,7 @@ function ContentHealthView() {
     const interval = setInterval(async () => {
       try {
         const res = await fetch(`/api/admin/health/run-status?runId=${runId}`);
-        if (!res.ok) return;
+        if (!res.ok) throw Error();
         const result = await res.json();
         if (result.status === 'complete' || result.status === 'failed') {
           clearInterval(interval);
@@ -424,7 +384,7 @@ function ContentHealthView() {
           }));
           loadStats();
         }
-      } catch { /* ignore */ }
+       } catch {setWarning('Run status unavailable. Retrying automatically.');}
     }, 4000);
     pollingRefs.current[actionId] = interval;
   }
@@ -459,15 +419,6 @@ function ContentHealthView() {
     }
   }
 
-  async function dismissCitation(id: string) {
-    await fetch('/api/admin/health/citations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
-    });
-    setCitations(prev => prev.filter(c => c.id !== id));
-  }
-
   const p = data?.people;
   const i = data?.institutions;
   const l = data?.locations;
@@ -475,16 +426,18 @@ function ContentHealthView() {
 
   return (
     <div className="space-y-10">
+      {warning&&<p role="alert" className="ut-error">{warning}</p>}
+      <div className="ut-tools"><a href="/admin/system/health">Service health</a><a href="/admin/system/jobs">Jobs</a></div>
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl text-text-primary">Content Health</h1>
+          <h1 className="font-serif text-2xl text-text-primary">Maintenance</h1>
           <p className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary mt-1">
             Data completeness · entity coverage · maintenance operations
           </p>
         </div>
         <button
-          onClick={() => { setLoading(true); loadStats(); loadCitations(); }}
+          onClick={() => { setLoading(true); loadStats(); }}
           className="font-mono text-[8px] uppercase tracking-widest px-3 py-1.5 border border-border text-text-tertiary hover:text-gold hover:border-gold/30 transition-colors"
         >
           ↺ Refresh
@@ -693,77 +646,7 @@ function ContentHealthView() {
             </div>
           </section>
 
-          {/* ── Citation Review Queue ── */}
-          {citations.length > 0 && (
-            <section className="space-y-3">
-              <p className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary border-b border-border pb-2">
-                Citation Review Queue — {citations.length} pending
-              </p>
-              <div className="space-y-2">
-                {citations.map(c => (
-                  <div key={c.id} className="border border-amber-400/20 bg-amber-400/3 p-3 space-y-2">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0 space-y-1.5">
-                        {/* Status row */}
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`font-mono text-[8px] uppercase tracking-widest ${resolutionColor(c.resolution_status)}`}>
-                            {c.resolution_status.replace(/_/g, ' ')}
-                          </span>
-                          {c.priority && (
-                            <span className={`font-mono text-[7px] uppercase tracking-widest border px-1.5 py-0.5 ${priorityColor(c.priority)}`}>
-                              {c.priority}
-                            </span>
-                          )}
-                          <span className="font-mono text-[7px] border border-border px-1.5 py-0.5 text-text-tertiary">
-                            {c.citation_type}
-                          </span>
-                          {c.flag_type && (
-                            <span className="font-mono text-[7px] border border-red-400/20 text-red-400 px-1.5 py-0.5">
-                              {c.flag_type.replace(/_/g, ' ')}
-                            </span>
-                          )}
-                          <span className="font-mono text-[7px] text-text-tertiary">{c.agent_id}</span>
-                        </div>
-                        {/* Citation raw */}
-                        <p className="font-mono text-[8px] text-text-primary break-all">{c.citation_raw}</p>
-                        {/* Source issue */}
-                        {c.source_issue && (
-                          <p className="font-mono text-[7px] text-amber-400">{c.source_issue}</p>
-                        )}
-                        {/* Resolved title */}
-                        {c.resolved_title && (
-                          <p className="font-mono text-[7px] text-emerald-400">Resolved: {c.resolved_title}</p>
-                        )}
-                        {/* Claim */}
-                        <p className="text-xs text-text-tertiary line-clamp-2">{c.claim_text}</p>
-                        {/* Error */}
-                        {c.error_detail && (
-                          <p className="font-mono text-[7px] text-red-400">{c.error_detail}</p>
-                        )}
-                      </div>
-                      <div className="flex flex-col gap-1 shrink-0">
-                        <button
-                          onClick={() => dismissCitation(c.id)}
-                          className="font-mono text-[7px] uppercase tracking-widest px-2 py-1 border border-border text-text-tertiary hover:text-gold hover:border-gold/30 transition-colors"
-                        >
-                          Dismiss
-                        </button>
-                        {c.resolution_status === 'needs_human' && (
-                          <a
-                            href={`/admin?view=sessions&session=${c.session_id}`}
-                            className="font-mono text-[7px] uppercase tracking-widest px-2 py-1 border border-amber-400/30 text-amber-400 hover:border-amber-400/60 transition-colors text-center"
-                          >
-                            Review
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
+          <a className="underline" href="/admin/editorial/citations">Citation issues →</a>
           {/* ── Maintenance Operations ── */}
           <section className="space-y-3">
             <p className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary border-b border-border pb-2">

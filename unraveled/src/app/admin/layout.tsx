@@ -1,3 +1,4 @@
+import './console.css';
 import type { CSSProperties } from 'react';
 import { AdminThemeForcer } from './_components/AdminThemeForcer';
 
@@ -16,7 +17,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   // AdminThemeForcer sets data-theme="light" on <html> (overrides any site dark-mode preference).
   // The wrapper div also carries data-theme="light" as a CSS-variable fallback.
   return (
-    <div data-theme="light" style={ADMIN_FONT}>
+    <div className="ut-console" data-theme="light" style={ADMIN_FONT}>
       <AdminThemeForcer />
       {children}
     </div>

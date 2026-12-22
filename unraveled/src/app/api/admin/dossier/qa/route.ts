@@ -1,3 +1,4 @@
+import {checkpoint} from '@/app/api/admin/dossier/archive';
 /**
  * POST /api/admin/dossier/qa   { topic }
  *
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest) {
   if (!topic) return NextResponse.json({ error: 'topic required' }, { status: 400 });
 
   const supabase = createServerSupabaseClient();
-  const { data: d } = await supabase.from('topic_dossiers').select('editorial_review').eq('topic', topic).maybeSingle();
+  const { data: d } = await supabase.from('topic_dossiers').select('*').eq('topic', topic).maybeSingle();
   if (!d) return NextResponse.json({ error: 'Dossier not found' }, { status: 404 });
 
   const { data: session } = await supabase
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest) {
     .limit(1);
   if (active?.length) return NextResponse.json({ ok: true, status: 'running' });
 
+  try{await checkpoint(supabase,d)}catch{return NextResponse.json({error:'Could not preserve the article. QA was not started.'},{status:503})}
   await createJobs([{
     session_id: session.id,
     topic,
@@ -45,8 +47,9 @@ export async function POST(req: NextRequest) {
     priority: 110,
   }]);
   const review = (d.editorial_review ?? {}) as Record<string, unknown>;
-  await supabase.from('topic_dossiers')
-    .update({ editorial_review: { ...review, status: 'running', started_at: new Date().toISOString() } })
-    .eq('topic', topic);
+  const {data:saved,error:saveError}=await supabase.from('topic_dossiers')
+    .update({ updated_at:new Date().toISOString(),editorial_review: { ...review, status: 'running', started_at: new Date().toISOString() } })
+    .eq('topic', topic).eq('updated_at',d.updated_at).select('id').maybeSingle();
+  if(saveError||!saved)return NextResponse.json({error:'QA queued. Status changed before confirmation. Reload the article.'},{status:409});
   return NextResponse.json({ ok: true, status: 'running' });
 }
