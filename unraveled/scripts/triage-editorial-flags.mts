@@ -77,6 +77,14 @@ async function main() {
   show('REVISED (real issue, better fix)', verdicts.filter((v) => v.verdict === 'revise'));
   show('APPLY (confirmed, fix is good)', verdicts.filter((v) => v.verdict === 'apply'));
 
-  if (DUMP) console.log('\n=== full JSON ===\n' + JSON.stringify(verdicts, null, 2));
+  if (DUMP) {
+    const merged = verdicts.map((v) => {
+      const f = byId.get(v.id)!;
+      return { id: v.id, section: f.section, type: f.type, verdict: v.verdict,
+        excerpt: f.excerpt, issue: f.issue, panel_fix: f.suggested_fix,
+        triaged_fix: v.fix, reason: v.reason };
+    });
+    console.log('\n===JSON_START===\n' + JSON.stringify({ slug, topic: data.topic, counts: by, flags: merged }) + '\n===JSON_END===');
+  }
 }
 main().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); });
