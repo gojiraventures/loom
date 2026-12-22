@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import { checkMuseAuth } from './auth';
 
 const ORIGINAL = process.env.MUSE_API_SECRET;
