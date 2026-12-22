@@ -32,7 +32,7 @@ const PLATFORM_VOICE: Record<string, string> = {
 };
 
 export async function POST(req: NextRequest) {
-  const body = await req.json() as { piece_id?: string };
+  const body = await req.json() as { piece_id?: string; revision?: string };
   if (!body.piece_id) return NextResponse.json({ error: 'piece_id required' }, { status: 400 });
 
   const supabase = createServerSupabaseClient();
@@ -45,6 +45,9 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (pieceErr || !piece) return NextResponse.json({ error: 'Piece not found' }, { status: 404 });
+
+  if (!['draft','rejected'].includes(piece.status) || (body.revision && body.revision !== piece.updated_at))
+    return NextResponse.json({ error: 'Post changed. Refresh before fixing.' }, {status:409});
 
   // Load QA result
   const { data: qaRow } = await supabase
@@ -189,7 +192,10 @@ Return ONLY the fixed post text.`;
       status: 'draft',
       updated_at: new Date().toISOString(),
     })
-    .eq('id', body.piece_id);
+    .eq('id', body.piece_id)
+    .in('status',['draft','rejected'])
+    .eq('updated_at',piece.updated_at)
+    .select('id').single();
 
   if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 });
 

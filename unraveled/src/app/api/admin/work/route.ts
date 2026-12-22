@@ -23,11 +23,11 @@ function list(key: Queue, params: URLSearchParams) {
   const articles = () =>
     db
       .from('topic_dossiers')
-      .select('title,topic,published_at,updated_at,slug,stage:editorial_review->operator->>state', options);
+      .select('title,topic,published_at,updated_at,slug,qa:editorial_review->>status,stage:editorial_review->operator->>state', options);
   const social = () =>
     db
       .from('social_content_pieces')
-      .select('id,topic,platform,status,text_content,created_at,problem:supplementary->>post_error', options);
+      .select('id,topic,platform,status,text_content,created_at,updated_at,content_type,problem:supplementary->>post_error', options);
   switch (key) {
     case 'citations':
     case 'decisions': {
@@ -76,8 +76,8 @@ function list(key: Queue, params: URLSearchParams) {
         .from(key)
         .select(
           key === 'people'
-            ? 'id,full_name,status,short_bio,extraction_notes'
-            : 'id,name,status,short_bio,extraction_notes',
+            ? 'id,full_name,status,short_bio,extraction_notes,research_state'
+            : 'id,name,status,short_bio,extraction_notes,research_state',
           options,
         )
         .in('status', ['draft', 'needs_review'])
@@ -153,6 +153,15 @@ export async function GET(req: Request) {
   if (failure || !data || count === null) {
     console.error('Queue unavailable', key, failure?.message);
     return Response.json({ error: 'Queue unavailable' }, { status: 503 });
+  }
+  if (key === 'approvals' && data.length) {
+    const jobs = data as unknown as {session_id: string; title?: string}[];
+    const { data: sessions } = await createServerSupabaseClient().from('research_sessions')
+      .select('id,title,topic').in('id', [...new Set(jobs.map(j => j.session_id))]);
+    for (const job of jobs) {
+      const session = sessions?.find(s => s.id === job.session_id);
+      job.title = session?.title || session?.topic || 'Investigation ' + job.session_id.slice(0, 8);
+    }
   }
   return Response.json({ rows: data, total: count }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

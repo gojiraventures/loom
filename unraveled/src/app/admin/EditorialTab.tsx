@@ -1,322 +1,213 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { pending, type Flag } from '../api/admin/editorial/edit';
 
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-interface EditorialFlag {
-  id: string;
-  severity: 'high' | 'medium' | 'low';
-  type: string;
-  section: string;
-  excerpt: string;
-  issue: string;
-  suggested_fix: string;
-  status: 'pending' | 'dismissed' | 'applied';
-}
-
-interface EditorialReview {
-  reviewed_at: string;
-  model: string;
-  overall_quality: 'high' | 'medium' | 'low';
-  editorial_summary: string;
-  flags: EditorialFlag[];
-  status: 'pending_review' | 'reviewed';
-}
-
-interface DossierRow {
+type Article = {
   id: string;
   title: string;
-  slug: string | null;
-  editorial_review: EditorialReview | null;
-}
-
-// ── Constants ─────────────────────────────────────────────────────────────────
-
-const TYPE_LABELS: Record<string, string> = {
-  temporal_ambiguity: 'Temporal Ambiguity',
-  missing_context: 'Missing Context',
-  pronoun_ambiguity: 'Pronoun Ambiguity',
-  unqualified_claim: 'Unqualified Claim',
-  factual_gap: 'Factual Gap',
-  missing_current_status: 'Missing Current Status',
+  updated_at: string | null;
+  editorial_review: {
+    flags?: Flag[];
+    editorial_summary?: string;
+    reviewed_at?: string;
+    overall_quality?: string;
+    status?: string;
+  } | null;
 };
+type Target = { article: Article; flag: Flag };
+type Preview = { original: string; replacement: string; reason: string };
+type Action = 'auto' | 'preview' | 'apply' | 'dismiss';
+const keyOf = ({article, flag}: Target) => article.id + ':' + flag.id;
+const openFlags = (article: Article) => (article.editorial_review?.flags ?? []).filter(pending);
+const severity = (flag: Flag) => flag.severity === 'high' ? 0 : flag.severity === 'medium' ? 1 : 2;
 
-const SEV_COLORS: Record<string, string> = {
-  high: 'text-red-400 border-red-400/30 bg-red-400/5',
-  medium: 'text-amber-400 border-amber-400/30 bg-amber-400/5',
-  low: 'text-sky-400 border-sky-400/30 bg-sky-400/5',
-};
-
-const QUALITY_COLORS: Record<string, string> = {
-  high: 'text-emerald-400',
-  medium: 'text-amber-400',
-  low: 'text-red-400',
-};
-
-// ── FlagCard ──────────────────────────────────────────────────────────────────
-
-function FlagCard({ flag }: { flag: EditorialFlag }) {
-  const [open, setOpen] = useState(false);
-  if (flag.status === 'dismissed') return null;
-
-  return (
-    <div className={`border ${SEV_COLORS[flag.severity]} p-3 space-y-2`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className={`font-mono text-[8px] uppercase tracking-widest border px-1.5 py-0.5 ${SEV_COLORS[flag.severity]}`}>
-              {flag.severity}
-            </span>
-            <span className="font-mono text-[8px] text-text-tertiary uppercase tracking-widest">
-              {TYPE_LABELS[flag.type] ?? flag.type}
-            </span>
-            <span className="font-mono text-[8px] text-text-tertiary">§ {flag.section}</span>
-          </div>
-          <p className="text-sm text-text-primary">{flag.issue}</p>
-          {flag.excerpt && (
-            <p className="font-mono text-[9px] text-text-tertiary italic border-l-2 border-border pl-2 mt-1">
-              "{flag.excerpt}"
-            </p>
-          )}
-        </div>
-        <button
-          onClick={() => setOpen(o => !o)}
-          className="font-mono text-[8px] text-text-tertiary hover:text-text-secondary shrink-0 border border-border px-2 py-1"
-        >
-          {open ? '▲ Fix' : '▼ Fix'}
-        </button>
-      </div>
-      {open && (
-        <div className="border border-border/50 bg-ground-light/30 p-3 space-y-2">
-          <p className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary">Suggested fix</p>
-          <p className="text-sm text-text-secondary">{flag.suggested_fix}</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── DossierEditorialCard ──────────────────────────────────────────────────────
-
-function DossierEditorialCard({
-  dossier,
-  onReview,
-}: {
-  dossier: DossierRow;
-  onReview: (id: string) => Promise<void>;
-}) {
-  const [running, setRunning] = useState(false);
-  const [open, setOpen] = useState(false);
-  const review = dossier.editorial_review;
-
-  const activeFlags = review?.flags.filter(f => f.status !== 'dismissed') ?? [];
-  const highCount = activeFlags.filter(f => f.severity === 'high').length;
-
-  async function handleRun() {
-    setRunning(true);
-    try {
-      await onReview(dossier.id);
-    } finally {
-      setRunning(false);
-    }
-  }
-
-  return (
-    <div className="border border-border bg-ground-light/10">
-      {/* Row header */}
-      <div className="px-4 py-3 flex items-center gap-3">
-        <button
-          onClick={() => setOpen(o => !o)}
-          className="flex-1 text-left min-w-0"
-          disabled={!review}
-        >
-          <div className="flex items-center gap-3 flex-wrap">
-            <span className="font-mono text-[9px] text-text-secondary truncate max-w-xs">
-              {dossier.title}
-            </span>
-            {review ? (
-              <>
-                <span className={`font-mono text-[8px] uppercase tracking-widest ${QUALITY_COLORS[review.overall_quality]}`}>
-                  {review.overall_quality} quality
-                </span>
-                {activeFlags.length > 0 && (
-                  <span className={`font-mono text-[8px] ${highCount > 0 ? 'text-red-400' : 'text-amber-400'}`}>
-                    {activeFlags.length} flag{activeFlags.length !== 1 ? 's' : ''}
-                    {highCount > 0 ? ` · ${highCount} high` : ''}
-                  </span>
-                )}
-                {activeFlags.length === 0 && (
-                  <span className="font-mono text-[8px] text-emerald-400">✓ clean</span>
-                )}
-                <span className="font-mono text-[7px] text-text-tertiary">
-                  reviewed {review.reviewed_at.slice(0, 10)}
-                </span>
-              </>
-            ) : (
-              <span className="font-mono text-[8px] text-text-tertiary">not reviewed</span>
-            )}
-          </div>
-        </button>
-        <button
-          onClick={handleRun}
-          disabled={running}
-          className="font-mono text-[8px] uppercase tracking-widest px-3 py-1.5 border border-border text-text-tertiary hover:text-gold hover:border-gold/30 transition-colors disabled:opacity-40 shrink-0"
-        >
-          {running ? 'Running…' : review ? '↺ Re-run' : '▶ Run'}
-        </button>
-      </div>
-
-      {/* Expanded flags */}
-      {open && review && (
-        <div className="border-t border-border px-4 py-3 space-y-3">
-          {review.editorial_summary && (
-            <p className="text-sm text-text-secondary italic">{review.editorial_summary}</p>
-          )}
-          {activeFlags.length === 0 ? (
-            <p className="font-mono text-[9px] text-emerald-400">No outstanding flags.</p>
-          ) : (
-            <div className="space-y-2">
-              {activeFlags.map(flag => (
-                <FlagCard key={flag.id} flag={flag} />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── Main Tab ──────────────────────────────────────────────────────────────────
-
-export function EditorialTab() {
-  const [dossiers, setDossiers] = useState<DossierRow[]>([]);
+export function EditorialTab({ articleId, onSaved, compact }: { compact?: boolean; articleId?: string; onSaved?: () => void }) {
+  const [rows, setRows] = useState<Article[]>([]);
+  const [filter, setFilter] = useState(articleId ? 'all' : 'flagged');
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<'all' | 'flagged' | 'unreviewed'>('flagged');
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [message, setMessage] = useState('');
+  const [reports, setReports] = useState<Record<string,string>>({});
+  const [preview, setPreview] = useState<(Preview & {key: string}) | null>(null);
+  const [expanded, setExpanded] = useState<Record<string,boolean>>({});
+  const [showList, setShowList] = useState(!compact);
+  const [batch, setBatch] = useState(false);
+  const stop = useRef(false);
+  const lock = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setFailed(false);
+    setPreview(null);
     try {
-      const res = await fetch('/api/admin/editorial/list');
-      if (res.ok) setDossiers(await res.json());
+      const response = await fetch('/api/admin/editorial/list', { cache:'no-store' });
+      if (!response.ok) throw Error();
+      const articles: Article[] = await response.json();
+      setRows(articles.filter(a => !articleId || a.id === articleId));
+      setReports({});
+    } catch { setFailed(true); }
+    finally { setLoading(false); }
+  }, [articleId]);
+
+  useEffect(() => {
+    void load();
+    return () => { stop.current = true; };
+  }, [load]);
+
+  const targets = rows.flatMap(article => openFlags(article).map(flag => ({article, flag})));
+  const visible = rows.filter(a => filter === 'all' || (filter === 'flagged' ? openFlags(a).length : !a.editorial_review));
+  const high = targets.filter(t => t.flag.severity === 'high').length;
+
+  async function review(article: Article) {
+    if (lock.current || (article.editorial_review && !confirm('Replace this review with a new AI review? This uses paid model calls.'))) return;
+    lock.current = true;
+    setBusy('Reviewing ' + article.title);
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/editorial/run', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({dossierId:article.id})});
+      if (!response.ok) throw Error();
+      await load();
+      setMessage('Review saved · ' + article.title);
+      onSaved?.();
+    } catch { setMessage('Review not confirmed. Refresh before retrying.'); }
+    finally { setBusy(''); lock.current = false; }
+  }
+
+  async function run(action: Action, items: Target[]) {
+    if (lock.current || !items.length) return;
+    const auto = action === 'auto';
+    const count = new Set(items.map(t => t.article.id)).size;
+    if (auto && !confirm(`Check ${items.length} fixes across ${count} published article(s)? AI-approved edits go live automatically. Uncertain fixes stay open. This uses paid model calls. Keep this tab open.`)) return;
+    lock.current = true;
+    stop.current = false;
+    setMessage('');
+    setBatch(auto);
+    let saved = 0, skipped = 0;
+    const revisions = new Map(rows.map(a => [a.id, a.updated_at]));
+    const conflicts = new Set<string>();
+    try {
+      for (const [i, target] of items.entries()) {
+        if (stop.current) break;
+        const { article, flag } = target;
+        const key = keyOf(target);
+        if (conflicts.has(article.id)) {
+          skipped++;
+          setReports(prev => ({...prev,[key]:'Article changed. Refresh before retrying.'}));
+          continue;
+        }
+        setBusy((action === 'preview' ? 'Preparing preview' : auto ? `Checking ${i+1} of ${items.length}` : 'Saving') + ' · ' + article.title);
+        try {
+          const response = await fetch('/api/admin/editorial/apply-fix', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({dossierId:article.id, flagId:flag.id, revision:revisions.get(article.id), action,
+              ...(preview?.key === key && action === 'apply' && {original:preview.original, replacement:preview.replacement})}),
+          });
+          const data = await response.json();
+          if (!response.ok) {
+            if (response.status === 409) conflicts.add(article.id);
+            throw Error(data.error || 'Save not confirmed.');
+          }
+          if (action === 'preview') {
+            setPreview({ ...data, key });
+            setReports(prev => ({...prev,[key]:''}));
+            continue;
+          }
+          if (!data.ok || data.flag?.id !== flag.id || !data.revision) throw Error('Refresh to verify the save.');
+          saved++;
+          revisions.set(article.id, data.revision);
+          setRows(prev => prev.map(a => a.id === article.id && a.editorial_review ? {
+            ...a, updated_at:data.revision, editorial_review:{...a.editorial_review,
+              flags:a.editorial_review.flags?.map(f => f.id === flag.id ? data.flag : f)},
+          } : a));
+          setPreview(null);
+          if (!auto) setMessage(action === 'dismiss' ? 'Dismissed without changing the article.' : 'Saved to the live article · ' + data.savedText);
+        } catch (e) {
+          skipped++;
+          const reason = e instanceof Error ? e.message : 'Refresh and retry.';
+          setReports(prev => ({...prev,[key]:reason}));
+          setShowList(true);
+          setExpanded(prev => ({...prev,[article.id]:true}));
+        }
+      }
+      if (auto) setMessage(`${saved} applied · ${skipped} need review · ${items.length-saved-skipped} not run. Saved changes are live.`);
+      if (saved) onSaved?.();
     } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  async function handleReview(dossierId: string) {
-    const res = await fetch('/api/admin/editorial/run', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dossierId }),
-    });
-    if (res.ok) {
-      const review = await res.json();
-      setDossiers(prev => prev.map(d => d.id === dossierId ? { ...d, editorial_review: review } : d));
+      setBusy('');
+      setBatch(false);
+      lock.current = false;
     }
   }
 
-  const filtered = dossiers.filter(d => {
-    if (filter === 'unreviewed') return !d.editorial_review;
-    if (filter === 'flagged') {
-      const flags = d.editorial_review?.flags.filter(f => f.status !== 'dismissed') ?? [];
-      return flags.length > 0;
-    }
-    return true;
-  });
-
-  const totalFlags = dossiers.reduce((sum, d) => {
-    return sum + (d.editorial_review?.flags.filter(f => f.status !== 'dismissed').length ?? 0);
-  }, 0);
-  const highFlags = dossiers.reduce((sum, d) => {
-    return sum + (d.editorial_review?.flags.filter(f => f.severity === 'high' && f.status !== 'dismissed').length ?? 0);
-  }, 0);
-  const unreviewed = dossiers.filter(d => !d.editorial_review).length;
-
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h2 className="font-serif text-lg text-text-primary">Editorial Review</h2>
-          <p className="font-mono text-[9px] text-text-tertiary uppercase tracking-widest">
-            Context gaps · ambiguous references · missing facts · temporal confusion
-          </p>
-        </div>
-        <button
-          onClick={load}
-          className="font-mono text-[8px] uppercase tracking-widest px-3 py-1.5 border border-border text-text-tertiary hover:text-gold hover:border-gold/30 transition-colors"
-        >
-          ↺ Refresh
-        </button>
+  if (loading) return <p role="status">Loading editorial checks…</p>;
+  if (failed) return <button className="ut-error" onClick={load}>Checks unavailable · Retry</button>;
+  if (articleId && !rows.length) return <p>Editorial checks are available after publication.</p>;
+  const blocked = !!busy || !!preview;
+  return <div className="space-y-4">
+    <div className="ut-panel space-y-3">
+      <h2>Published articles · {targets.length} open issues · {high} high severity</h2>
+      <p>Auto-apply checks each suggestion with AI and saves accepted edits live. Uncertain fixes stay open.</p>
+      <div className="ut-tools">
+        {compact && <button disabled={blocked} aria-expanded={showList} onClick={() => setShowList(!showList)}>{showList ? 'Hide articles' : 'Review individually'}</button>}
+        {showList && !articleId && ['flagged','unreviewed','all'].map(f => <button key={f} aria-pressed={f===filter}
+          disabled={blocked} onClick={() => setFilter(f)}>{f === 'flagged' ? 'Open issues' : f === 'all' ? 'All articles' : 'Not reviewed'}</button>)}
+        <button disabled={blocked} onClick={() => { setMessage(''); void load(); }}>Refresh</button>
+        {!articleId && filter !== 'unreviewed' && targets.length > 0 &&
+          <button className="ut-primary" disabled={blocked} onClick={() => run('auto', targets)}>Auto-apply all fixes ({targets.length})</button>}
       </div>
-
-      {/* Stats */}
-      {!loading && dossiers.length > 0 && (
-        <div className="flex flex-wrap gap-6 border border-border bg-ground-light/20 px-4 py-3">
-          <div>
-            <div className="font-serif text-xl text-red-400">{highFlags}</div>
-            <div className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary">High Severity</div>
-          </div>
-          <div>
-            <div className="font-serif text-xl text-amber-400">{totalFlags}</div>
-            <div className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary">Total Flags</div>
-          </div>
-          <div>
-            <div className="font-serif text-xl text-text-tertiary">{unreviewed}</div>
-            <div className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary">Not Reviewed</div>
-          </div>
-          <div>
-            <div className="font-serif text-xl text-emerald-400">
-              {dossiers.filter(d => d.editorial_review && (d.editorial_review.flags.filter(f => f.status !== 'dismissed').length === 0)).length}
-            </div>
-            <div className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary">Clean</div>
-          </div>
-        </div>
-      )}
-
-      {/* Filter tabs */}
-      <div className="flex gap-0 border border-border w-fit">
-        {(['flagged', 'unreviewed', 'all'] as const).map(f => (
-          <button
-            key={f}
-            onClick={() => setFilter(f)}
-            className={`font-mono text-[9px] uppercase tracking-widest px-4 py-2 transition-colors border-r border-border last:border-r-0 ${filter === f ? 'text-gold bg-gold/5' : 'text-text-tertiary hover:text-text-secondary'}`}
-          >
-            {f}
-          </button>
-        ))}
-      </div>
-
-      {loading ? (
-        <p className="font-mono text-sm text-text-tertiary animate-pulse">Loading…</p>
-      ) : filtered.length === 0 ? (
-        <div className="border border-border bg-ground-light/20 p-10 text-center">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-text-tertiary">
-            {filter === 'flagged' ? 'No flagged dossiers' : filter === 'unreviewed' ? 'All dossiers reviewed' : 'No dossiers found'}
-          </p>
-          {filter === 'unreviewed' && dossiers.length > 0 && (
-            <p className="text-sm text-text-secondary mt-2">
-              Run <code className="font-mono text-gold">node scripts/editorial-review.mjs</code> to review all at once.
-            </p>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {filtered
-            .sort((a, b) => {
-              const aHigh = a.editorial_review?.flags.filter(f => f.severity === 'high' && f.status !== 'dismissed').length ?? 0;
-              const bHigh = b.editorial_review?.flags.filter(f => f.severity === 'high' && f.status !== 'dismissed').length ?? 0;
-              return bHigh - aHigh;
-            })
-            .map(d => (
-              <DossierEditorialCard key={d.id} dossier={d} onReview={handleReview} />
-            ))}
-        </div>
-      )}
+      {(busy || message) && <p role="status" className="font-medium">{busy || message}</p>}
+      {batch && <button className="ut-btn" onClick={() => { stop.current = true; }}>Stop after current fix</button>}
     </div>
-  );
+    {showList && !visible.length && <p>No matching articles.</p>}
+    {showList && visible.map(article => {
+      const flags = openFlags(article).sort((a,b) => severity(a)-severity(b));
+      const reviewData = article.editorial_review;
+      const open = !!articleId || expanded[article.id];
+      return <section key={article.id} className="ut-panel space-y-3">
+        {!articleId && <h3>{article.title}</h3>}
+        <p className="ut-small">{reviewData ? `${flags.length} open · ${reviewData.reviewed_at?.slice(0,10) || reviewData.status || 'Reviewed'}` : 'Not reviewed'}</p>
+        <div className="ut-tools">
+          {!articleId && reviewData && <button aria-expanded={!!open} disabled={blocked} onClick={() => setExpanded(prev => ({...prev,[article.id]:!open}))}>{open ? 'Hide details' : 'Show issues'}</button>}
+          {!!flags.length && <button disabled={blocked} className="ut-primary" onClick={() => run('auto',flags.map(flag => ({article,flag})))}>Auto-apply article fixes ({flags.length})</button>}
+          <button disabled={blocked || reviewData?.status === 'running'} onClick={() => review(article)}>{reviewData ? 'Re-run review' : 'Run review'}</button>
+        </div>
+        {open && <>
+          {reviewData?.editorial_summary && <p>{reviewData.editorial_summary}</p>}
+          {flags.map(flag => {
+            const target = {article, flag};
+            const key = keyOf(target);
+            const editing = preview?.key === key;
+            return <article className="space-y-3 border-t border-border pt-4" key={key}>
+              <p className="ut-small">{flag.severity} severity · {flag.type?.replaceAll('_',' ')} · {flag.section}</p>
+              <strong>{flag.issue}</strong>
+              <blockquote className="border-l-2 border-border pl-3">{editing ? preview.original : flag.excerpt}</blockquote>
+              <p><b>Recommendation</b> · {flag.suggested_fix}</p>
+              {editing && <>
+                <p>{preview.reason || 'Check this replacement before applying.'}</p>
+                <label className="block">Replacement text
+                  <textarea rows={4} className="block w-full border border-border rounded-lg p-3" value={preview.replacement}
+                    disabled={!!busy} onChange={e => setPreview({...preview,replacement:e.target.value})} />
+                </label>
+              </>}
+              <div className="ut-tools">
+                {editing ? <>
+                  <button className="ut-primary" disabled={!!busy || !preview.replacement.trim() || preview.replacement.trim() === preview.original}
+                    onClick={() => run('apply',[target])}>Accept &amp; save to live article</button>
+                  <button disabled={!!busy} onClick={() => setPreview(null)}>Cancel edit</button>
+                </> : <>
+                  <button className="ut-primary" disabled={blocked} onClick={() => run('preview',[target])}>Preview &amp; edit fix</button>
+                  <button disabled={blocked} onClick={() => run('auto',[target])}>Auto-apply fix</button>
+                </>}
+                <button disabled={!!busy || (!!preview && !editing)} onClick={() => run('dismiss',[target])}>Dismiss without editing</button>
+              </div>
+              {reports[key] && <p role="alert" className="ut-error">{reports[key]}</p>}
+            </article>;
+          })}
+          {reviewData && !flags.length && <p>No open issues.</p>}
+        </>}
+      </section>;
+    })}
+  </div>;
 }

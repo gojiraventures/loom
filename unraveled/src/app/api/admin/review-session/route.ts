@@ -7,6 +7,7 @@
  *
  * Reject:  marks the session as failed so it no longer appears in pending queue.
  */
+import { requireAdmin } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { getFindingsBySession, getFindingsByTopic } from '@/lib/research/storage/findings';
@@ -20,6 +21,8 @@ import type { AgentFinding } from '@/lib/research/types';
 export const maxDuration = 120;
 
 export async function POST(req: NextRequest) {
+  const { error } = await requireAdmin();
+  if (error) return error;
   let body: unknown;
   try { body = await req.json(); } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
@@ -108,10 +111,11 @@ export async function POST(req: NextRequest) {
 });
 
   // Mark session complete
-  await supabase
+  const { data: completed } = await supabase
     .from('research_sessions')
     .update({ status: 'complete', completed_at: new Date().toISOString() })
-    .eq('id', sessionId);
+    .eq('id', sessionId).eq('status', 'pending_review').select('id').maybeSingle();
+  if (!completed) return NextResponse.json({error:'Article updated. Check the session before retrying.'},{status:409});
 
   return NextResponse.json({
     ok: true,

@@ -1,4 +1,6 @@
 'use client';
+import { EditorialTab } from '../EditorialTab';
+import { QuickDecision } from './QuickDecision';
 import { References } from './References';
 import { Priorities } from './Priorities';
 import { useEffect, useState } from 'react';
@@ -22,13 +24,13 @@ const button =
 function destination(r: Row) {
   if (r.platform)
     return '/admin/distribution/content?topic=' + encodeURIComponent(r.topic) + '&piece=' + r.id;
-  if (r.full_name || r.name) return '/admin/knowledge?name=' + encodeURIComponent(r.full_name || r.name);
+  if (r.full_name || r.name) return '/admin/library/people?name=' + encodeURIComponent(r.full_name || r.name);
   if (r.job_type || r.session_id || r.status === 'pending_review')
     return '/admin/research/projects?session=' + (r.session_id || r.id);
   if (r.updated_at) return '/admin/editorial/articles/' + encodeURIComponent(r.topic);
   return '/admin/research/projects?lead=' + r.id;
 }
-function Citation({ row, refresh }: { row: Row; refresh: () => void }) {
+function Citation({ row, refresh }: { row: Row; refresh: (action: string) => void }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -42,7 +44,7 @@ function Citation({ row, refresh }: { row: Row; refresh: () => void }) {
         body: JSON.stringify({ id: row.id, action, reviewer_note: note, previous: row.reviewer_note }),
       });
       if (!response.ok || !(await response.json()).ok) throw Error();
-      refresh();
+      refresh(action);
     } catch {
       setError('Decision not confirmed. Refresh to verify or retry.');
       setBusy(false);
@@ -61,7 +63,7 @@ function Citation({ row, refresh }: { row: Row; refresh: () => void }) {
           Inspect DOI ↗
         </a>
       )}
-      <p>{row.claim_text}</p>
+      <p className="max-h-32 overflow-y-auto">{row.claim_text}</p>
       <p>
         {row.resolved_title} ·{' '}
         {/^https?:\/\//i.test(row.citation_raw) ? (
@@ -81,14 +83,11 @@ function Citation({ row, refresh }: { row: Row; refresh: () => void }) {
           aria-label="Evidence or reason"
           className="border border-border rounded p-2 w-full"
           value={note}
-          placeholder="Source, supporting passage, correction needed or reason to ignore"
+          placeholder="Enter evidence or a reason to ignore"
           onChange={(e) => setNote(e.target.value)}
         />
       )}
-      <div className="flex flex-wrap gap-2">
-        <a className={button} href={destination(row)}>
-          Inspect investigation
-        </a>
+      <div className="ut-tools">
         {(row.reviewed
           ? ['Reopen']
           : [
@@ -107,6 +106,7 @@ function Citation({ row, refresh }: { row: Row; refresh: () => void }) {
           </button>
         ))}
       </div>
+      <a className="ut-small underline" href={destination(row)}>Inspect investigation →</a>
       {error && (
         <p role="alert" className="text-red-700">
           {error}
@@ -204,7 +204,7 @@ function List({
           </a>
         )}
       </div>
-      {outcome && <p role="status">{outcome}</p>}
+      {outcome && <p className="rounded-lg bg-ground-lighter p-3 text-sm" role="status">{outcome}</p>}
       {!preview && id === 'citations' && selected.length > 0 && (
         <div className="ut-tools">
           <input
@@ -238,8 +238,13 @@ function List({
             const date = r.reviewed_at || r.published_at || r.updated_at || r.created_at;
             return (
               <article key={r.id || r.topic} className="border-t border-border pt-3 text-sm break-words">
-                {!preview && r.citation_raw !== undefined ? (
-                  <fieldset disabled={saving}>
+                {preview && id === 'citations' ? (
+                  <Citation row={r} refresh={action => {
+                    setOutcome(action === 'Save evidence' ? 'Evidence saved. Issue remains open.' : 'Decision saved. Issue closed.');
+                    refresh();
+                  }} />
+                ) : !preview && r.citation_raw !== undefined ? (
+                  <fieldset className="min-w-0" disabled={saving}>
                     {id === 'citations' && (
                       <label className="ut-small flex gap-2 mb-2">
                         <input
@@ -264,24 +269,29 @@ function List({
                   </fieldset>
                 ) : (
                   <>
-                    <a
+                    {id === 'leads' ? <strong>{label}</strong> : <a
                       className={preview ? 'line-clamp-2 hover:underline' : 'font-semibold hover:underline'}
                       href={r.citation_raw !== undefined ? workUrl(id) : destination(r)}
                     >
                       {label}
-                    </a>
+                    </a>}
                     <p className="text-xs mt-1 text-text-secondary">
                       {[
-                        r.platform,
+                        r.platform, r.content_type?.replaceAll('_', ' '),
                         r.citation_raw !== undefined
                           ? citationState(r)
-                          : editorialLabel(r.stage || r.status || (id === 'articles' ? 'draft' : '')),
+                          : editorialLabel(r.stage || r.status || (id === 'articles' ? 'draft' : '')).replaceAll('_', ' '),
                         date && new Date(date).toLocaleDateString(),
                       ]
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
-                    {!preview && (
+                    {section === 0 ? (
+                      <QuickDecision kind={id} row={r} href={destination(r)} done={message => {
+                        setOutcome(message);
+                        refresh();
+                      }} />
+                    ) : !preview && (
                       <div className="my-3 space-y-2">
                         <p>
                           {r.job_type && (
@@ -337,24 +347,26 @@ export function CommandCenterView() {
       <header>
         <h1 className="text-3xl tracking-tight font-semibold">Today</h1>
         <p className="mt-2 text-sm text-text-secondary">
-          Start with the urgent items below. Other queues are grouped by status.
+          Act on a card here. Open its heading for the full queue.
         </p>
         <button className={button + ' mt-4'} onClick={() => location.reload()}>
           Refresh
         </button>
       </header>
+
+      <QueueSection name={sections[0]} index={0} />
       <Priorities />
-      {sections.map((name, i) => (
-        <QueueSection key={name} name={name} index={i} />
+      {sections.slice(1).map((name, i) => (
+        <QueueSection key={name} name={name} index={i + 1} />
       ))}
     </div>
   );
 }
 
 function QueueSection({ name, index }: { name: string; index: number }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(index === 0);
   return (
-    <details className="ut-panel" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details open={open} className="ut-panel" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer text-lg font-semibold py-1">
             <span
               className={
@@ -363,8 +375,9 @@ function QueueSection({ name, index }: { name: string; index: number }) {
             />
             {name}
       </summary>
-      {open && (
-          <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+      {(open || index === 0) && (
+          <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3 items-start">
+            {index === 0 && <div className="lg:col-span-2 2xl:col-span-3"><EditorialTab compact /></div>}
             {(Object.keys(queues) as Queue[])
               .filter((k) => queues[k][0] === index)
               .map((k) => (
@@ -399,7 +412,7 @@ export function WorkPage() {
     >
       <div className="max-w-4xl mx-auto py-8 px-5 space-y-5">
         <a className="text-sm" href="/admin/command-center">
-          Command Center / {sections[queues[key][0]]}
+          Today / {sections[queues[key][0]]}
         </a>
         <h1 className="font-semibold text-2xl">
           {graph ? 'Entity and relationship review' : queues[key][1]}

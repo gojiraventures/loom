@@ -471,7 +471,7 @@ function GenerateView() {
                         disabled={action==='running QA…'||action==='fixing…'}
                         className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest px-2 py-1 border border-sky-400/40 text-sky-400 hover:bg-sky-400/10 rounded transition-colors disabled:opacity-40"
                       >
-                        Fix
+                        Fix &amp; save draft
                       </button>
                     </div>
                   </div>

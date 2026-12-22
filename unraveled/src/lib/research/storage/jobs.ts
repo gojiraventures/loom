@@ -191,7 +191,7 @@ export async function approveJob(jobId: string): Promise<void> {
       updated_at: new Date().toISOString(),
     })
     .eq('id', jobId)
-    .eq('status', 'awaiting_approval');
+    .eq('status', 'awaiting_approval').select('id').single();
   if (error) throw new Error(`approveJob: ${error.message}`);
 }
 

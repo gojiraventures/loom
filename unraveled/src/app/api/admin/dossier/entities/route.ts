@@ -1,3 +1,4 @@
+import { requireAdmin } from '@/lib/auth';
 /**
  * GET  /api/admin/dossier/entities?session_id=...
  *   Returns people and institutions extracted from a research session.
@@ -118,10 +119,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json() as { type: 'person' | 'institution'; id: string; action: 'draft' | 'publish' | 'skip' };
+  const { error: authError } = await requireAdmin();
+  if (authError) return authError;
+  const body = await req.json() as { expected?: string; type: 'person' | 'institution'; id: string; action: 'draft' | 'publish' | 'skip' };
   const { type, id, action } = body;
 
-  if (!type || !id || !action) {
+  if (!['person','institution'].includes(type) || !id || !['draft','publish','skip'].includes(action)) {
     return NextResponse.json({ error: 'type, id, and action are required' }, { status: 400 });
   }
 
@@ -129,11 +132,10 @@ export async function POST(req: NextRequest) {
   const newStatus = action === 'publish' ? 'published' : action === 'draft' ? 'draft' : 'archived';
   const table = type === 'person' ? 'people' : 'institutions';
 
-  const { error } = await supabase
-    .from(table)
-    .update({ status: newStatus, updated_at: new Date().toISOString() })
-    .eq('id', id);
-
+  let change = supabase.from(table).update({ status: newStatus, updated_at: new Date().toISOString() }).eq('id', id);
+  if (body.expected) change = change.eq('status', body.expected).or('research_state.is.null,research_state.neq.running');
+  const { data, error } = await change.select('id').maybeSingle();
+  if (!error && !data) return NextResponse.json({error:'Profile changed. Refresh before continuing.'},{status:409});
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true, status: newStatus });
 }

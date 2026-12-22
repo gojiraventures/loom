@@ -350,3 +350,16 @@
     display: none;
   }
 }
+
+@media (max-width: 1150px) {
+  .ut-profile-row {
+    flex-direction: column;
+  }
+}
+.ut-console .ut-tools .ut-primary:not(:disabled) {
+  background-color: #16554f;
+  color: white;
+}
+.ut-console .ut-tools .ut-primary:not(:disabled):hover {
+  background-color: #103f3a;
+}

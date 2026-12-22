@@ -23,6 +23,8 @@ export async function GET(req: Request) {
     if (!article) throw Error();
     const x = piece.platform === 'x';
     const images = (await selectedImageUrls(db, id, true)).slice(0, x ? 1 : undefined);
+    if (piece.platform === 'instagram' && !images.length)
+      return Response.json({ error: 'Select an Instagram image before approval.' }, { status: 422 });
     const scheduled = x
       ? planXPosts(piece, 'scheduled', article.slug)
       : [bufferCaption(piece, articleUrlFor(article.slug, piece.topic))];
