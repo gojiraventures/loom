@@ -20,7 +20,7 @@ const CREDIT_BLOCKS = [
   },
   {
     platform: 'X / Twitter',
-    content: `Source: @unraveledtruth\nunraveledtruth.com`,
+    content: `Source: @UnraveledTruth_\nunraveledtruth.com`,
   },
   {
     platform: 'Instagram Caption',
