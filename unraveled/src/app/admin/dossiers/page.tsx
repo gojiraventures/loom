@@ -55,35 +55,6 @@ function computeListReadiness(d: Dossier, pendingCount: number): ReadinessChip[]
   ];
 }
 
-function ReadinessChips({ chips }: { chips: ReadinessChip[] }) {
-  const failing = chips.filter((c) => c.pass === false).map((c) => c.label);
-  return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-      {chips.map((c) => (
-        <span
-          key={c.label}
-          style={{
-            fontFamily: 'var(--font-mono)',
-            fontSize: '8px',
-            color: c.pass === true
-              ? 'var(--status-complete)'
-              : c.pass === false
-                ? 'var(--status-failed)'
-                : 'var(--color-text-tertiary)',
-          }}
-        >
-          {c.pass === true ? '✓' : c.pass === false ? '✕' : '–'} {c.label}
-        </span>
-      ))}
-      {failing.length > 0 && (
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: '8px', color: 'var(--color-text-tertiary)' }}>
-          · Needs: {failing.join(', ')}
-        </span>
-      )}
-    </div>
-  );
-}
-
 // ── List page ────────────────────────────────────────────────────────────────
 
 type FilterStatus = 'all' | 'published' | 'unpublished' | 'needs_review';
@@ -92,6 +63,7 @@ type SortBy = 'unpublished' | 'oldest' | 'title';
 export default function DossiersListPage() {
   const [dossiers, setDossiers] = useState<Dossier[]>([]);
   const [pendingEnhancements, setPendingEnhancements] = useState<Record<string, number>>({});
+  const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterStatus>('all');
   const [sortBy, setSortBy] = useState<SortBy>('unpublished');
   const [loading, setLoading] = useState(true);
@@ -103,23 +75,12 @@ export default function DossiersListPage() {
     try {
       // Complete, uncapped list — the single source of truth for what exists.
       const dossiersRes = await fetch('/api/admin/dossiers');
-      const dossiersData = await dossiersRes.json() as { dossiers?: Dossier[]; error?: string };
+      const dossiersData = await dossiersRes.json() as { dossiers?: Dossier[]; pending?: Record<string, number>; error?: string };
       if (!dossiersRes.ok) throw new Error(dossiersData.error ?? 'Failed to load dossiers');
       setDossiers(dossiersData.dossiers ?? []);
 
-      // Sessions are only consulted for the "pending enhancement review" badge —
-      // recency-capped here is fine since it only affects a secondary annotation,
-      // never which topics appear in the list.
-      const sessRes = await fetch('/api/admin/sessions');
-      const sessData = await sessRes.json() as { sessions?: Array<{
-        topic: string; status: string; session_type: string;
-      }> };
-      const enhMap: Record<string, number> = {};
-      for (const s of sessData.sessions ?? []) {
-        if (s.session_type === 'enhancement' && s.status === 'pending_review') {
-          enhMap[s.topic] = (enhMap[s.topic] ?? 0) + 1;
-        }
-      }
+      if (dossiersData.pending == null) throw Error('Review counts unavailable. Refresh to retry.');
+      const enhMap = dossiersData.pending;
       setPendingEnhancements(enhMap);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -130,7 +91,8 @@ export default function DossiersListPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const filtered = dossiers
+  const matching = dossiers.filter(d => [d.title,d.topic,d.slug].some(t => t?.toLowerCase().includes(search.trim().toLowerCase())));
+  const filtered = matching
     .filter((d) => {
       if (filter === 'published')    return d.published;
       if (filter === 'unpublished')  return !d.published;
@@ -146,7 +108,7 @@ export default function DossiersListPage() {
       return a.title.localeCompare(b.title);
     });
 
-  const totalPending = Object.values(pendingEnhancements).reduce((a, b) => a + b, 0);
+  const totalPending = dossiers.reduce((n, d) => n + (pendingEnhancements[d.topic] || 0), 0);
 
   return (
     <div data-theme="light">
@@ -163,12 +125,9 @@ export default function DossiersListPage() {
           {/* Header */}
           <div className="flex items-center justify-between mb-6">
             <div>
-              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '9px', color: 'var(--color-text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '4px' }}>
-                Content
-              </div>
               <h1 className="font-serif text-2xl text-text-primary">All articles</h1>
               <p style={{ fontFamily: 'var(--font-sans)', fontSize: '13px', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
-                {loading ? '…' : `${dossiers.length} dossiers`}
+                {loading ? '…' : `${dossiers.length} articles`}
                 {!loading && dossiers.filter((d) => d.published).length > 0 && (
                   <span style={{ color: 'var(--status-complete)', marginLeft: '6px' }}>
                     · {dossiers.filter((d) => d.published).length} published
@@ -202,66 +161,26 @@ export default function DossiersListPage() {
             </div>
           )}
 
-          {/* Filter + Sort bar */}
-          {!loading && dossiers.length > 0 && (
-            <div className="flex items-center justify-between mb-4">
-              {/* Filter pills */}
-              <div className="flex border-b border-border">
-                {([
-                  ['all',          'All',          dossiers.length],
-                  ['published',    'Published',    dossiers.filter((d) => d.published).length],
-                  ['unpublished',  'Unpublished',  dossiers.filter((d) => !d.published).length],
-                  ['needs_review', 'Needs Review', totalPending],
-                ] as const).map(([f, label, count]) => (
-                  <button
-                    key={f}
-                    onClick={() => setFilter(f)}
-                    style={{
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '9px',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.06em',
-                      padding: '8px 14px',
-                      borderBottom: '2px solid',
-                      marginBottom: '-1px',
-                      background: 'transparent',
-                      cursor: 'pointer',
-                      transition: 'color 0.15s',
-                      borderBottomColor: filter === f ? (f === 'needs_review' ? 'var(--status-running)' : 'var(--color-gold)') : 'transparent',
-                      color: filter === f ? (f === 'needs_review' ? 'var(--status-running)' : 'var(--color-gold)') : 'var(--color-text-tertiary)',
-                    }}
-                  >
-                    {label} <span style={{ opacity: 0.6, fontSize: '8px' }}>({count})</span>
-                  </button>
-                ))}
+          {!loading && !error && (
+            <div className="ut-panel space-y-3 mb-4">
+              <div className="ut-tools">
+                <input type="search" value={search} onChange={e => setSearch(e.target.value)}
+                  placeholder="Search title, topic or slug" aria-label="Search articles" className="flex-1"/>
+                <select aria-label="Sort articles" value={sortBy} onChange={e => setSortBy(e.target.value as SortBy)}>
+                  <option value="unpublished">Unpublished first</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="title">Title A–Z</option>
+                </select>
               </div>
-
-              {/* Sort */}
-              <div className="flex items-center gap-2">
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)' }}>
-                  Sort:
-                </span>
-                {([['unpublished', 'Unpublished first'], ['oldest', 'Oldest first'], ['title', 'A–Z']] as const).map(([val, lbl]) => (
-                  <button
-                    key={val}
-                    onClick={() => setSortBy(val)}
-                    style={{
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '9px',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.06em',
-                      padding: '3px 8px',
-                      border: '1px solid',
-                      background: 'transparent',
-                      cursor: 'pointer',
-                      transition: 'color 0.15s',
-                      borderColor: sortBy === val ? 'var(--color-gold)' : 'var(--color-border)',
-                      color: sortBy === val ? 'var(--color-gold)' : 'var(--color-text-tertiary)',
-                    }}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+              <div className="ut-tools">
+                {([
+                  ['all','All',matching.length],
+                  ['published','Published',matching.filter(d => d.published).length],
+                  ['unpublished','Unpublished',matching.filter(d => !d.published).length],
+                  ['needs_review','Needs review',matching.filter(d => pendingEnhancements[d.topic] > 0).length],
+                ] as const).map(([value,label,count]) =>
+                  <button key={value} aria-pressed={value === filter} onClick={() => setFilter(value)}>{label} ({count})</button>
+                )}
               </div>
             </div>
           )}
@@ -280,113 +199,40 @@ export default function DossiersListPage() {
           {!loading && !error && dossiers.length === 0 && (
             <div style={{ border: '1px solid var(--color-border)', borderRadius: '3px', padding: '48px', textAlign: 'center' }}>
               <p style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--color-text-tertiary)' }}>
-                No completed research yet. Launch a session from the Research Studio.
+                No completed research yet. Launch a session from the Investigations.
               </p>
             </div>
           )}
           {!loading && !error && filtered.length === 0 && dossiers.length > 0 && (
             <p style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--color-text-tertiary)' }}>
-              No dossiers match this filter.
+              No articles match. Try another title or clear the filters.
             </p>
           )}
 
           {/* Dossier cards */}
           {!loading && !error && (
-            <div className="space-y-px">
+            <div className="space-y-2">
               {filtered.map((d) => {
                 const chips = computeListReadiness(d, pendingEnhancements[d.topic] ?? 0);
-                const passCount = chips.filter((c) => c.pass === true).length;
-                const failCount = chips.filter((c) => c.pass === false).length;
-                const isReady = failCount === 0;
+                const missing = chips.filter(c => c.pass === false && c.label !== 'Review').map(c => c.label);
                 const pendingCount = pendingEnhancements[d.topic] ?? 0;
 
                 return (
-                  <Link
-                    key={d.topic}
-                    href={`/admin/editorial/articles/${encodeURIComponent(d.topic)}`}
-                    style={{
-                      display: 'block',
-                      border: '1px solid var(--color-border)',
-                      background: 'var(--color-ground-light)',
-                      padding: '14px 16px',
-                      textDecoration: 'none',
-                      transition: 'background 0.1s',
-                    }}
-                    onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--color-ground-lighter)'; }}
-                    onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--color-ground-light)'; }}
-                  >
-                    <div className="flex items-start justify-between gap-4">
-                      {/* Left: title + meta */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap mb-1">
-                          {/* Published indicator */}
-                          <span
-                            style={{
-                              width: '6px',
-                              height: '6px',
-                              borderRadius: '50%',
-                              flexShrink: 0,
-                              background: d.published ? 'var(--status-complete)' : 'var(--color-text-tertiary)',
-                              opacity: d.published ? 1 : 0.3,
-                              display: 'inline-block',
-                            }}
-                          />
-                          <span style={{ fontFamily: 'var(--font-serif)', fontSize: '15px', color: 'var(--color-text-primary)', fontWeight: 500 }}>
-                            {d.title}
-                          </span>
-                          {pendingCount > 0 && (
-                            <StatusBadge status="needs_review" label={`${pendingCount} pending review`} />
-                          )}
-                          {d.featured && (
-                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '8px', color: 'var(--status-running)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>★ Featured</span>
-                          )}
-                        </div>
-                        {/* Readiness chips */}
-                        <ReadinessChips chips={chips} />
-                        {/* Topic slug */}
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '8px', color: 'var(--color-text-tertiary)', marginTop: '4px' }}>
-                          {d.topic}{d.slug && d.slug !== d.topic ? ` · /${d.slug}` : ''}
-                        </div>
-                      </div>
-
-                      {/* Right: status + score ring */}
-                      <div className="flex flex-col items-end gap-1.5 shrink-0">
-                        {d.published ? (
-                          <StatusBadge status="published" />
-                        ) : (
-                          <StatusBadge status="draft" label={d.stage?.replaceAll('_',' ')||'Draft'} />
-                        )}
-                        {/* Readiness fraction */}
-                        <span
-                          style={{
-                            fontFamily: 'var(--font-mono)',
-                            fontSize: '9px',
-                            color: isReady ? 'var(--status-complete)' : 'var(--status-failed)',
-                          }}
-                        >
-                          {passCount}/{chips.filter((c) => c.pass !== null).length} ready
-                        </span>
-                        {d.published && d.published_at && (
-                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '8px', color: 'var(--color-text-tertiary)' }}>
-                            {new Date(d.published_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                          </span>
-                        )}
-                        {d.published && d.slug && (
-                          <a
-                            href={`/topics/${d.slug}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            style={{ fontFamily: 'var(--font-mono)', fontSize: '9px', color: 'var(--status-complete)', textTransform: 'uppercase', letterSpacing: '0.06em', textDecoration: 'none' }}
-                            onMouseEnter={(e) => { (e.currentTarget as HTMLAnchorElement).style.textDecoration = 'underline'; }}
-                            onMouseLeave={(e) => { (e.currentTarget as HTMLAnchorElement).style.textDecoration = 'none'; }}
-                          >
-                            View →
-                          </a>
-                        )}
-                      </div>
+                  <article key={d.topic} className="ut-panel flex flex-wrap items-center gap-3">
+                    <div className="flex-1 min-w-[min(100%,16rem)]">
+                      <Link className="font-semibold" href={`/admin/editorial/articles/${encodeURIComponent(d.topic)}`}>
+                        {d.title}
+                      </Link>
+                      <p className="ut-small mt-1">{d.slug ? '/' + d.slug : d.topic}{d.featured && ' · Featured'}</p>
+                      {!!missing.length && <p className="text-sm text-amber-800">Missing · {missing.join(', ')}</p>}
+                      {pendingCount > 0 && <p className="text-sm">{pendingCount} pending review {pendingCount === 1 ? 'batch' : 'batches'}</p>}
                     </div>
-                  </Link>
+                    <div className="ut-tools">
+                      {d.published ? <StatusBadge status="published"/> : <StatusBadge status="draft" label={d.stage?.replaceAll('_',' ') || 'Draft'}/>}
+                      {d.published && d.published_at && <span className="ut-small">{new Date(d.published_at).toLocaleDateString()}</span>}
+                      {d.published && d.slug && <a target="_blank" rel="noopener noreferrer" href={'/topics/' + d.slug}>View live ↗</a>}
+                    </div>
+                  </article>
                 );
               })}
             </div>

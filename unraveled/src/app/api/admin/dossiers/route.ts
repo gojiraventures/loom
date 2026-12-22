@@ -22,5 +22,14 @@ export async function GET() {
     .order('updated_at', { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ dossiers: data ?? [] });
+  const pending: Record<string, number> = Object.create(null);
+  for (let start = 0; ; start += 500) {
+    const {data: sessions, error: unavailable} = await supabase.from('research_sessions')
+      .select('topic').eq('session_type','enhancement').eq('status','pending_review')
+      .order('id').range(start,start+499);
+    if (unavailable || !sessions) return NextResponse.json({dossiers:data ?? [],pending:null});
+    for (const session of sessions) pending[session.topic] = (pending[session.topic] || 0) + 1;
+    if (sessions.length < 500) break;
+  }
+  return NextResponse.json({ dossiers: data ?? [], pending });
 }

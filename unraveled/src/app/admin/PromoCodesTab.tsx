@@ -34,12 +34,17 @@ export function PromoCodesTab() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  const [changing, setChanging] = useState('');
   async function load() {
     setLoading(true);
-    const res = await fetch('/api/admin/promo-codes');
-    const data = await res.json() as { codes: PromoCode[] };
-    setCodes(data.codes ?? []);
-    setLoading(false);
+    try {
+      const res = await fetch('/api/admin/promo-codes');
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      if (!Array.isArray(data.codes)) throw Error();
+      setCodes(data.codes);
+    } catch { setError('Promo codes unavailable. Refresh to retry.'); }
+    finally { setLoading(false); }
   }
 
   useEffect(() => { load(); }, []);
@@ -49,6 +54,7 @@ export function PromoCodesTab() {
     setError('');
     setSuccess('');
     setCreating(true);
+    try {
 
     const res = await fetch('/api/admin/promo-codes', {
       method: 'POST',
@@ -63,7 +69,7 @@ export function PromoCodesTab() {
     });
 
     const data = await res.json() as { code?: PromoCode; error?: string };
-    setCreating(false);
+
 
     if (!res.ok) {
       setError(data.error ?? 'Failed to create code');
@@ -72,16 +78,25 @@ export function PromoCodesTab() {
 
     setSuccess(`Code "${data.code!.code}" created`);
     setForm({ code: '', description: '', max_uses: '', duration_days: '', expires_at: '' });
-    load();
+    await load();
+    } catch { setError('Creation not confirmed. Refresh before trying again.'); }
+    finally { setCreating(false); }
   }
 
   async function toggleActive(id: string, active: boolean) {
-    await fetch('/api/admin/promo-codes', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, active: !active }),
-    });
-    setCodes((prev) => prev.map((c) => c.id === id ? { ...c, active: !active } : c));
+    if (changing || (active && !confirm('Disable this code for future redemptions?'))) return;
+    setChanging(id);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await fetch('/api/admin/promo-codes', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, active: !active }),
+      });
+      if (!res.ok || !(await res.json()).ok) throw Error();
+      setCodes(prev => prev.map(c => c.id === id ? { ...c, active: !active } : c));
+    } catch { setError('Change not confirmed. Refresh to check the code.'); }
+    finally { setChanging(''); }
   }
 
   function generateCode() {
@@ -91,14 +106,14 @@ export function PromoCodesTab() {
   }
 
   return (
-    <div className="space-y-10">
+    <div className="ut-promos space-y-8">
 
       {/* Create form */}
       <section>
         <h2 className="font-mono text-[9px] uppercase tracking-widest text-gold mb-6">Create Promo Code</h2>
         <form onSubmit={handleCreate} className="space-y-4 max-w-lg">
           <div className="flex gap-2">
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <label className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary block mb-1">Code</label>
               <input
                 value={form.code}
@@ -129,7 +144,7 @@ export function PromoCodesTab() {
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-3 gap-3">
             <div>
               <label className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary block mb-1">Max uses</label>
               <input
@@ -178,7 +193,8 @@ export function PromoCodesTab() {
 
       {/* Code list */}
       <section>
-        <h2 className="font-mono text-[9px] uppercase tracking-widest text-gold mb-4">All Codes</h2>
+        <h2 className="font-mono text-[9px] uppercase tracking-widest text-gold mb-4">All codes</h2>
+        <button className="ut-btn mb-2" onClick={() => {setError(''); void load();}}>Refresh codes</button>
         {loading ? (
           <p className="font-mono text-[10px] text-text-tertiary">Loading…</p>
         ) : codes.length === 0 ? (
@@ -186,7 +202,7 @@ export function PromoCodesTab() {
         ) : (
           <div className="border border-border divide-y divide-border/40">
             {/* Header */}
-            <div className="grid grid-cols-[140px_1fr_80px_80px_90px_80px_70px] gap-3 px-4 py-2 bg-ground-light/20">
+            <div className="hidden xl:grid grid-cols-[140px_1fr_80px_80px_90px_80px_70px] gap-3 px-4 py-2 bg-ground-light/20">
               {['Code', 'Description', 'Uses', 'Duration', 'Expires', 'Status', ''].map((h) => (
                 <span key={h} className="font-mono text-[7px] uppercase tracking-widest text-text-tertiary">{h}</span>
               ))}
@@ -194,26 +210,29 @@ export function PromoCodesTab() {
             {codes.map((c) => {
               const expired = c.expires_at && new Date(c.expires_at) < new Date();
               return (
-                <div key={c.id} className="grid grid-cols-[140px_1fr_80px_80px_90px_80px_70px] gap-3 px-4 py-3 items-center hover:bg-ground-light/10 transition-colors">
-                  <span className="font-mono text-[11px] text-gold tracking-wider">{c.code}</span>
-                  <span className="text-xs text-text-secondary truncate">{c.description ?? '—'}</span>
+                <div key={c.id} className="grid grid-cols-2 xl:grid-cols-[140px_1fr_80px_80px_90px_80px_70px] gap-3 px-4 py-3 items-center hover:bg-ground-light/10 transition-colors">
+                  <span className="col-span-2 xl:col-span-1 font-semibold text-gold tracking-wider">{c.code}</span>
+                  <span className="col-span-2 xl:col-span-1 text-sm text-text-secondary">{c.description ?? '—'}</span>
                   <span className="font-mono text-[10px] text-text-secondary">
+                    <b className="xl:hidden block">Uses</b>
                     {c.uses_count}{c.max_uses !== null ? `/${c.max_uses}` : ''}
                   </span>
                   <span className="font-mono text-[10px] text-text-secondary">
+                    <b className="xl:hidden block">Duration</b>
                     {c.duration_days ? `${c.duration_days}d` : 'Forever'}
                   </span>
                   <span className={`font-mono text-[10px] ${expired ? 'text-red-400' : 'text-text-tertiary'}`}>
+                    <b className="xl:hidden block">Expires</b>
                     {c.expires_at ? new Date(c.expires_at).toLocaleDateString() : '—'}
                   </span>
                   <span className={`font-mono text-[7px] uppercase tracking-widest border px-1.5 py-0.5 ${badge(c.active && !expired)}`}>
                     {!c.active ? 'Disabled' : expired ? 'Expired' : 'Active'}
                   </span>
                   <button
-                    onClick={() => toggleActive(c.id, c.active)}
+                    disabled={!!changing} aria-label={(c.active ? "Disable " : "Enable ") + c.code} onClick={() => toggleActive(c.id, c.active)}
                     className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary hover:text-gold transition-colors"
                   >
-                    {c.active ? 'Disable' : 'Enable'}
+                    {changing === c.id ? 'Saving…' : c.active ? 'Disable' : 'Enable'}
                   </button>
                 </div>
               );

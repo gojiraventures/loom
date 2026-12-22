@@ -41,8 +41,8 @@ export function QuickDecision({ kind, row, done, href }: {
   const post = kind === 'posts';
   return <div className="space-y-2 mt-2">
     {kind === 'approvals' && <p className="ut-small">Approving completes this step and lets research continue.</p>}
-    {kind === 'leads' && row.angle && <p className="ut-small">{row.angle}</p>}
-    {profile && <p>{row.short_bio || row.extraction_notes || 'No profile text yet.'}</p>}
+    {kind === 'leads' && row.angle && <p className="ut-small max-h-24 overflow-y-auto">{row.angle}</p>}
+    {profile && <p className="max-h-32 overflow-y-auto">{row.short_bio || row.extraction_notes || 'No profile text yet.'}</p>}
     {post && <p className="line-clamp-3">{row.text_content}</p>}
     {post && preview && <PostPreview key={id + row.updated_at} id={id} revision={row.updated_at} platform={row.platform} onReady={setReady}/>}
     <div className="ut-tools">
