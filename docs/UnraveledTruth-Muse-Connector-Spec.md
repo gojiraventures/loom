@@ -78,6 +78,20 @@ The generated pieces, ready to design.
 `source_assets` are our approved images — **build the visual from these, do not
 generate a different subject.**
 
+### POST /motion-brief  (for video/reels)
+Body: `{ "piece_id": "uuid" }`. Returns an on-demand shot-by-shot storyboard to
+animate into a reel / motion graphic:
+```json
+{ "piece_id": "uuid", "motion_brief": {
+  "format": "reel", "aspect_ratio": "9:16", "duration_seconds": 12,
+  "scenes": [ { "index": 0, "duration_seconds": 4, "on_screen_text": "verbatim from copy",
+               "visual": "push in on the source image", "motion": "slow zoom" } ],
+  "audio": "low ambient drone (mood only, no spoken claims)",
+  "source_asset_ref": "https://...", "notes": "" } }
+```
+On-screen text is locked to our copy; visuals animate our source image. The
+rendered video **still must pass `/visual-qa`** before posting.
+
 ### POST /visual-qa  (the gate — call before posting)
 Body: `{ "piece_id": "uuid", "asset_url": "https://your-render.png" }`
 (or `"asset_base64": "...", "asset_mime": "image/png"`).

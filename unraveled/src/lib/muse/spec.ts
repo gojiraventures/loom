@@ -49,6 +49,10 @@ publish, or edit content inside UnraveledTruth.**
   on_screen_text, source_assets, article_url }] }. \`on_screen_text.kind\` is
   slides | thread | pullquote | caption — render ONLY these words. \`source_assets\`
   are our approved images — build the visual FROM them, don't invent a subject.
+- \`POST /motion-brief\` { piece_id } → { piece_id, motion_brief }. On-demand
+  shot-by-shot storyboard for a reel / motion graphic: on-screen text locked to
+  our copy, animating our source image, calm editorial motion. Use when making
+  video. The rendered video still must pass /visual-qa before posting.
 - \`POST /visual-qa\` { piece_id, asset_url | asset_base64, asset_mime? } →
   { pass, reasons }. The gate. Post only when pass=true. Fails fabricated/wrong
   subjects, invented or altered on-screen text, off-brand treatments, garbled AI
@@ -127,6 +131,13 @@ export function museOpenApi(): Record<string, unknown> {
             { name: 'limit', in: 'query', schema: { type: 'integer', default: 100, maximum: 200 } },
           ],
           responses: { '200': { description: 'content', content: { 'application/json': { schema: { type: 'object', properties: { topic: { type: 'string' }, article_url: { type: 'string', nullable: true }, count: { type: 'integer' }, pieces: { type: 'array', items: { type: 'object' } } } } } } } },
+        },
+      },
+      '/motion-brief': {
+        post: {
+          summary: 'On-demand reel/motion storyboard for a piece', security: bearer,
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['piece_id'], properties: { piece_id: { type: 'string' } } } } } },
+          responses: { '200': { description: 'brief', content: { 'application/json': { schema: { type: 'object', properties: { piece_id: { type: 'string' }, motion_brief: { type: 'object' } } } } } } },
         },
       },
       '/visual-qa': {
