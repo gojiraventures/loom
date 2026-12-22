@@ -4,6 +4,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { syncAnchorsForTopic } from '@/lib/media/anchor-sync';
 import { isAboutOwnProcess, selfReferenceCount } from '@/lib/research/scope-gate';
+import { autoFixEditorialFlags } from '@/lib/research/editorial/auto-fix';
+
+// Auto-fix triages the QA flags against the final content via the model, which
+// takes a handful of seconds per batch; give the publish request room for it.
+export const maxDuration = 120;
 
 // POST /api/admin/publish  { topic, slug }
 export async function POST(req: NextRequest) {
@@ -53,7 +58,23 @@ export async function POST(req: NextRequest) {
   }
 
   const publishedAt=content.published&&content.published_at?content.published_at:now;
-  const {error}=await saveArticle(supabase,content,{slug:cleanSlug,published:true,published_at:publishedAt});
+
+  // Close the loop: correct the QA panel's confirmed flags on the final content
+  // before it goes live. Independent cross-family triage + fail-closed splice;
+  // best-effort, so a failure never blocks publishing.
+  const changes: Record<string, unknown> = { slug: cleanSlug, published: true, published_at: publishedAt };
+  try {
+    const fix = await autoFixEditorialFlags(topic.trim(), content.synthesized_output, content.editorial_review);
+    if (fix.applied > 0 || fix.dismissed > 0) {
+      changes.synthesized_output = content.synthesized_output;
+      changes.editorial_review = content.editorial_review;
+      console.log(`[publish] editorial auto-fix: ${fix.applied} applied, ${fix.dismissed} dismissed, ${fix.unmatched} unmatched (of ${fix.triaged})`);
+    }
+  } catch (err) {
+    console.warn('[publish] editorial auto-fix failed (non-fatal):', err);
+  }
+
+  const {error}=await saveArticle(supabase,content,changes);
   if(error)return NextResponse.json({error:error.message},{status:error.status});
 
   // Auto-attach anchor media for this topic
