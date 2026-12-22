@@ -30,7 +30,7 @@ export function ShareButtons({ slug, title, placement = 'top' }: Props) {
   const encodedUrl = encodeURIComponent(url);
   const encodedTitle = encodeURIComponent(title);
 
-  const xUrl = `https://twitter.com/intent/tweet?text=${encodedTitle}&url=${encodedUrl}&via=unraveledtruth`;
+  const xUrl = `https://twitter.com/intent/tweet?text=${encodedTitle}&url=${encodedUrl}&via=UnraveledTruth_`;
   const facebookUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`;
   const linkedinUrl = `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`;
 
