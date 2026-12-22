@@ -19,19 +19,26 @@ export async function GET(req: NextRequest) {
   const platform = searchParams.get('platform');
   const status   = searchParams.get('status');
 
+  const calendar = searchParams.get('calendar') === '1';
+  const offset = Number(searchParams.get('offset') ?? 0);
+  if (calendar && (!Number.isSafeInteger(offset) || offset < 0 || topic)) {
+    return NextResponse.json({ error: 'Invalid calendar request' }, { status: 400 });
+  }
   const supabase = createServerSupabaseClient();
   let query = supabase
     .from('social_content_pieces')
-    .select('*')
+    .select('*', calendar ? { count: 'exact' } : {})
     .order('day_offset', { ascending: true })
     .order('sort_order', { ascending: true });
 
+  if (calendar) query = query.not('scheduled_at', 'is', null).order('id').range(offset, offset + 199);
   if (topic)    query = query.eq('topic', topic);
   if (platform) query = query.eq('platform', platform);
   if (status)   query = query.eq('status', status);
 
-  const { data, error } = await query;
+  const { data, count, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (calendar) return NextResponse.json({ pieces: data ?? [], total: count });
   if(topic&&data?.length){
     const {data:checks,error:checkError}=await supabase.from('social_qa_results')
       .select('content_piece_id,result,summary,checked_at,issues').in('content_piece_id',data.map(p=>p.id));

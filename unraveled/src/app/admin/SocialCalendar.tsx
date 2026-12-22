@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { loadCalendar } from './distribution/calendar';
 import { createPortal } from 'react-dom';
 
-interface ScheduledPiece {
+export interface ScheduledPiece {
   id: string;
   topic: string;
   platform: string;
@@ -153,8 +154,9 @@ function PieceTooltip({ tooltip }: { tooltip: TooltipState }) {
 
 export function SocialCalendar() {
   const today = new Date();
-  const [viewYear, setViewYear]   = useState(today.getFullYear());
-  const [viewMonth, setViewMonth] = useState(today.getMonth());
+  const easternDate = today.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const [viewYear, setViewYear]   = useState(Number(easternDate.slice(0, 4)));
+  const [viewMonth, setViewMonth] = useState(Number(easternDate.slice(5, 7)) - 1);
   const [pieces, setPieces]       = useState<ScheduledPiece[]>([]);
   const [loadError,setLoadError]=useState(false);
   const request=useRef(0);
@@ -169,13 +171,8 @@ export function SocialCalendar() {
     const seq=++request.current;
     setLoading(true);setLoadError(false);
     try {
-      const fetches = ['scheduled', 'published'].map(status => {
-        const params = new URLSearchParams({ status });
-        if (platformFilter !== 'all') params.set('platform', platformFilter);
-        return fetch(`/api/admin/social/pieces?${params}`).then(async r=>{if(!r.ok)throw Error();const data=await r.json();if(!Array.isArray(data.pieces))throw Error();return data});
-      });
-      const [sched, pub] = await Promise.all(fetches);
-      if(request.current===seq)setPieces([...sched.pieces,...pub.pieces].filter(p=>p.scheduled_at&&Number.isFinite(Date.parse(p.scheduled_at))));
+      const rows = await loadCalendar(platformFilter);
+      if (request.current === seq) setPieces(rows);
     }catch{if(request.current===seq)setLoadError(true)}
     finally{if(request.current===seq)setLoading(false)}
   }, [platformFilter]);
@@ -216,14 +213,14 @@ export function SocialCalendar() {
     hideTimer.current = setTimeout(() => setTooltip(null), 120);
   }
 
-  const byDate = groupByDate(pieces);
+  const byDate = groupByDate(loading ? [] : pieces);
   const monthKey=viewYear+'-'+String(viewMonth+1).padStart(2,'0');
   const month=Object.entries(byDate).filter(([key])=>key.startsWith(monthKey)).flatMap(([,rows])=>rows).sort((a,b)=>Date.parse(a.scheduled_at)-Date.parse(b.scheduled_at));
   if(loadError)return <button className="ut-error" onClick={loadPieces}>Calendar unavailable · Retry</button>;
 
   const daysInMonth  = getDaysInMonth(viewYear, viewMonth);
   const firstDow     = getFirstDayOfWeek(viewYear, viewMonth);
-  const todayKey     = today.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const todayKey = easternDate;
   const monthName    = new Date(viewYear, viewMonth).toLocaleString('en-US', { month: 'long', year: 'numeric' });
 
   function prevMonth() {
@@ -259,11 +256,11 @@ export function SocialCalendar() {
     <div className="space-y-4">
       {tooltip && <PieceTooltip tooltip={tooltip} />}
 
-      <div className="ut-tools"><button aria-pressed={agenda} onClick={()=>setAgenda(!agenda)}>{agenda?'Hide agenda':'Show agenda'}</button><span className="ut-small">{monthName} · {month.length} dated posts · Eastern time</span></div>
+      <div className="ut-tools"><a href="/admin/work?queue=delivery">Delivery issues</a><button aria-pressed={agenda} onClick={()=>setAgenda(!agenda)}>{agenda?'Hide agenda':'Show agenda'}</button><span className="ut-small">{monthName} · {loading ? 'Loading…' : month.length + ' dated posts'} · Eastern time</span></div>
       {agenda&&<section className="ut-panel space-y-3">{month.map(p=><a key={p.id} className="block border-b border-border pb-2" href={'/admin/distribution/content?topic='+encodeURIComponent(p.topic)+'&piece='+p.id}><strong>{new Date(p.scheduled_at).toLocaleDateString('en-US',{timeZone:'America/New_York'})} · {fmtTime(p.scheduled_at)} · {p.platform}</strong><p>{p.topic} · {p.status}</p></a>)}{!month.length&&!loading&&'No dated posts this month'}</section>}
       {/* Summary strip */}
       <div className="flex items-center gap-4 flex-wrap border border-border bg-ground-light/10 px-4 py-3">
-        <span className="font-mono text-[9px] text-text-tertiary uppercase tracking-widest">All dated posts</span>
+        <span className="font-mono text-[9px] text-text-tertiary uppercase tracking-widest">{platformFilter === 'all' ? 'All dated posts' : PLATFORM_LABEL[platformFilter] + ' · all dates'}</span>
         {loading ? (
           <span className="font-mono text-[9px] text-text-tertiary animate-pulse">Loading...</span>
         ) : (
@@ -281,9 +278,9 @@ export function SocialCalendar() {
             ) : null)}
           </>
         )}
-        <div className="ml-auto flex gap-0 border border-border">
+        <div className="ut-tools">
           {['all', 'x', 'instagram', 'facebook'].map(p => (
-            <button key={p} onClick={() => { setPlatformFilter(p); setSelectedDate(null); }}
+            <button key={p} aria-pressed={platformFilter === p} onClick={() => { setPlatformFilter(p); setSelectedDate(null); }}
               className={`font-mono text-[8px] uppercase tracking-widest px-2 py-1 border-r border-border last:border-r-0 transition-colors ${platformFilter === p ? 'text-gold bg-gold/5' : 'text-text-tertiary hover:text-text-secondary'}`}>
               {p === 'all' ? 'All' : PLATFORM_LABEL[p]}
             </button>
@@ -294,7 +291,7 @@ export function SocialCalendar() {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-4">
         {/* Calendar grid */}
         <div>
           <div className="flex items-center justify-between mb-3">
@@ -328,15 +325,23 @@ export function SocialCalendar() {
               const platforms  = [...new Set(dayPieces.map(p => p.platform))];
 
               return (
-                <div key={dateKey}
+                <div key={dateKey} role="button" tabIndex={0}
+                  aria-label={dateKey + ' · ' + dayPieces.length + ' posts'}
+                  aria-pressed={isSelected}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedDate(isSelected ? null : dateKey);
+                    }
+                  }}
                   onClick={() => setSelectedDate(isSelected ? null : dateKey)}
-                  className={`bg-ground min-h-[72px] p-1.5 cursor-pointer transition-colors hover:bg-ground-light/30 relative
+                  className={`ut-day bg-white min-h-[64px] p-1 sm:p-2 cursor-pointer transition-colors hover:bg-ground-light/30 relative
                     ${isSelected ? 'ring-1 ring-inset ring-gold/60' : ''}
                     ${isToday ? 'bg-gold/3' : ''}
                   `}>
                   <div className={`font-mono text-[9px] mb-1 ${isToday ? 'text-gold font-bold' : 'text-text-tertiary'}`}>
                     {dayNum}
-                    {isToday && <span className="ml-1 text-[7px] text-gold/70">today</span>}
+                    {isToday && <span className="ml-1 text-[7px] text-gold/70"><span className="hidden sm:inline">today</span></span>}
                   </div>
 
                   {platforms.length > 0 && (
@@ -362,7 +367,7 @@ export function SocialCalendar() {
                       onMouseOver={e => { e.stopPropagation(); showTooltip(p, e); }}
                       onMouseLeave={e => { e.stopPropagation(); hideTooltip(); }}
                       onMouseMove={e => { e.stopPropagation(); setTooltip(t => t?.piece.id === p.id ? { ...t, x: e.clientX, y: e.clientY } : t); }}
-                      className={`mt-0.5 font-mono text-[6px] leading-tight px-1 border-l-2 flex items-baseline gap-1 cursor-default hover:opacity-100 opacity-90 ${
+                      className={`ut-calendar-preview mt-0.5 font-mono text-[11px] leading-tight px-1 border-l-2 flex items-baseline gap-1 cursor-default hover:opacity-100 opacity-90 ${
                         p.status === 'published'
                           ? 'border-emerald-400/60 text-emerald-400/80'
                           : p.platform === 'x' ? 'border-sky-400/50 text-sky-400/70'
@@ -375,7 +380,7 @@ export function SocialCalendar() {
                   ))}
 
                   {dayPieces.length > 2 && (
-                    <div className="font-mono text-[6px] text-text-tertiary/50 mt-0.5 pl-1">
+                    <div className="font-mono text-[11px] text-text-tertiary mt-0.5 pl-1">
                       +{dayPieces.length - 2} more
                     </div>
                   )}
@@ -390,7 +395,7 @@ export function SocialCalendar() {
           {!selectedDate ? (
             <div className="flex items-center justify-center h-full min-h-[200px]">
               <p className="font-mono text-[9px] text-text-tertiary/40 text-center px-4">
-                Click a day to see scheduled posts
+                Choose a day to see scheduled and published posts
               </p>
             </div>
           ) : (

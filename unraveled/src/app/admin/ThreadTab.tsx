@@ -895,7 +895,7 @@ function LeadsSection() {
 
                   {/* Lenses + anomaly flags */}
                   <div className="flex flex-wrap gap-2 ml-5">
-                    {lead.suggested_lenses.map((lens) => (
+                    {(lead.suggested_lenses ?? []).map((lens) => (
                       <span key={lens} className={`font-mono text-[8px] ${LENS_COLORS[lens] ?? 'text-text-tertiary'}`}>
                         ◆ {lens}
                       </span>
@@ -951,7 +951,7 @@ function LeadsSection() {
                     )}
 
                     {/* Evidence chain */}
-                    {lead.evidence_chain.length > 0 && (
+                    {(lead.evidence_chain ?? []).length > 0 && (
                       <div>
                         <p className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary mb-2">Evidence Chain</p>
                         <div className="space-y-1">
@@ -970,7 +970,7 @@ function LeadsSection() {
                     )}
 
                     {/* Suggested entities */}
-                    {lead.suggested_entities_to_add.length > 0 && (
+                    {(lead.suggested_entities_to_add ?? []).length > 0 && (
                       <div>
                         <p className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary mb-1">Entities to Add</p>
                         <div className="flex flex-wrap gap-1">

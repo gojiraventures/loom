@@ -21,6 +21,7 @@ export function PostPreview({
 }) {
   const [payload, setPayload] = useState<Payload>();
   const [manual, setManual] = useState(false);
+  const [loaded, setLoaded] = useState<number[]>([]);
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -33,18 +34,25 @@ export function PostPreview({
         if (data.revision !== revision) throw Error('Revision changed. Reload the post.');
         if (c.signal.aborted) return;
         setPayload(data);
-        if (data.live) onReady(revision);
+
       })
       .catch((e) => {
         if (!c.signal.aborted) setFailure(e.message);
       });
     return () => c.abort();
   }, [attempt, id, onReady, revision]);
+  const ready = payload?.live && !failure && loaded.length === payload.images.length;
+  useEffect(() => {
+    onReady(ready ? (manual ? 'manual-' + revision : revision) : '');
+  }, [ready, manual, revision, onReady]);
+
   if (failure)
     return (
       <button
         className="ut-error"
         onClick={() => {
+          setPayload(undefined);
+          setLoaded([]);
           setFailure('');
           setAttempt((a) => a + 1);
         }}
@@ -62,6 +70,7 @@ export function PostPreview({
             src={url}
             alt={payload.alts[i] || 'Selected post image'}
             className="w-full rounded-lg"
+            onLoad={() => setLoaded(prev => prev.includes(i) ? prev : [...prev, i])}
             onError={() => {
               setFailure('Image unavailable');
               onReady('');
@@ -87,30 +96,28 @@ export function PostPreview({
         <div className="ut-tools">
           <button
             aria-pressed={!manual}
-            onClick={() => {
-              setManual(false);
-              onReady(payload.live ? revision : '');
-            }}
+            onClick={() => setManual(false)}
           >
             Preview schedule
           </button>
           <button
             aria-pressed={manual}
-            onClick={() => {
-              setManual(true);
-              onReady(payload.live ? 'manual-' + revision : '');
-            }}
+            onClick={() => setManual(true)}
           >
             Preview Post Now
           </button>
         </div>
       )}
+      <p role="status" className="ut-small">
+        {manual ? 'Post now' : 'Scheduled preview'} · {(manual ? payload.manual : payload.scheduled).length} post(s)
+        {payload.images.length > 0 && ` · ${loaded.length} of ${payload.images.length} images loaded`}
+      </p>
       {(manual ? payload.manual : payload.scheduled).map((text, i) => (
         <article className="space-y-2 border-t border-border pt-2" key={i}>
           <header className="flex gap-2 items-center">
             <b className="rounded-full bg-[#143433] text-white p-2">U</b>
             <strong>Unraveled Truth</strong>
-            <small>{platform.toUpperCase()}</small>
+            <small>{platform.toUpperCase()} · {i + 1} of {(manual ? payload.manual : payload.scheduled).length}</small>
           </header>
           {platform === 'instagram' && media}
           <p className="whitespace-pre-wrap break-words">{text}</p>
