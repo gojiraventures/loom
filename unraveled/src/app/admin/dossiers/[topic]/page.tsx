@@ -143,7 +143,7 @@ const STEPS: { id: WorkshopTab; label: string; group: string; blurb: string }[] 
   { id: 'publish',   label: 'Review & publish',  group: 'Go live',           blurb: 'Check everything is ready, then put the article live.' },
   { id: 'editorial', label: 'Editorial check',   group: 'After publishing',  blurb: 'An AI review of the live article for errors and weak spots. Apply or dismiss each flag.' },
   { id: 'audio',     label: 'Audio',             group: 'After publishing',  blurb: 'A narrated podcast version of the article.' },
-  { id: 'social',    label: 'Social',            group: 'After publishing',  blurb: 'Posts that promote the article. Approve and schedule them in the Social Queue.' },
+  { id: 'social',    label: 'Social',            group: 'After publishing',  blurb: 'Posts that promote the article. Approve and schedule them in the Social content.' },
   { id: 'settings',  label: 'Advanced',          group: 'Advanced',          blurb: 'Hero image prompts for outside tools, and interactive components on the article.' },
 ];
 const ALIASES: Record<string, WorkshopTab> = { overview: 'overview', framing: 'overview', images: 'media', people: 'entities' };
@@ -176,7 +176,7 @@ async function safeJson(res: Response): Promise<Record<string, unknown>> {
 
 // ── Readiness computation ────────────────────────────────────────────────────
 
-type StepState = 'done' | 'todo' | 'optional' | 'locked' | 'loading';
+type StepState = 'done' | 'todo' | 'optional' | 'locked' | 'loading' | 'unavailable';
 
 function computeSteps(
   dossier: Dossier | null,
@@ -452,6 +452,37 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
 
   // ── Data loading ───────────────────────────────────────────────────────────
 
+  const [profilesFailed, setProfilesFailed] = useState(false);
+  const [imagesFailed, setImagesFailed] = useState(false);
+
+  const fetchProfiles = useCallback(async (id: string) => {
+    try {
+      const response = await fetch('/api/admin/dossier/entities?session_id=' + encodeURIComponent(id));
+      if (!response.ok) throw Error();
+      const data: { people: EntityRecord[]; institutions: EntityRecord[] } = await response.json();
+      setEntities({
+        people: data.people.filter(p => p.status !== 'archived'),
+        institutions: data.institutions.filter(i => i.status !== 'archived'),
+      });
+      setProfilesFailed(false);
+    } catch {
+      setProfilesFailed(true);
+    }
+  }, []);
+
+  const reloadImages = useCallback(async () => {
+    try {
+      const response = await fetch('/api/admin/images?topic=' + encodeURIComponent(topic));
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (!Array.isArray(data.images)) throw Error();
+      setImages(data.images);
+      setImagesFailed(false);
+    } catch {
+      setImagesFailed(true);
+    }
+  }, [topic]);
+
   const loadDossier = useCallback(async () => {
     // Only the first load shows the skeleton; reloads after actions update in place.
     if (!dossierLoadedRef.current) setLoading(true);
@@ -484,11 +515,8 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
 
       // Load readiness data in parallel (non-blocking — fine to fail)
       Promise.all([
-        // Images
-        fetch(`/api/admin/images?topic=${encodeURIComponent(topic)}`)
-          .then((r) => r.json())
-          .then((r: { images?: TopicImage[] }) => setImages(r.images ?? []))
-          .catch(() => setImages([])),
+        reloadImages(),
+        sid && fetchProfiles(sid),
         // Audio
         fetch(`/api/admin/audio?topic=${encodeURIComponent(topic)}`)
           .then((r) => r.json())
@@ -502,25 +530,13 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
           .then((r) => r.json())
           .then((r: { pieces?: SocialPiece[] }) => setSocialPieces(r.pieces ?? []))
           .catch(() => setSocialPieces([])),
-        // Entities (if session exists)
-        ...(sid ? [
-          fetch(`/api/admin/dossier/entities?session_id=${sid}`)
-            .then((r) => r.json())
-            .then((r: { people?: EntityRecord[]; institutions?: EntityRecord[] }) => {
-              setEntities({
-                people: (r.people ?? []).filter((p) => p.status !== 'archived'),
-                institutions: (r.institutions ?? []).filter((i) => i.status !== 'archived'),
-              });
-            })
-            .catch(() => setEntities({ people: [], institutions: [] })),
-        ] : [Promise.resolve()]),
       ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, [topic]);
+  }, [topic, reloadImages, fetchProfiles]);
 
   useEffect(() => { loadDossier(); }, [loadDossier]);
 
@@ -860,17 +876,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
 
   // ── Entities actions ───────────────────────────────────────────────────────
 
-  const loadEntities = async () => {
-    if (!sessionId) return;
-    try {
-      const res = await fetch(`/api/admin/dossier/entities?session_id=${sessionId}`);
-      const data = await res.json() as { people?: EntityRecord[]; institutions?: EntityRecord[] };
-      setEntities({
-        people: (data.people ?? []).filter((p) => p.status !== 'archived'),
-        institutions: (data.institutions ?? []).filter((i) => i.status !== 'archived'),
-      });
-    } catch { setEntities({ people: [], institutions: [] }); }
-  };
+  const loadEntities = () => sessionId && fetchProfiles(sessionId);
 
   const extractEntities = async () => {
     if (!sessionId) return;
@@ -1006,12 +1012,6 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   };
 
   // ── Media actions ──────────────────────────────────────────────────────────
-
-  const reloadImages = async () => {
-    const res = await fetch(`/api/admin/images?topic=${encodeURIComponent(topic)}`);
-    const data = await res.json() as { images?: TopicImage[] };
-    setImages(data.images ?? []);
-  };
 
   const searchImages = async () => {
     if (!dossier) return;
@@ -1279,6 +1279,8 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   // ── Steps (computed live) ─────────────────────────────────────────────────
 
   const steps = computeSteps(dossier, entities, images, audioUrl, socialPieces?.length ?? 0, Boolean(sessionId));
+  if (steps && profilesFailed) steps.entities = { state: 'unavailable', note: 'Profile check unavailable' };
+  if (steps && imagesFailed) steps.media = { state: 'unavailable', note: 'Image check unavailable' };
   const nextStep = nextStepId(steps);
   const stepsSettled = steps !== null && !Object.values(steps).some((st) => st.state === 'loading');
 
@@ -1347,7 +1349,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
         <div className="ut-article-layout flex min-h-screen">
           {/* Step rail: the workshop in order */}
           <nav
-            aria-label="Workshop steps"
+            aria-label="Article steps"
             style={{ width: '236px', flexShrink: 0, borderRight: '1px solid var(--color-border)', padding: '24px 14px', position: 'sticky', top: 0, height: '100vh', overflowY: 'auto', background: 'var(--color-ground-light)' }}
           >
             {(() => {
@@ -1358,6 +1360,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                 todo:     { sym: '●', color: 'var(--color-gold)' },
                 optional: { sym: '○', color: 'var(--color-text-tertiary)' },
                 locked:   { sym: '○', color: 'var(--color-border)' },
+                unavailable: { sym: '!', color: 'var(--status-failed)' },
                 loading:  { sym: '…', color: 'var(--color-text-tertiary)' },
               };
               return groups.map((g) => {
@@ -1372,6 +1375,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                     return (
                       <button
                         key={st.id}
+                        aria-current={active ? "step" : undefined}
                         onClick={() => setActiveTab(st.id)}
                         style={{ display: 'flex', gap: '8px', width: '100%', textAlign: 'left', alignItems: 'flex-start', padding: '7px 8px', marginBottom: '2px', borderRadius: '3px', cursor: 'pointer',
                           background: active ? 'var(--color-gold-dim)' : 'transparent', border: `1px solid ${active ? 'var(--color-gold)' : 'transparent'}`, opacity: info.state === 'locked' ? 0.6 : 1 }}
@@ -1412,7 +1416,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
 
             {/* Breadcrumb */}
             <div className="flex items-center gap-2 mb-3" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)' }}>
-              <a href="/admin/editorial/articles" style={{ color: 'var(--color-text-tertiary)', textDecoration: 'none' }}>← Articles</a>
+              <a href="/admin/editorial/articles" style={{ color: 'var(--color-text-tertiary)', textDecoration: 'none' }}>← All articles</a>
             </div>
 
             {/* Title: full width, never squeezed by buttons */}
@@ -1435,7 +1439,38 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
               <button className="ut-primary" onClick={()=>setActiveTab('publish')}>Review &amp; publish</button>
               {dossier.published&&<a href={'/admin/distribution/content?topic='+encodeURIComponent(topic)}>Social content</a>}
             </div>
-            {steps&&<div className="ut-grid">{STEPS.filter(s=>['research','overview','media','entities'].includes(s.id)).map(s=><button key={s.id} className="ut-kpi text-left text-sm" onClick={()=>setActiveTab(s.id)}>{s.label} · {steps[s.id].state}<span className="block ut-small">{steps[s.id].note}</span></button>)}</div>}
+            {(profilesFailed || imagesFailed) && (
+              <div className="ut-error ut-tools mb-3" role="alert">
+                Some checks failed. Previously loaded data may be out of date.
+                {profilesFailed && <button onClick={() => void loadEntities()}>Retry profiles</button>}
+                {imagesFailed && <button onClick={reloadImages}>Retry images</button>}
+              </div>
+            )}
+            {steps && (
+              <section aria-label="Article preparation" className="mb-4">
+                <div className="ut-tools mb-2">
+                  <h2 className="mr-auto font-semibold">Article preparation</h2>
+                  {nextStep && nextStep !== activeTab && (
+                    <button onClick={() => setActiveTab(nextStep)}>
+                      {steps[nextStep].state === 'optional' ? 'Optional' : 'Next'} · {STEPS.find(s => s.id === nextStep)?.label} →
+                    </button>
+                  )}
+                </div>
+                <div className="ut-grid">
+                  {STEPS.filter(s => s.group === 'Before publishing').map(s => {
+                    const { state, note } = steps[s.id];
+                    return (
+                      <button key={s.id} className="ut-kpi text-left text-sm" aria-pressed={activeTab === s.id}
+                        onClick={() => setActiveTab(s.id)}>
+                        <b>{s.label}</b>
+                        <span className="block mt-1">{state === 'todo' ? 'Needs attention' : state === 'done' ? 'Complete' : state === 'loading' ? 'Checking…' : state === 'optional' ? 'Optional' : 'Unavailable'}</span>
+                        {note && <span className="block ut-small">{note}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
             <VersionHistory key={topic+dossier.revision+(dossier.editorial_review?.decisions?.length??0)} topic={topic} current={{...dossier,revision:undefined}} decisions={dossier.editorial_review?.decisions} revision={dossier.revision} />
 
             {/* Step intro */}
@@ -1470,7 +1505,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
               const recommended: { id: WorkshopTab; label: string; ok: boolean; note?: string }[] = [
                 { id: 'overview', label: 'Driving question and summary written', ok: steps.overview.state === 'done', note: steps.overview.note },
                 { id: 'media', label: 'Hero image chosen', ok: steps.media.state === 'done', note: steps.media.note },
-                { id: 'entities', label: 'People & groups reviewed', ok: steps.entities.state !== 'todo', note: steps.entities.note },
+                { id: 'entities', label: 'People & groups reviewed', ok: steps.entities.state === 'done', note: steps.entities.note },
               ];
               const requiredOk = required.every((r) => r.ok);
               const row = (r: { id: WorkshopTab; label: string; ok: boolean; note?: string }, kind: 'required' | 'recommended') => (

@@ -29,22 +29,22 @@ export async function GET(req: NextRequest) {
 
   // Entity links use the dossier ID, while the editor passes the research
   // session ID. Resolve the article before loading its linked profiles.
-  const { data: session } = await supabase
+  const { data: session, error: sessionError } = await supabase
     .from('research_sessions')
     .select('topic')
     .eq('id', sessionId)
     .maybeSingle();
-  const { data: dossier } = session?.topic
+  const { data: dossier, error: dossierError } = session?.topic
     ? await supabase
         .from('topic_dossiers')
         .select('id')
         .eq('topic', session.topic)
         .maybeSingle()
-    : { data: null };
+    : { data: null, error: null };
   const dossierId = dossier?.id;
 
   // People: created by this session (source_session_id) OR linked via people_topics
-  const [{ data: stubPeople }, { data: linkedPeople }] = await Promise.all([
+  const [{ data: stubPeople, error: stubPeopleError }, { data: linkedPeople, error: linkedPeopleError }] = await Promise.all([
     supabase
       .from('people')
       .select('id, full_name, slug, status, credibility_tier, short_bio, extraction_notes, key_positions, research_state, research_error, research_started_at')
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
   ]);
 
   // Institutions: created by this session OR linked via institution_topics
-  const [{ data: stubInstitutions }, { data: linkedInstitutions }] = await Promise.all([
+  const [{ data: stubInstitutions, error: stubInstitutionsError }, { data: linkedInstitutions, error: linkedInstitutionsError }] = await Promise.all([
     supabase
       .from('institutions')
       .select('id, name, slug, status, institution_type, short_bio, extraction_notes, research_state, research_error, research_started_at')
@@ -66,6 +66,11 @@ export async function GET(req: NextRequest) {
       .select('role, context, institution:institution_id(id, name, slug, status, institution_type, short_bio, research_state, research_error, research_started_at)')
       .eq('topic_id', dossierId ?? sessionId),
   ]);
+
+  if (sessionError || dossierError || stubPeopleError || linkedPeopleError ||
+      stubInstitutionsError || linkedInstitutionsError) {
+    return NextResponse.json({ error: 'Profile review unavailable' }, { status: 503 });
+  }
 
   // Merge: stub records + linked records (dedupe by id)
   const peopleMap = new Map<string, Record<string, unknown>>();

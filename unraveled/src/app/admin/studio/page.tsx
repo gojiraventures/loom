@@ -486,7 +486,7 @@ function PreviewList({ label, items, tone }: { label: string; items: unknown; to
 function ApprovalPreview({ job, topic }: { job: ResearchJob; topic: string }) {
   const o = (job.output_data ?? {}) as Record<string, unknown>;
   const draftLink = (
-    <a href={`/admin/dossiers/${encodeURIComponent(topic)}`} target="_blank" rel="noopener noreferrer"
+    <a href={`/admin/editorial/articles/${encodeURIComponent(topic)}`} target="_blank" rel="noopener noreferrer"
       className="font-mono text-[var(--admin-label-sm)] text-gold hover:underline">Read the draft ↗</a>
   );
 
@@ -714,7 +714,7 @@ function SessionDetailPanel({
       {/* Backdrop — click to close */}
       <div className="fixed inset-0 bg-black/30 z-40" onClick={onClose} />
       {/* Slide-in drawer so the panel is always visible on click, regardless of scroll */}
-      <aside className="fixed right-0 top-0 h-screen w-[780px] max-w-[92vw] overflow-y-auto bg-ground border-l border-border z-50 shadow-2xl">
+      <aside aria-label="Investigation details" className="fixed right-0 top-0 h-screen w-[780px] max-w-[92vw] overflow-y-auto bg-ground border-l border-border z-50 shadow-2xl">
       {/* Header */}
       <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
@@ -733,13 +733,14 @@ function SessionDetailPanel({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <a
-            href={`/admin/dossiers/${encodeURIComponent(session.topic)}`}
+            href={`/admin/editorial/articles/${encodeURIComponent(session.topic)}`}
             className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-gold/70 hover:text-gold border border-gold/20 hover:border-gold/40 px-2 py-1 rounded transition-colors"
           >
             Article →
           </a>
           <button
             onClick={onClose}
+            aria-label="Close investigation"
             className="text-text-tertiary hover:text-text-primary transition-colors text-base px-1"
           >
             ✕
@@ -748,6 +749,24 @@ function SessionDetailPanel({
       </div>
 
       <div className="p-5 space-y-5">
+        {ready && (
+          <section className="ut-panel space-y-2" aria-label="Investigation progress">
+            <h2>Next step</h2>
+            {sessionJobs.some(j => j.status === 'failed') ? (
+              <p>Review failed steps in the timeline below before retrying.</p>
+            ) : sessionJobs.some(j => j.status === 'awaiting_approval') ? (
+              <p>Review pending approvals in the timeline below.</p>
+            ) : session.status === 'complete' ? (
+              <a className="underline" href={`/admin/editorial/articles/${encodeURIComponent(session.topic)}`}>
+                Review evidence and prepare the article →
+              </a>
+            ) : session.status === 'pending_review' ? (
+              <p>Check the findings, then review this investigation below.</p>
+            ) : (
+              <p>Check progress and dependencies in the timeline below.</p>
+            )}
+          </section>
+        )}
         {panel}
         {/* Phase timeline */}
         {ready&&<div>
@@ -1270,7 +1289,7 @@ export default function StudioPage() {
   }
   for (const p of pendingEntities) {
     needsYou.push({
-      key: `e-${p.session_id}`, href: `/admin/dossiers/${encodeURIComponent(p.topic)}?tab=entities`,
+      key: `e-${p.session_id}`, href: `/admin/editorial/articles/${encodeURIComponent(p.topic)}?tab=entities`,
       title: p.title || p.topic, tone: 'text-teal-400',
       what: `Approve ${p.count} entit${p.count === 1 ? 'y' : 'ies'}`,
       since: p.since,
@@ -1563,7 +1582,7 @@ export default function StudioPage() {
                 <div className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">{s.topic}</div>
                 <div className="flex items-center gap-2 mt-1">
                   <a
-                    href={`/admin/dossiers/${encodeURIComponent(s.topic)}`}
+                    href={`/admin/editorial/articles/${encodeURIComponent(s.topic)}`}
                     onClick={(e) => e.stopPropagation()}
                     className="font-mono text-[var(--admin-label-sm)] text-gold/60 hover:text-gold transition-colors"
                   >

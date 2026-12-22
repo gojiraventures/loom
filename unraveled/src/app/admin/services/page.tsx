@@ -105,7 +105,7 @@ function ServicesView() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl text-text-primary">Service Health</h1>
+          <h1 className="font-serif text-2xl text-text-primary">Service health</h1>
           <p className="mt-0.5 font-mono text-[10px] uppercase tracking-widest text-text-tertiary">
             Live status of every external dependency
             {data?.checkedAt && ` · checked ${new Date(data.checkedAt).toLocaleTimeString()}`}
