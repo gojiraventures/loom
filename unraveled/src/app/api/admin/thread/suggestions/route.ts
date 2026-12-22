@@ -43,18 +43,19 @@ export async function GET(req: Request) {
         research_potential_score,
         anomaly_flags
       )
-    `)
+    `, { count: 'exact' })
     .order('confidence_score', { ascending: false })
+    .order('id')
     .range(offset, offset + limit - 1);
 
   if (status !== 'all') {
     query.eq('status', status);
   }
 
-  const { data, error } = await query;
+  const { data, count, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ suggestions: data ?? [], total: data?.length ?? 0 });
+  return NextResponse.json({ suggestions: data ?? [], total: count });
 }
 
 export async function PATCH(req: Request) {

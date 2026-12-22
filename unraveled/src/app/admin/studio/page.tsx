@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { requestDecision } from '../_components/QuickDecision';
 import {SessionSearch,useInvestigation} from './Investigation';
 import Link from 'next/link';
 import { AdminShell } from '../_components/AdminShell';
@@ -486,7 +487,7 @@ function PreviewList({ label, items, tone }: { label: string; items: unknown; to
 function ApprovalPreview({ job, topic }: { job: ResearchJob; topic: string }) {
   const o = (job.output_data ?? {}) as Record<string, unknown>;
   const draftLink = (
-    <a href={`/admin/dossiers/${encodeURIComponent(topic)}`} target="_blank" rel="noopener noreferrer"
+    <a href={`/admin/editorial/articles/${encodeURIComponent(topic)}`} target="_blank" rel="noopener noreferrer"
       className="font-mono text-[var(--admin-label-sm)] text-gold hover:underline">Read the draft ↗</a>
   );
 
@@ -714,7 +715,7 @@ function SessionDetailPanel({
       {/* Backdrop — click to close */}
       <div className="fixed inset-0 bg-black/30 z-40" onClick={onClose} />
       {/* Slide-in drawer so the panel is always visible on click, regardless of scroll */}
-      <aside className="fixed right-0 top-0 h-screen w-[780px] max-w-[92vw] overflow-y-auto bg-ground border-l border-border z-50 shadow-2xl">
+      <aside aria-label="Investigation details" className="fixed right-0 top-0 h-screen w-[780px] max-w-[92vw] overflow-y-auto bg-ground border-l border-border z-50 shadow-2xl">
       {/* Header */}
       <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
@@ -733,13 +734,14 @@ function SessionDetailPanel({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <a
-            href={`/admin/dossiers/${encodeURIComponent(session.topic)}`}
+            href={`/admin/editorial/articles/${encodeURIComponent(session.topic)}`}
             className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-gold/70 hover:text-gold border border-gold/20 hover:border-gold/40 px-2 py-1 rounded transition-colors"
           >
             Article →
           </a>
           <button
             onClick={onClose}
+            aria-label="Close investigation"
             className="text-text-tertiary hover:text-text-primary transition-colors text-base px-1"
           >
             ✕
@@ -748,6 +750,24 @@ function SessionDetailPanel({
       </div>
 
       <div className="p-5 space-y-5">
+        {ready && (
+          <section className="ut-panel space-y-2" aria-label="Investigation progress">
+            <h2>Next step</h2>
+            {sessionJobs.some(j => j.status === 'failed') ? (
+              <p>Review failed steps in the timeline below before retrying.</p>
+            ) : sessionJobs.some(j => j.status === 'awaiting_approval') ? (
+              <p>Review pending approvals in the timeline below.</p>
+            ) : session.status === 'complete' ? (
+              <a className="underline" href={`/admin/editorial/articles/${encodeURIComponent(session.topic)}`}>
+                Review evidence and prepare the article →
+              </a>
+            ) : session.status === 'pending_review' ? (
+              <p>Check the findings, then review this investigation below.</p>
+            ) : (
+              <p>Check progress and dependencies in the timeline below.</p>
+            )}
+          </section>
+        )}
         {panel}
         {/* Phase timeline */}
         {ready&&<div>
@@ -1056,7 +1076,10 @@ function TickControl() {
 
 export default function StudioPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [pendingEntities, setPendingEntities] = useState<{ session_id: string; topic: string; title: string | null; count: number; since: string }[]>([]);
+  type PendingProfile = {id:string; type:string; name:string};
+  const [decisionBusy, setDecisionBusy] = useState(false);
+  const [decisionResult, setDecisionResult] = useState('');
+  const [pendingEntities, setPendingEntities] = useState<{ profiles:PendingProfile[]; session_id: string; topic: string; title: string | null; count: number; since: string }[]>([]);
   const [queueItems, setQueueItems] = useState<QueueItem[]>([]);
   const [backlogItems, setBacklogItems] = useState<BacklogItem[]>([]);
   const [jobs, setJobs] = useState<ResearchJob[]>([]);
@@ -1234,13 +1257,13 @@ export default function StudioPage() {
   // Everything waiting on a human, oldest first, so nothing hides in a column.
 
   // Entity items link to the dossier's Entities tab instead of opening a session.
-  type NeedsItem = { key: string; what: string; tone: string; since: string; title: string } & ({ session: Session; href?: never } | { href: string; session?: never });
+  type NeedsItem = { profiles?: PendingProfile[]; jobId?:string; key: string; what: string; tone: string; since: string; title: string } & ({ session: Session; href?: never } | { href: string; session?: never });
   const STALL_MS = 30 * 60 * 1000;
   const needsYou: NeedsItem[] = [];
   for (const s of approvalCol) {
     const gate = jobs.find((j) => j.session_id === s.id && j.status === 'awaiting_approval');
     needsYou.push({
-      key: `a-${s.id}`, session: s, title: s.title || s.topic, tone: 'text-gold',
+      jobId: gate?.id, key: `a-${s.id}`, session: s, title: s.title || s.topic, tone: 'text-gold',
       what: gate ? `Approve ${JOB_TYPE_LABELS[gate.job_type] ?? gate.job_type}` : 'Review session',
       since: gate?.updated_at ?? s.created_at,
     });
@@ -1270,9 +1293,9 @@ export default function StudioPage() {
   }
   for (const p of pendingEntities) {
     needsYou.push({
-      key: `e-${p.session_id}`, href: `/admin/dossiers/${encodeURIComponent(p.topic)}?tab=entities`,
-      title: p.title || p.topic, tone: 'text-teal-400',
-      what: `Approve ${p.count} entit${p.count === 1 ? 'y' : 'ies'}`,
+      profiles:p.profiles, key: `e-${p.session_id}`, href: `/admin/editorial/articles/${encodeURIComponent(p.topic)}?tab=entities`,
+      title: p.title || p.topic, tone: 'text-teal-800',
+      what: `${p.count} profile${p.count === 1 ? '' : 's'} awaiting review`,
       since: p.since,
     });
   }
@@ -1338,6 +1361,7 @@ export default function StudioPage() {
         )}
 
         <SessionSearch/>
+        {decisionResult && <p role="status" className="ut-panel">{decisionResult}</p>}
         {/* Needs you */}
         {needsYou.length > 0 && (
           <div className="mb-6 border border-gold/30 rounded">
@@ -1346,21 +1370,40 @@ export default function StudioPage() {
             </div>
             <ul>
               {needsYou.map((n) => (
-                <li key={n.key}>
-                  {(() => {
-                    const cls = 'w-full text-left px-4 py-2 flex items-center gap-3 hover:bg-gold/5 transition-colors border-b border-border/40 last:border-b-0';
-                    const body = (
-                      <>
-                        <span className={`font-mono text-[var(--admin-label-sm)] shrink-0 w-56 ${n.tone}`}>{n.what}</span>
-                        <span className="text-sm text-text-primary truncate flex-1">{n.title}</span>
-                        <span className="font-mono text-[var(--admin-label-xs)] text-text-tertiary shrink-0">{timeAgo(n.since)}</span>
-                        <span className="font-mono text-[var(--admin-label-sm)] text-gold shrink-0">Open →</span>
-                      </>
-                    );
-                    return n.href
-                      ? <Link href={n.href} className={cls}>{body}</Link>
-                      : <button onClick={() => setSelectedSession(n.session!)} className={cls}>{body}</button>;
-                  })()}
+                <li key={n.key} className="p-4 border-t border-border flex flex-wrap items-center gap-3">
+                  <div className="flex-1 min-w-[min(100%,16rem)]">
+                    <p className="font-semibold text-sm">{n.title}</p>
+                    <p className="ut-small">{n.what} · {timeAgo(n.since)}</p>
+                    {n.profiles && <p className="text-sm">{n.profiles.map(p => p.name).join(', ')}</p>}
+                  </div>
+                  <div className="ut-tools">
+                    {(n.profiles?.length || n.jobId) && (
+                      <button className="ut-primary" disabled={decisionBusy} onClick={async () => {
+                        setDecisionBusy(true);
+                        setDecisionResult('Saving…');
+                        try {
+                          if (n.jobId) {
+                            await requestDecision('/api/jobs/' + n.jobId + '/approve', {});
+                            setDecisionResult('Step approved · ' + n.title);
+                          } else if (n.profiles) {
+                            const failed: string[] = [];
+                            for (const profile of n.profiles) {
+                              try {
+                                await requestDecision('/api/admin/dossier/entities', {
+                                  type: profile.type, id: profile.id, action: 'draft', expected: 'needs_review',
+                                });
+                              } catch { failed.push(profile.name); }
+                            }
+                            setDecisionResult((n.profiles.length - failed.length) + ' private drafts saved' +
+                              (failed.length ? '. Not confirmed · ' + failed.join(', ') : ''));
+                          }
+                        } catch { setDecisionResult('Could not confirm approval. Refresh and check the step.'); }
+                        finally { await refresh(); setDecisionBusy(false); }
+                      }}>{n.jobId ? 'Approve step' : 'Approve as drafts (' + n.profiles?.length + ')'}</button>
+                    )}
+                    {n.href ? <Link href={n.href}>Review individually →</Link> :
+                      <button onClick={() => setSelectedSession(n.session!)}>Inspect investigation</button>}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -1563,7 +1606,7 @@ export default function StudioPage() {
                 <div className="font-mono text-[var(--admin-label-sm)] text-text-tertiary">{s.topic}</div>
                 <div className="flex items-center gap-2 mt-1">
                   <a
-                    href={`/admin/dossiers/${encodeURIComponent(s.topic)}`}
+                    href={`/admin/editorial/articles/${encodeURIComponent(s.topic)}`}
                     onClick={(e) => e.stopPropagation()}
                     className="font-mono text-[var(--admin-label-sm)] text-gold/60 hover:text-gold transition-colors"
                   >

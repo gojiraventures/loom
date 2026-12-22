@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import { usePathname } from 'next/navigation';
+import { SIDEBAR_GROUPS } from './navigation';
 
 interface AdminShellProps {
   sidebar: React.ReactNode;
@@ -12,6 +14,9 @@ interface AdminShellProps {
  * Expects the parent (layout.tsx) to have set data-theme="light".
  */
 export function AdminShell({ sidebar, children }: AdminShellProps) {
+  const path = usePathname();
+  const group = SIDEBAR_GROUPS.find(g => g.items.some(item => item.href === path));
+  const item = group?.items.find(i => i.href === path);
   return (
     <div className="flex flex-col md:flex-row min-h-screen bg-ground text-text-primary" style={{ fontFamily: 'var(--font-sans)' }}>
       {/* Sidebar */}
@@ -25,6 +30,15 @@ export function AdminShell({ sidebar, children }: AdminShellProps) {
 
       {/* Main content */}
       <div className="ut-content flex-1 min-w-0 overflow-auto" id="admin-workspace">
+        {item && group && group.label !== 'Home' && (
+          <nav aria-label="Breadcrumb" className="ut-crumbs">
+            <a href="/admin/command-center">Today</a>
+            <span aria-hidden="true">/</span>
+            <span>{group.label}</span>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{item.label}</span>
+          </nav>
+        )}
         {children}
       </div>
     </div>

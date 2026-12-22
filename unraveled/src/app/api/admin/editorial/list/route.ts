@@ -6,7 +6,7 @@ export async function GET() {
 
   const { data, error } = await supabase
     .from('topic_dossiers')
-    .select('id, title, slug, editorial_review')
+    .select('id, title, slug, updated_at, editorial_review')
     .eq('published', true)
     .order('published_at', { ascending: false });
 

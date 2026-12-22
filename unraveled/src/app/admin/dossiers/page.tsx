@@ -166,7 +166,7 @@ export default function DossiersListPage() {
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '9px', color: 'var(--color-text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '4px' }}>
                 Content
               </div>
-              <h1 className="font-serif text-2xl text-text-primary">Articles</h1>
+              <h1 className="font-serif text-2xl text-text-primary">All articles</h1>
               <p style={{ fontFamily: 'var(--font-sans)', fontSize: '13px', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
                 {loading ? '…' : `${dossiers.length} dossiers`}
                 {!loading && dossiers.filter((d) => d.published).length > 0 && (
@@ -303,7 +303,7 @@ export default function DossiersListPage() {
                 return (
                   <Link
                     key={d.topic}
-                    href={`/admin/dossiers/${encodeURIComponent(d.topic)}`}
+                    href={`/admin/editorial/articles/${encodeURIComponent(d.topic)}`}
                     style={{
                       display: 'block',
                       border: '1px solid var(--color-border)',

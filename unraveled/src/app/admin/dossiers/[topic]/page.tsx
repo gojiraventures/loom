@@ -10,6 +10,7 @@
 import { useState, useEffect, useCallback, useRef, use } from 'react';
 import { pagePlacement, isPageCandidate, SLOTS, SLOT_INFO, type Slot } from '@/lib/topic-image-slots';
 import { isAboutOwnProcess } from '@/lib/research/scope-gate';
+import { EditorialTab } from '../../EditorialTab';
 import { AdminShell } from '../../_components/AdminShell';
 import { SIDEBAR_GROUPS } from '../../_components/navigation';
 import { AdminSidebar } from '../../_components/AdminSidebar';
@@ -143,7 +144,7 @@ const STEPS: { id: WorkshopTab; label: string; group: string; blurb: string }[] 
   { id: 'publish',   label: 'Review & publish',  group: 'Go live',           blurb: 'Check everything is ready, then put the article live.' },
   { id: 'editorial', label: 'Editorial check',   group: 'After publishing',  blurb: 'An AI review of the live article for errors and weak spots. Apply or dismiss each flag.' },
   { id: 'audio',     label: 'Audio',             group: 'After publishing',  blurb: 'A narrated podcast version of the article.' },
-  { id: 'social',    label: 'Social',            group: 'After publishing',  blurb: 'Posts that promote the article. Approve and schedule them in the Social Queue.' },
+  { id: 'social',    label: 'Social',            group: 'After publishing',  blurb: 'Posts that promote the article. Approve and schedule them in the Social content.' },
   { id: 'settings',  label: 'Advanced',          group: 'Advanced',          blurb: 'Hero image prompts for outside tools, and interactive components on the article.' },
 ];
 const ALIASES: Record<string, WorkshopTab> = { overview: 'overview', framing: 'overview', images: 'media', people: 'entities' };
@@ -176,7 +177,7 @@ async function safeJson(res: Response): Promise<Record<string, unknown>> {
 
 // ── Readiness computation ────────────────────────────────────────────────────
 
-type StepState = 'done' | 'todo' | 'optional' | 'locked' | 'loading';
+type StepState = 'done' | 'todo' | 'optional' | 'locked' | 'loading' | 'unavailable';
 
 function computeSteps(
   dossier: Dossier | null,
@@ -445,12 +446,40 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   const [socialMsg, setSocialMsg] = useState('');
 
   // Editorial tab state
-  const [editorialData, setEditorialData] = useState<Array<{ id?: string; slug?: string; editorial_review?: { overall_quality?: string; flags?: Array<{ id: string; severity: string; type: string; section: string; excerpt: string; issue: string; suggested_fix: string; status?: string }> } }> | null>(null);
-  const [flagActionStatus, setFlagActionStatus] = useState<Record<string, string>>({});
-  const [editorialRunning, setEditorialRunning] = useState(false);
-  const [editorialMsg, setEditorialMsg] = useState('');
+
 
   // ── Data loading ───────────────────────────────────────────────────────────
+
+  const [profilesFailed, setProfilesFailed] = useState(false);
+  const [imagesFailed, setImagesFailed] = useState(false);
+
+  const fetchProfiles = useCallback(async (id: string) => {
+    try {
+      const response = await fetch('/api/admin/dossier/entities?session_id=' + encodeURIComponent(id));
+      if (!response.ok) throw Error();
+      const data: { people: EntityRecord[]; institutions: EntityRecord[] } = await response.json();
+      setEntities({
+        people: data.people.filter(p => p.status !== 'archived'),
+        institutions: data.institutions.filter(i => i.status !== 'archived'),
+      });
+      setProfilesFailed(false);
+    } catch {
+      setProfilesFailed(true);
+    }
+  }, []);
+
+  const reloadImages = useCallback(async () => {
+    try {
+      const response = await fetch('/api/admin/images?topic=' + encodeURIComponent(topic));
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (!Array.isArray(data.images)) throw Error();
+      setImages(data.images);
+      setImagesFailed(false);
+    } catch {
+      setImagesFailed(true);
+    }
+  }, [topic]);
 
   const loadDossier = useCallback(async () => {
     // Only the first load shows the skeleton; reloads after actions update in place.
@@ -484,11 +513,8 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
 
       // Load readiness data in parallel (non-blocking — fine to fail)
       Promise.all([
-        // Images
-        fetch(`/api/admin/images?topic=${encodeURIComponent(topic)}`)
-          .then((r) => r.json())
-          .then((r: { images?: TopicImage[] }) => setImages(r.images ?? []))
-          .catch(() => setImages([])),
+        reloadImages(),
+        sid && fetchProfiles(sid),
         // Audio
         fetch(`/api/admin/audio?topic=${encodeURIComponent(topic)}`)
           .then((r) => r.json())
@@ -502,25 +528,13 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
           .then((r) => r.json())
           .then((r: { pieces?: SocialPiece[] }) => setSocialPieces(r.pieces ?? []))
           .catch(() => setSocialPieces([])),
-        // Entities (if session exists)
-        ...(sid ? [
-          fetch(`/api/admin/dossier/entities?session_id=${sid}`)
-            .then((r) => r.json())
-            .then((r: { people?: EntityRecord[]; institutions?: EntityRecord[] }) => {
-              setEntities({
-                people: (r.people ?? []).filter((p) => p.status !== 'archived'),
-                institutions: (r.institutions ?? []).filter((i) => i.status !== 'archived'),
-              });
-            })
-            .catch(() => setEntities({ people: [], institutions: [] })),
-        ] : [Promise.resolve()]),
       ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, [topic]);
+  }, [topic, reloadImages, fetchProfiles]);
 
   useEffect(() => { loadDossier(); }, [loadDossier]);
 
@@ -860,17 +874,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
 
   // ── Entities actions ───────────────────────────────────────────────────────
 
-  const loadEntities = async () => {
-    if (!sessionId) return;
-    try {
-      const res = await fetch(`/api/admin/dossier/entities?session_id=${sessionId}`);
-      const data = await res.json() as { people?: EntityRecord[]; institutions?: EntityRecord[] };
-      setEntities({
-        people: (data.people ?? []).filter((p) => p.status !== 'archived'),
-        institutions: (data.institutions ?? []).filter((i) => i.status !== 'archived'),
-      });
-    } catch { setEntities({ people: [], institutions: [] }); }
-  };
+  const loadEntities = () => sessionId && fetchProfiles(sessionId);
 
   const extractEntities = async () => {
     if (!sessionId) return;
@@ -898,15 +902,26 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
     });
   };
 
-  const promoteEntity = async (type: EntityType, id: string) => {
-    setEntityStatuses((s) => ({ ...s, [id]: 'saving…' }));
-    const res = await fetch('/api/admin/dossier/entities', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type, id, action: 'draft' }),
-    });
-    setEntityStatuses((s) => ({ ...s, [id]: res.ok ? 'draft ✓' : 'error' }));
-    if (res.ok) loadEntities();
+  const [profileResult, setProfileResult] = useState('');
+  const [savingProfiles, setSavingProfiles] = useState(false);
+  const approveProfiles = async (profiles: { type: EntityType; id: string }[]) => {
+    setSavingProfiles(true);
+    setProfileResult('Saving private drafts…');
+    let saved = 0;
+    for (const {type, id} of profiles) {
+      try {
+        const res = await fetch('/api/admin/dossier/entities', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type, id, action: 'draft', expected: 'needs_review' }),
+        });
+        if (res.ok && (await res.json()).ok) {
+          patchEntity(id, { status: 'draft' });
+          saved++;
+        }
+      } catch { /* Leave unconfirmed records available for review. */ }
+    }
+    setProfileResult(saved + ' private drafts saved · ' + (profiles.length - saved) + ' unconfirmed');
+    setSavingProfiles(false);
   };
 
   const setEntityPublished = async (type: EntityType, id: string, publish: boolean) => {
@@ -1006,12 +1021,6 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
   };
 
   // ── Media actions ──────────────────────────────────────────────────────────
-
-  const reloadImages = async () => {
-    const res = await fetch(`/api/admin/images?topic=${encodeURIComponent(topic)}`);
-    const data = await res.json() as { images?: TopicImage[] };
-    setImages(data.images ?? []);
-  };
 
   const searchImages = async () => {
     if (!dossier) return;
@@ -1182,103 +1191,11 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
     } finally { setSocialGenerating(false); }
   };
 
-  // ── Editorial tab load ─────────────────────────────────────────────────────
-
-  useEffect(() => {
-    if (activeTab === 'editorial' && editorialData === null) {
-      fetch('/api/admin/editorial/list')
-        .then((r) => r.json())
-        .then((data) => {
-          // editorialList is an array of { id, title, slug, editorial_review }
-          const arr = Array.isArray(data) ? data : [];
-          // Find the matching dossier by slug or title
-          const match = arr.find((item: { slug?: string; title?: string }) =>
-            item.slug === dossier?.slug || item.title === dossier?.title
-          );
-          setEditorialData(match ? [match] : []);
-        })
-        .catch(() => setEditorialData([]));
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, dossier?.slug, dossier?.title]);
-
-  const runEditorialReview = async () => {
-    if (!dossier?.id) { setEditorialMsg('error: dossier id not loaded yet'); return; }
-    setEditorialRunning(true);
-    setEditorialMsg('running review…');
-    try {
-      const res = await fetch('/api/admin/editorial/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dossierId: dossier.id }),
-      });
-      const data = await res.json() as { flags?: unknown[]; error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Failed');
-      setEditorialMsg('review complete ✓');
-      setEditorialData(null); // force reload on next tab open
-    } catch (err) {
-      setEditorialMsg(`error: ${err instanceof Error ? err.message : String(err)}`);
-    } finally { setEditorialRunning(false); }
-  };
-
-  const applyFlagFix = async (flag: { id: string }) => {
-    if (!dossier?.id) return;
-    setFlagActionStatus((s) => ({ ...s, [flag.id]: 'applying…' }));
-    try {
-      const res = await fetch('/api/admin/editorial/apply-fix', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dossierId: dossier.id, flagId: flag.id }),
-      });
-      const data = await res.json() as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) throw new Error(data.error ?? 'Fix failed');
-      setFlagActionStatus((s) => ({ ...s, [flag.id]: 'fixed ✓' }));
-      setEditorialData((prev) => {
-        if (!prev) return prev;
-        return prev.map((item) => item.editorial_review ? {
-          ...item,
-          editorial_review: {
-            ...item.editorial_review,
-            flags: item.editorial_review.flags?.map((f) => f.id === flag.id ? { ...f, status: 'resolved' } : f),
-          },
-        } : item);
-      });
-      loadDossier();
-    } catch (err) {
-      setFlagActionStatus((s) => ({ ...s, [flag.id]: `error: ${err instanceof Error ? err.message : String(err)}` }));
-    }
-  };
-
-  const dismissFlag = async (flag: { id: string }) => {
-    if (!dossier?.id) return;
-    setFlagActionStatus((s) => ({ ...s, [flag.id]: 'dismissing…' }));
-    try {
-      const res = await fetch('/api/admin/editorial/apply-fix', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dossierId: dossier.id, flagId: flag.id, action: 'dismiss' }),
-      });
-      const data = await res.json() as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) throw new Error(data.error ?? 'Failed');
-      setFlagActionStatus((s) => ({ ...s, [flag.id]: 'dismissed' }));
-      setEditorialData((prev) => {
-        if (!prev) return prev;
-        return prev.map((item) => item.editorial_review ? {
-          ...item,
-          editorial_review: {
-            ...item.editorial_review,
-            flags: item.editorial_review.flags?.map((f) => f.id === flag.id ? { ...f, status: 'dismissed' } : f),
-          },
-        } : item);
-      });
-    } catch (err) {
-      setFlagActionStatus((s) => ({ ...s, [flag.id]: `error: ${err instanceof Error ? err.message : String(err)}` }));
-    }
-  };
-
   // ── Steps (computed live) ─────────────────────────────────────────────────
 
   const steps = computeSteps(dossier, entities, images, audioUrl, socialPieces?.length ?? 0, Boolean(sessionId));
+  if (steps && profilesFailed) steps.entities = { state: 'unavailable', note: 'Profile check unavailable' };
+  if (steps && imagesFailed) steps.media = { state: 'unavailable', note: 'Image check unavailable' };
   const nextStep = nextStepId(steps);
   const stepsSettled = steps !== null && !Object.values(steps).some((st) => st.state === 'loading');
 
@@ -1347,7 +1264,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
         <div className="ut-article-layout flex min-h-screen">
           {/* Step rail: the workshop in order */}
           <nav
-            aria-label="Workshop steps"
+            aria-label="Article steps"
             style={{ width: '236px', flexShrink: 0, borderRight: '1px solid var(--color-border)', padding: '24px 14px', position: 'sticky', top: 0, height: '100vh', overflowY: 'auto', background: 'var(--color-ground-light)' }}
           >
             {(() => {
@@ -1358,6 +1275,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                 todo:     { sym: '●', color: 'var(--color-gold)' },
                 optional: { sym: '○', color: 'var(--color-text-tertiary)' },
                 locked:   { sym: '○', color: 'var(--color-border)' },
+                unavailable: { sym: '!', color: 'var(--status-failed)' },
                 loading:  { sym: '…', color: 'var(--color-text-tertiary)' },
               };
               return groups.map((g) => {
@@ -1372,6 +1290,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                     return (
                       <button
                         key={st.id}
+                        aria-current={active ? "step" : undefined}
                         onClick={() => setActiveTab(st.id)}
                         style={{ display: 'flex', gap: '8px', width: '100%', textAlign: 'left', alignItems: 'flex-start', padding: '7px 8px', marginBottom: '2px', borderRadius: '3px', cursor: 'pointer',
                           background: active ? 'var(--color-gold-dim)' : 'transparent', border: `1px solid ${active ? 'var(--color-gold)' : 'transparent'}`, opacity: info.state === 'locked' ? 0.6 : 1 }}
@@ -1412,7 +1331,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
 
             {/* Breadcrumb */}
             <div className="flex items-center gap-2 mb-3" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)' }}>
-              <a href="/admin/editorial/articles" style={{ color: 'var(--color-text-tertiary)', textDecoration: 'none' }}>← Articles</a>
+              <a href="/admin/editorial/articles" style={{ color: 'var(--color-text-tertiary)', textDecoration: 'none' }}>← All articles</a>
             </div>
 
             {/* Title: full width, never squeezed by buttons */}
@@ -1435,7 +1354,38 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
               <button className="ut-primary" onClick={()=>setActiveTab('publish')}>Review &amp; publish</button>
               {dossier.published&&<a href={'/admin/distribution/content?topic='+encodeURIComponent(topic)}>Social content</a>}
             </div>
-            {steps&&<div className="ut-grid">{STEPS.filter(s=>['research','overview','media','entities'].includes(s.id)).map(s=><button key={s.id} className="ut-kpi text-left text-sm" onClick={()=>setActiveTab(s.id)}>{s.label} · {steps[s.id].state}<span className="block ut-small">{steps[s.id].note}</span></button>)}</div>}
+            {(profilesFailed || imagesFailed) && (
+              <div className="ut-error ut-tools mb-3" role="alert">
+                Some checks failed. Previously loaded data may be out of date.
+                {profilesFailed && <button onClick={() => void loadEntities()}>Retry profiles</button>}
+                {imagesFailed && <button onClick={reloadImages}>Retry images</button>}
+              </div>
+            )}
+            {steps && (
+              <section aria-label="Article preparation" className="mb-4">
+                <div className="ut-tools mb-2">
+                  <h2 className="mr-auto font-semibold">Article preparation</h2>
+                  {nextStep && nextStep !== activeTab && (
+                    <button onClick={() => setActiveTab(nextStep)}>
+                      {steps[nextStep].state === 'optional' ? 'Optional' : 'Next'} · {STEPS.find(s => s.id === nextStep)?.label} →
+                    </button>
+                  )}
+                </div>
+                <div className="ut-grid">
+                  {STEPS.filter(s => s.group === 'Before publishing').map(s => {
+                    const { state, note } = steps[s.id];
+                    return (
+                      <button key={s.id} className="ut-kpi text-left text-sm" aria-pressed={activeTab === s.id}
+                        onClick={() => setActiveTab(s.id)}>
+                        <b>{s.label}</b>
+                        <span className="block mt-1">{state === 'todo' ? 'Needs attention' : state === 'done' ? 'Complete' : state === 'loading' ? 'Checking…' : state === 'optional' ? 'Optional' : 'Unavailable'}</span>
+                        {note && <span className="block ut-small">{note}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
             <VersionHistory key={topic+dossier.revision+(dossier.editorial_review?.decisions?.length??0)} topic={topic} current={{...dossier,revision:undefined}} decisions={dossier.editorial_review?.decisions} revision={dossier.revision} />
 
             {/* Step intro */}
@@ -1470,7 +1420,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
               const recommended: { id: WorkshopTab; label: string; ok: boolean; note?: string }[] = [
                 { id: 'overview', label: 'Driving question and summary written', ok: steps.overview.state === 'done', note: steps.overview.note },
                 { id: 'media', label: 'Hero image chosen', ok: steps.media.state === 'done', note: steps.media.note },
-                { id: 'entities', label: 'People & groups reviewed', ok: steps.entities.state !== 'todo', note: steps.entities.note },
+                { id: 'entities', label: 'People & groups reviewed', ok: steps.entities.state === 'done', note: steps.entities.note },
               ];
               const requiredOk = required.every((r) => r.ok);
               const row = (r: { id: WorkshopTab; label: string; ok: boolean; note?: string }, kind: 'required' | 'recommended') => (
@@ -1479,7 +1429,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                   <span style={{ flex: 1, fontSize: '13px', color: 'var(--color-text-primary)' }}>
                     {r.label}{!r.ok && r.note && <span style={{ color: 'var(--color-text-tertiary)' }}> · {r.note}</span>}
                   </span>
-                  {!r.ok && <ActionBtn onClick={() => setActiveTab(r.id)}>Fix →</ActionBtn>}
+                  {!r.ok && <ActionBtn onClick={() => setActiveTab(r.id)}>Open {STEPS.find(step => step.id === r.id)?.label} →</ActionBtn>}
                 </li>
               );
               return (
@@ -1896,97 +1846,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
 
             {/* ── EDITORIAL TAB ────────────────────────────────────────────── */}
             {activeTab === 'editorial' && (
-              <div className="space-y-6">
-                <div className="flex items-center gap-3">
-                  <MonoLabel>Editorial Review</MonoLabel>
-                  <ActionBtn onClick={runEditorialReview} disabled={editorialRunning || !dossier.published}>
-                    {editorialRunning ? 'Running…' : dossier.published ? '↺ Re-run Review' : 'Publish first'}
-                  </ActionBtn>
-                  {editorialMsg && <StatusMsg msg={editorialMsg} />}
-                </div>
-
-                {editorialData === null && (
-                  <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label)', color: 'var(--color-text-tertiary)' }}>Loading…</p>
-                )}
-                {editorialData !== null && editorialData.length === 0 && (
-                  <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label)', color: 'var(--color-text-tertiary)' }}>
-                    {dossier.published ? 'No editorial review found for this dossier. Run a review to generate flags.' : 'Publish this dossier first, then run an editorial review.'}
-                  </p>
-                )}
-                {editorialData !== null && editorialData.length > 0 && (() => {
-                  const item = editorialData[0];
-                  const quality = item.editorial_review?.overall_quality;
-                  const flags = item.editorial_review?.flags ?? [];
-                  const outstanding = flags.filter((f) => !f.status || f.status === 'pending');
-                  const severityOrder: Record<string, number> = { high: 0, medium: 1, low: 2 };
-                  const sorted = [...flags].sort((a, b) => (severityOrder[a.severity] ?? 2) - (severityOrder[b.severity] ?? 2));
-                  return (
-                    <div>
-                      <div className="flex items-center gap-2 mb-3">
-                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-text-tertiary)' }}>
-                          Quality: <span style={{ color: quality === 'high' ? 'var(--status-complete)' : quality === 'medium' ? 'var(--status-running)' : quality === 'low' ? 'var(--status-failed)' : 'var(--color-text-tertiary)' }}>
-                            {quality ?? 'unknown'}
-                          </span>
-                        </span>
-                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-text-tertiary)' }}>
-                          · {outstanding.length} outstanding of {flags.length} flag{flags.length !== 1 ? 's' : ''}
-                        </span>
-                      </div>
-                      {flags.length === 0 ? (
-                        <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label)', color: 'var(--status-complete)' }}>No flags — editorial review clean.</p>
-                      ) : (
-                        <div className="space-y-2">
-                          {sorted.map((flag) => {
-                            const resolved = flag.status === 'resolved';
-                            const dismissed = flag.status === 'dismissed';
-                            const sevColor = resolved || dismissed ? 'var(--color-border)' : flag.severity === 'high' ? 'var(--status-failed)' : flag.severity === 'medium' ? 'var(--status-running)' : 'var(--color-text-tertiary)';
-                            const actionMsg = flagActionStatus[flag.id];
-                            return (
-                              <div key={flag.id} style={{ border: `1px solid ${sevColor}`, background: 'var(--color-ground-light)', borderRadius: '3px', padding: '10px 12px', opacity: resolved || dismissed ? 0.55 : 1 }}>
-                                <div className="flex items-center gap-2 mb-1 flex-wrap">
-                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase', letterSpacing: '0.06em', color: sevColor, border: `1px solid ${sevColor}`, padding: '1px 5px', borderRadius: '2px' }}>
-                                    {resolved ? 'fixed' : dismissed ? 'dismissed' : flag.severity}
-                                  </span>
-                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-text-secondary)' }}>{flag.type}</span>
-                                  {flag.section && (
-                                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: 'var(--color-text-tertiary)' }}>§ {flag.section}</span>
-                                  )}
-                                </div>
-                                <p style={{ fontFamily: 'var(--font-sans)', fontSize: '13px', color: 'var(--color-text-secondary)', lineHeight: 1.5, marginBottom: '6px' }}>
-                                  {flag.issue}
-                                </p>
-                                {flag.excerpt && (
-                                  <blockquote style={{ borderLeft: '2px solid var(--color-border)', paddingLeft: '8px', fontFamily: 'var(--font-serif)', fontSize: '12px', fontStyle: 'italic', color: 'var(--color-text-tertiary)', margin: '0 0 6px' }}>
-                                    &ldquo;{flag.excerpt}&rdquo;
-                                  </blockquote>
-                                )}
-                                {flag.suggested_fix && (
-                                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', color: 'var(--color-teal)', marginTop: '4px', marginBottom: '8px' }}>
-                                    Fix: {flag.suggested_fix}
-                                  </div>
-                                )}
-                                {!resolved && !dismissed && (
-                                  <div className="flex gap-2 items-center">
-                                    <ActionBtn onClick={() => applyFlagFix(flag)} disabled={actionMsg === 'applying…'} variant="gold">
-                                      {actionMsg === 'applying…' ? 'Applying…' : '✓ Apply Fix'}
-                                    </ActionBtn>
-                                    <ActionBtn onClick={() => dismissFlag(flag)} disabled={actionMsg === 'dismissing…'}>
-                                      Dismiss
-                                    </ActionBtn>
-                                    {actionMsg && actionMsg.startsWith('error') && (
-                                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: 'var(--status-failed)' }}>{actionMsg}</span>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
+              <EditorialTab key={dossier.id} articleId={dossier.id} onSaved={loadDossier} />
             )}
 
             {/* ── MEDIA TAB ────────────────────────────────────────────────── */}
@@ -2234,22 +2094,26 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                   {extractMsg && <StatusMsg msg={extractMsg} />}
                 </div>
 
+                {profileResult && <p role="status">{profileResult}</p>}
                 {/* Bulk actions */}
                 {entities !== null && (() => {
                   const n = pendingEntities().length;
                   if (n === 0) return null;
                   return (
                     <div className="flex items-center gap-2 flex-wrap">
-                      <ActionBtn onClick={researchAllEntities} variant="gold" title="Research every entity below and save each as a draft. Runs in the background; you can leave this page.">
+                      <ActionBtn disabled={savingProfiles} variant="gold" onClick={() => void approveProfiles(pendingEntities().map(({type,e}) => ({type,id:e.id})))}>
+                        Approve all as drafts ({n})
+                      </ActionBtn>
+                      <ActionBtn disabled={savingProfiles} onClick={researchAllEntities} variant="gold" title="Research every entity below and save each as a draft. Runs in the background; you can leave this page.">
                         Research + draft all ({n})
                       </ActionBtn>
                       {confirmSkipAll ? (
                         <>
-                          <ActionBtn onClick={() => void skipAllEntities()} variant="danger">Confirm skip {n}</ActionBtn>
+                          <ActionBtn disabled={savingProfiles} onClick={() => void skipAllEntities()} variant="danger">Confirm skip {n}</ActionBtn>
                           <ActionBtn onClick={() => setConfirmSkipAll(false)}>Cancel</ActionBtn>
                         </>
                       ) : (
-                        <ActionBtn onClick={() => setConfirmSkipAll(true)} variant="danger">Skip all</ActionBtn>
+                        <ActionBtn disabled={savingProfiles} onClick={() => setConfirmSkipAll(true)} variant="danger">Skip all</ActionBtn>
                       )}
                     </div>
                   );
@@ -2267,7 +2131,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                         const elapsed = e.research_started_at ? entityNow - new Date(e.research_started_at).getTime() : 0;
                         const linkStyle = { fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', textTransform: 'uppercase' as const, letterSpacing: '0.06em', padding: '4px 8px', borderRadius: '3px', textDecoration: 'none' };
                         return (
-                          <div key={e.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', border: '1px solid var(--color-border)', background: 'var(--color-ground-light)', borderRadius: '3px', padding: '10px 12px' }}>
+                          <div key={e.id} className="ut-profile-row" style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', border: '1px solid var(--color-border)', background: 'var(--color-ground-light)', borderRadius: '3px', padding: '10px 12px' }}>
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '2px' }}>
                                 <span style={{ fontFamily: 'var(--font-sans)', fontSize: '14px', fontWeight: 500, color: 'var(--color-text-primary)' }}>{e.full_name ?? e.name}</span>
@@ -2286,14 +2150,14 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                                 </div>
                               )}
                             </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', flexShrink: 0 }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxWidth: '100%' }}>
                               {e.status === 'needs_review' && phase !== 'running' && (
                                 <>
-                                  <ActionBtn onClick={() => void researchEntity(g.type, e.id)} title="Research this entity on the web, write a full profile, and save it as a draft. Runs in the background.">
+                                  <ActionBtn disabled={savingProfiles} onClick={() => void researchEntity(g.type, e.id)} title="Research this entity on the web, write a full profile, and save it as a draft. Runs in the background.">
                                     {phase === 'failed' ? 'Retry research' : 'Research + draft'}
                                   </ActionBtn>
-                                  <ActionBtn onClick={() => promoteEntity(g.type, e.id)} disabled={entityStatuses[e.id] === 'saving…'} variant="teal" title="Save as a draft as-is, with no research. You can research or edit it later.">
-                                    {entityStatuses[e.id] ?? 'Quick draft'}
+                                  <ActionBtn onClick={() => void approveProfiles([{type:g.type,id:e.id}])} disabled={savingProfiles} variant="teal" title="Save as a draft as-is, with no research. You can research or edit it later.">
+                                    Approve as draft
                                   </ActionBtn>
                                 </>
                               )}
@@ -2313,7 +2177,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                                   {entityStatuses[e.id] ?? 'Unpublish'}
                                 </ActionBtn>
                               )}
-                              {phase !== 'running' && e.status !== 'published' && <ActionBtn onClick={() => skipEntity(g.type, e.id)} variant="danger">Skip</ActionBtn>}
+                              {phase !== 'running' && e.status !== 'published' && <ActionBtn disabled={savingProfiles} onClick={() => skipEntity(g.type, e.id)} variant="danger">Skip</ActionBtn>}
                             </div>
                           </div>
                         );
