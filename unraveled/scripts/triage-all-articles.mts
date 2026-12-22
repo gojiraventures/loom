@@ -12,7 +12,10 @@ import { createServerSupabaseClient } from '../src/lib/supabase';
 import { triageFlags, type TriageFlag } from '../src/lib/research/editorial/flag-triage';
 
 const outdir = process.argv[2];
-if (!outdir || outdir.startsWith('--')) { console.error('usage: triage-all-articles.mts <outdir>'); process.exit(1); }
+// --unpublished: target complete-but-unpublished articles (fix before release)
+// instead of published ones.
+const UNPUB = process.argv.includes('--unpublished');
+if (!outdir || outdir.startsWith('--')) { console.error('usage: triage-all-articles.mts <outdir> [--unpublished]'); process.exit(1); }
 mkdirSync(outdir, { recursive: true });
 const sb = createServerSupabaseClient();
 
@@ -24,9 +27,9 @@ function getByPath(obj: any, path: string): unknown {
 const asText = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v));
 
 async function main() {
-  const { data: dossiers, error } = await sb.from('topic_dossiers')
-    .select('slug, topic, synthesized_output, editorial_review')
-    .eq('published', true);
+  let q = sb.from('topic_dossiers').select('slug, topic, synthesized_output, editorial_review');
+  q = UNPUB ? q.eq('published', false).not('synthesized_output', 'is', null) : q.eq('published', true);
+  const { data: dossiers, error } = await q;
   if (error) throw new Error(error.message);
 
   // Worst-first: most pending factual flags.
@@ -36,7 +39,7 @@ async function main() {
     return { d, flags, factual };
   }).filter((w) => w.flags.length > 0).sort((a, b) => b.factual - a.factual);
 
-  console.log(`${work.length} published articles with pending flags (of ${(dossiers ?? []).length} published)\n`);
+  console.log(`${work.length} articles with pending flags (of ${(dossiers ?? []).length} published)\n`);
 
   const totals = { apply: 0, revise: 0, reject: 0, flags: 0 };
   for (const { d, flags } of work) {
