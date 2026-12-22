@@ -58,6 +58,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Muse connector API — server-to-server, no session/cookies. Each /api/muse
+  // route verifies its own MUSE_API_SECRET bearer; the proxy must NOT gate it as
+  // admin and must NOT reuse the admin secret for it.
+  if (pathname === '/api/muse' || pathname.startsWith('/api/muse/')) {
+    return NextResponse.next();
+  }
+
   let response = NextResponse.next({ request });
 
   // Cookie-aware Supabase client — refreshes session tokens on every request
