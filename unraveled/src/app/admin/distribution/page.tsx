@@ -280,6 +280,14 @@ function ScheduleModal({ piece, onConfirm, onCancel }: {
 
 // ── Generate & QA View ────────────────────────────────────────────────────────
 
+function selectArticle(topic: string, select: (topic:string) => void) {
+  const url = new URL(location.href);
+  url.searchParams.set('topic', topic);
+  url.searchParams.delete('piece');
+  history.replaceState(history.state, '', url);
+  select(topic);
+}
+
 function GenerateView() {
   const [dossiers, setDossiers] = useState<Dossier[]>([]);
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
@@ -392,7 +400,7 @@ function GenerateView() {
         ) : (
           <select
             value={selectedTopic ?? ''}
-            onChange={e => setSelectedTopic(e.target.value)}
+            onChange={e => selectArticle(e.target.value, setSelectedTopic)}
             className="w-full max-w-sm bg-ground-light border border-border px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-gold/40"
           >
             {dossiers.map(d => <option key={d.topic} value={d.topic}>{d.title || d.topic}</option>)}
@@ -499,6 +507,13 @@ function SocialKanbanCard({
   onUnschedule: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  function togglePost() {
+    const url = new URL(location.href);
+    if (!expanded) url.searchParams.set('piece', piece.id);
+    else if (url.searchParams.get('piece') === piece.id) url.searchParams.delete('piece');
+    history.replaceState(history.state, '', url);
+    setExpanded(!expanded);
+  }
   useEffect(()=>{
     if(new URLSearchParams(location.search).get('piece')===piece.id){
       setExpanded(true);
@@ -535,7 +550,7 @@ function SocialKanbanCard({
       piece.status === 'rejected' ? 'border-red-400/10 opacity-50' :
       'border-border'
     }`}>
-      <div role="button" aria-expanded={expanded} tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setExpanded(!expanded)}}} className="p-3 cursor-pointer" onClick={() => setExpanded(!expanded)}>
+      <div role="button" aria-expanded={expanded} tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();togglePost()}}} className="p-3 cursor-pointer" onClick={() => togglePost()}>
         <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
           <span className={`font-mono text-[var(--admin-label-xs)] uppercase tracking-widest border px-1 py-0.5 shrink-0 ${PLATFORM_COLORS[piece.platform]}`}>
             {piece.platform === 'x' ? 'X' : piece.platform === 'instagram' ? 'IG' : piece.platform === 'facebook' ? 'FB' : piece.platform.toUpperCase()}
@@ -668,7 +683,7 @@ function SocialKanbanColumn({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col min-w-[240px] flex-1">
+    <div className="flex flex-col min-w-0">
       <div className={`flex items-center justify-between px-3 py-2 border-b mb-2 ${accentClass}`}>
         <span className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest">{title}</span>
         <span className="font-mono text-[var(--admin-label-sm)] opacity-60">{count}</span>
@@ -695,6 +710,7 @@ function SocialQueueView() {
   const [platformFilter, setPlatformFilter] = useState<string>('all');
   const [publishConfirmId, setPublishConfirmId] = useState<string | null>(null);
   const [scheduleModalId, setScheduleModalId] = useState<string | null>(null);
+  const [linkedPost, setLinkedPost] = useState<string | null>(null);
   const [publishedPage, setPublishedPage] = useState(0);
   const PUBLISHED_PAGE_SIZE = 10;
 
@@ -718,6 +734,7 @@ function SocialQueueView() {
     setPostError(false);
     setLoadingPieces(true);
     try {
+    setLinkedPost(new URLSearchParams(location.search).get('piece'));
     setPublishedPage(0);
     const res = await fetch(`/api/admin/social/pieces?${new URLSearchParams({ topic })}`);
     const data = await res.json();
@@ -802,7 +819,8 @@ function SocialQueueView() {
   const colPublished  = filtered.filter(p => p.status === 'published');
 
   // Published pagination
-  const publishedVisible = colPublished.slice(0, (publishedPage + 1) * PUBLISHED_PAGE_SIZE);
+  const publishedVisible = colPublished.filter((post, index) =>
+    index < (publishedPage + 1) * PUBLISHED_PAGE_SIZE || post.id === linkedPost);
   const hasMorePublished = colPublished.length > publishedVisible.length;
 
   const sharedCardProps = {
@@ -836,7 +854,7 @@ function SocialQueueView() {
           {articleError ? <button onClick={()=>location.reload()}>Couldn’t load articles · Retry</button> : loadingDossiers ? (
             <p className="text-sm text-text-tertiary">Loading...</p>
           ) : (
-            <select value={selectedTopic ?? ''} onChange={e => setSelectedTopic(e.target.value)}
+            <select value={selectedTopic ?? ''} onChange={e => selectArticle(e.target.value, setSelectedTopic)}
               className="w-full bg-ground-light border border-border px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-gold/40">
               {dossiers.map(d => <option key={d.topic} value={d.topic}>{d.title || d.topic}</option>)}
               {dossiers.length === 0 && <option value="">No published dossiers</option>}
@@ -861,7 +879,7 @@ function SocialQueueView() {
           <p className="text-sm text-text-secondary"><a className="underline" href={`/admin/distribution/generate?topic=${encodeURIComponent(selectedTopic)}`}>Generate content for this article →</a></p>
         </div>
       ) : (
-        <div className="flex gap-3 overflow-x-auto pb-4">
+        <div className="grid gap-3 pb-4 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]">
           <SocialKanbanColumn title="Draft" count={colDraft.length}
             accentClass="border-text-tertiary/20 text-text-tertiary" emptyText="No raw drafts">
             {colDraft.map(p => <SocialKanbanCard key={p.id} piece={p} {...sharedCardProps} />)}

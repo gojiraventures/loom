@@ -62,6 +62,7 @@ type SortBy = 'unpublished' | 'oldest' | 'title';
 
 export default function DossiersListPage() {
   const [dossiers, setDossiers] = useState<Dossier[]>([]);
+  const [countsUnavailable, setCountsUnavailable] = useState(false);
   const [pendingEnhancements, setPendingEnhancements] = useState<Record<string, number>>({});
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterStatus>('all');
@@ -74,14 +75,14 @@ export default function DossiersListPage() {
     setError('');
     try {
       // Complete, uncapped list — the single source of truth for what exists.
-      const dossiersRes = await fetch('/api/admin/dossiers');
+      const dossiersRes = await fetch('/api/admin/dossiers?pending=1');
       const dossiersData = await dossiersRes.json() as { dossiers?: Dossier[]; pending?: Record<string, number>; error?: string };
       if (!dossiersRes.ok) throw new Error(dossiersData.error ?? 'Failed to load dossiers');
       setDossiers(dossiersData.dossiers ?? []);
 
-      if (dossiersData.pending == null) throw Error('Review counts unavailable. Refresh to retry.');
-      const enhMap = dossiersData.pending;
-      setPendingEnhancements(enhMap);
+      setCountsUnavailable(dossiersData.pending == null);
+      if (!dossiersData.pending) setFilter(current => current === 'needs_review' ? 'all' : current);
+      setPendingEnhancements(dossiersData.pending ?? {});
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -108,7 +109,6 @@ export default function DossiersListPage() {
       return a.title.localeCompare(b.title);
     });
 
-  const totalPending = dossiers.reduce((n, d) => n + (pendingEnhancements[d.topic] || 0), 0);
 
   return (
     <div data-theme="light">
@@ -145,21 +145,7 @@ export default function DossiersListPage() {
             </button>
           </div>
 
-          {/* Pending enhancements notice */}
-          {totalPending > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', border: '1px solid var(--color-gold)', background: 'var(--color-gold-dim)', borderRadius: '3px', padding: '10px 14px', marginBottom: '20px' }}>
-              <span className="relative flex h-2 w-2 shrink-0">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-gold opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-gold" />
-              </span>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-gold)' }}>
-                {totalPending} enhancement {totalPending === 1 ? 'batch' : 'batches'} awaiting review
-              </span>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '9px', color: 'var(--color-text-tertiary)' }}>
-                → approve in Sessions tab
-              </span>
-            </div>
-          )}
+          {countsUnavailable && <p role="status">Review counts unavailable. <button onClick={load}>Retry</button></p>}
 
           {!loading && !error && (
             <div className="ut-panel space-y-3 mb-4">
@@ -179,7 +165,7 @@ export default function DossiersListPage() {
                   ['unpublished','Unpublished',matching.filter(d => !d.published).length],
                   ['needs_review','Needs review',matching.filter(d => pendingEnhancements[d.topic] > 0).length],
                 ] as const).map(([value,label,count]) =>
-                  <button key={value} aria-pressed={value === filter} onClick={() => setFilter(value)}>{label} ({count})</button>
+                  <button key={value} hidden={countsUnavailable && value === "needs_review"} aria-pressed={value === filter} onClick={() => setFilter(value)}>{label} ({count})</button>
                 )}
               </div>
             </div>

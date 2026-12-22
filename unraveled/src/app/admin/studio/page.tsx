@@ -1077,6 +1077,7 @@ function TickControl() {
 export default function StudioPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   type PendingProfile = {id:string; type:string; name:string};
+  const [decisionPage, setDecisionPage] = useState(0);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionResult, setDecisionResult] = useState('');
   const [pendingEntities, setPendingEntities] = useState<{ profiles:PendingProfile[]; session_id: string; topic: string; title: string | null; count: number; since: string }[]>([]);
@@ -1299,6 +1300,8 @@ export default function StudioPage() {
       since: p.since,
     });
   }
+  const pageIndex = Math.min(decisionPage, Math.max(0, Math.ceil(needsYou.length / 8) - 1));
+  const offset = pageIndex * 8;
   needsYou.sort((a, b) => new Date(a.since).getTime() - new Date(b.since).getTime());
 
   // Auto-refresh while anything is in flight; pauses when the tab is hidden
@@ -1368,8 +1371,13 @@ export default function StudioPage() {
             <div className="px-4 py-2 border-b border-gold/20 font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-gold">
               Needs you · {needsYou.length}
             </div>
+            {needsYou.length > 8 && <div className="ut-tools p-3">
+              <button disabled={!pageIndex || decisionBusy} onClick={() => setDecisionPage(pageIndex - 1)}>Previous</button>
+              <span aria-live="polite">{offset + 1}–{Math.min(offset + 8, needsYou.length)} of {needsYou.length}</span>
+              <button disabled={offset + 8 >= needsYou.length || decisionBusy} onClick={() => setDecisionPage(pageIndex + 1)}>Next</button>
+            </div>}
             <ul>
-              {needsYou.map((n) => (
+              {needsYou.slice(offset, offset + 8).map((n) => (
                 <li key={n.key} className="p-4 border-t border-border flex flex-wrap items-center gap-3">
                   <div className="flex-1 min-w-[min(100%,16rem)]">
                     <p className="font-semibold text-sm">{n.title}</p>
