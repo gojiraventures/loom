@@ -1,5 +1,6 @@
 'use client';
 
+import { useThreadQueue } from './ThreadQueue';
 import { useState, useEffect, useCallback } from 'react';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -134,7 +135,10 @@ function PulseSection() {
     setLoadingStats(true);
     try {
       const res = await fetch('/api/admin/thread/stats');
-      if (res.ok) setStats(await res.json());
+      if (!res.ok) throw Error();
+      setStats(await res.json());
+    } catch {
+      setStats(null);
     } finally {
       setLoadingStats(false);
     }
@@ -328,9 +332,9 @@ function PulseSection() {
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h2 className="font-serif text-lg text-text-primary">THREAD Pulse</h2>
+        <h2 className="font-serif text-lg text-text-primary">Discovery activity</h2>
         <p className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary">
-          Automated connection discovery — always scanning, always looking for the signal
+          Scan sources, process candidates and check the latest results.
         </p>
       </div>
 
@@ -339,7 +343,7 @@ function PulseSection() {
         <p className="font-mono text-sm text-text-tertiary animate-pulse">Loading…</p>
       ) : stats ? (
         <>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-3 gap-3">
             <div className="border border-border bg-ground-light/20 px-4 py-3 space-y-1">
               <div className="font-serif text-2xl text-gold">{stats.candidates.total.toLocaleString()}</div>
               <div className="font-mono text-[8px] uppercase tracking-widest text-text-tertiary">Total Candidates</div>
@@ -398,7 +402,7 @@ function PulseSection() {
             </div>
           )}
         </>
-      ) : null}
+      ) : <button className="ut-error" onClick={loadStats}>Discovery statistics unavailable · Retry</button>}
 
       {/* Last scan */}
       {stats?.last_scan_at && (
@@ -553,73 +557,66 @@ function PulseSection() {
 // ── Review Queue ──────────────────────────────────────────────────────────────
 
 function ReviewQueueSection() {
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
+  const [statusFilter, setStatusFilter] = useState<'pending' | 'needs_research' | 'approved' | 'rejected' | 'all'>('pending');
   const [reviewing, setReviewing] = useState<Record<string, boolean>>({});
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const load = useCallback(async (status: string) => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/admin/thread/suggestions?status=${status}&limit=50`);
-      if (res.ok) {
-        const data = await res.json();
-        setSuggestions(data.suggestions ?? []);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(statusFilter); }, [statusFilter, load]);
+  const { rows: suggestions, loading, failed, controls, reload, setNotice, reset } = useThreadQueue<Suggestion>('suggestions', statusFilter);
 
   async function review(id: string, status: 'approved' | 'rejected' | 'needs_research') {
     setReviewing((r) => ({ ...r, [id]: true }));
     try {
-      await fetch('/api/admin/thread/suggestions', {
+      setNotice('');
+      const response = await fetch('/api/admin/thread/suggestions', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, status }),
       });
-      setSuggestions((prev) => prev.filter((s) => s.id !== id));
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (!data.ok) throw Error();
+      if (data.graph_write_warning) setNotice('Approved, but the relationship was not saved to the graph. Check Relationships before continuing.');
+      reload();
+    } catch {
+      setNotice('Could not confirm the review. Check the connection before trying again.');
     } finally {
       setReviewing((r) => ({ ...r, [id]: false }));
     }
   }
 
-  const STATUS_TABS = ['pending', 'approved', 'rejected', 'all'] as const;
+  const STATUS_TABS = ['pending', 'needs_research', 'approved', 'rejected', 'all'] as const;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap justify-between items-center gap-4">
         <div>
-          <h2 className="font-serif text-lg text-text-primary">Review Queue</h2>
+          <h2 className="font-serif text-lg text-text-primary">Suggested connections</h2>
           <p className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary">
-            Ollama-inferred connections awaiting human review
+            Review the evidence before adding a connection to the graph.
           </p>
         </div>
-        <div className="ml-auto flex border border-border">
+        <div className="ut-tools">
           {STATUS_TABS.map((s) => (
             <button
               key={s}
-              onClick={() => setStatusFilter(s)}
+              aria-pressed={statusFilter === s} onClick={() => { reset(); setStatusFilter(s); }}
               className={`font-mono text-[9px] uppercase tracking-widest px-3 py-1.5 transition-colors border-r border-border last:border-r-0 ${
                 statusFilter === s ? 'text-gold bg-gold/5' : 'text-text-tertiary hover:text-text-secondary'
               }`}
             >
-              {s}
+              {s.replaceAll('_', ' ')}
             </button>
           ))}
         </div>
       </div>
 
+      {controls}
       {loading ? (
         <p className="font-mono text-sm text-text-tertiary animate-pulse">Loading…</p>
-      ) : suggestions.length === 0 ? (
+      ) : failed ? null : suggestions.length === 0 ? (
         <div className="border border-border bg-ground-light/20 px-6 py-10 text-center space-y-2">
           <p className="font-mono text-[10px] uppercase tracking-widest text-text-tertiary">
-            {statusFilter === 'pending' ? 'No pending suggestions' : `No ${statusFilter} suggestions`}
+            {statusFilter === 'pending' ? 'No pending suggestions' : `No matching suggestions`}
           </p>
           <p className="text-sm text-text-secondary">
             {statusFilter === 'pending' ? 'Run Tier 1 scan and then process the queue to generate suggestions.' : ''}
@@ -633,11 +630,11 @@ function ReviewQueueSection() {
             const isReviewing = reviewing[s.id];
 
             return (
-              <div key={s.id} className="border border-border bg-ground-light/10">
+              <div key={s.id} className="border border-border rounded-xl bg-white">
                 {/* Main row */}
-                <div className="px-4 py-3 flex items-start gap-3">
+                <div className="px-4 py-3 flex flex-wrap items-start gap-3">
                   <button
-                    onClick={() => setExpandedId(expanded ? null : s.id)}
+                    aria-label="Toggle details" aria-expanded={expanded} onClick={() => setExpandedId(expanded ? null : s.id)}
                     className="font-mono text-[9px] text-text-tertiary mt-0.5 shrink-0"
                   >
                     {expanded ? '▼' : '▶'}
@@ -680,7 +677,7 @@ function ReviewQueueSection() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="ut-tools">
                     <span className="font-mono text-[10px] text-gold font-bold">
                       {pct(s.confidence_score)}
                     </span>
@@ -706,7 +703,7 @@ function ReviewQueueSection() {
                           disabled={isReviewing}
                           className="font-mono text-[9px] uppercase tracking-widest px-3 py-1 border border-red-400/20 text-red-400/60 hover:bg-red-400/5 transition-colors disabled:opacity-40"
                         >
-                          ✗
+                          Reject
                         </button>
                       </>
                     )}
@@ -762,37 +759,26 @@ function ReviewQueueSection() {
 // ── Research Leads ────────────────────────────────────────────────────────────
 
 function LeadsSection() {
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'new' | 'queued' | 'in_progress' | 'all'>('new');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [deepResearching, setDeepResearching] = useState<Record<string, boolean>>({});
   const [updatingStatus, setUpdatingStatus] = useState<Record<string, boolean>>({});
 
-  const load = useCallback(async (status: string) => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/admin/thread/leads?status=${status}&limit=20`);
-      if (res.ok) {
-        const data = await res.json();
-        setLeads(data.leads ?? []);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(statusFilter); }, [statusFilter, load]);
+  const { rows: leads, loading, failed, controls, reload, setNotice, reset } = useThreadQueue<Lead>('leads', statusFilter);
 
   async function updateStatus(id: string, status: string) {
     setUpdatingStatus((u) => ({ ...u, [id]: true }));
     try {
-      await fetch(`/api/admin/thread/leads/${id}`, {
+      setNotice('');
+      const response = await fetch(`/api/admin/thread/leads/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
-      setLeads((prev) => prev.filter((l) => l.id !== id));
+      if (!response.ok || !(await response.json()).ok) throw Error();
+      reload();
+    } catch {
+      setNotice('Could not update the lead. Try the action again.');
     } finally {
       setUpdatingStatus((u) => ({ ...u, [id]: false }));
     }
@@ -801,13 +787,12 @@ function LeadsSection() {
   async function launchDeepResearch(id: string) {
     setDeepResearching((d) => ({ ...d, [id]: true }));
     try {
+      setNotice('');
       const res = await fetch(`/api/admin/thread/leads/${id}`, { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        setLeads((prev) => prev.map((l) =>
-          l.id === id ? { ...l, deep_research_output: data.deep_research, status: 'in_progress' } : l
-        ));
-      }
+      if (!res.ok || !(await res.json()).ok) throw Error();
+      reload();
+    } catch {
+      setNotice('Research could not be confirmed. Check Investigations before starting another run.');
     } finally {
       setDeepResearching((d) => ({ ...d, [id]: false }));
     }
@@ -826,18 +811,18 @@ function LeadsSection() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap justify-between items-center gap-4">
         <div>
-          <h2 className="font-serif text-lg text-text-primary">Research Leads</h2>
+          <h2 className="font-serif text-lg text-text-primary">Research pitches</h2>
           <p className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary">
             Auto-generated pitches from high-scoring discoveries (≥ 70% potential)
           </p>
         </div>
-        <div className="ml-auto flex border border-border">
+        <div className="ut-tools">
           {STATUS_TABS.map((s) => (
             <button
               key={s}
-              onClick={() => setStatusFilter(s)}
+              aria-pressed={statusFilter === s} onClick={() => { reset(); setStatusFilter(s); }}
               className={`font-mono text-[9px] uppercase tracking-widest px-3 py-1.5 transition-colors border-r border-border last:border-r-0 ${
                 statusFilter === s ? 'text-gold bg-gold/5' : 'text-text-tertiary hover:text-text-secondary'
               }`}
@@ -848,14 +833,14 @@ function LeadsSection() {
         </div>
       </div>
 
+      {controls}
       {loading ? (
         <p className="font-mono text-sm text-text-tertiary animate-pulse">Loading…</p>
-      ) : leads.length === 0 ? (
+      ) : failed ? null : leads.length === 0 ? (
         <div className="border border-border bg-ground-light/20 px-6 py-10 text-center space-y-2">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-text-tertiary">No leads yet</p>
+          <p className="font-mono text-[10px] uppercase tracking-widest text-text-tertiary">No leads in this view</p>
           <p className="text-sm text-text-secondary">
-            Leads are auto-generated when a discovery scores ≥ 70% research potential.
-            Run the queue processor to generate leads from existing candidates.
+            {statusFilter === 'new' ? 'Open Discovery activity to process new candidates.' : 'Choose another status to see more pitches.'}
           </p>
         </div>
       ) : (
@@ -868,17 +853,17 @@ function LeadsSection() {
             const isUpdating = updatingStatus[lead.id];
 
             return (
-              <div key={lead.id} className="border border-border bg-ground-light/10">
+              <div key={lead.id} className="border border-border rounded-xl bg-white">
                 {/* Lead header */}
                 <div className="px-4 py-4 space-y-2">
-                  <div className="flex items-start gap-3">
+                  <div className="flex flex-wrap items-start gap-3">
                     <button
-                      onClick={() => setExpandedId(expanded ? null : lead.id)}
+                      aria-label="Toggle details" aria-expanded={expanded} onClick={() => setExpandedId(expanded ? null : lead.id)}
                       className="font-mono text-[9px] text-text-tertiary mt-1 shrink-0"
                     >
                       {expanded ? '▼' : '▶'}
                     </button>
-                    <div className="flex-1 min-w-0">
+                    <div className="flex-1 min-w-[55%]">
                       <h3 className="font-serif text-base text-text-primary leading-snug">{lead.title}</h3>
                       {sugg && (
                         <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -891,11 +876,12 @@ function LeadsSection() {
                         </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <div className="text-right">
                         <div className="font-serif text-lg text-gold">{pct(lead.research_potential_score)}</div>
                         <div className="font-mono text-[7px] text-text-tertiary uppercase">Potential</div>
                       </div>
+                      <span className="ut-status">{lead.status.replaceAll('_', ' ')}</span>
                       <DepthBadge depth={lead.estimated_research_depth} />
                     </div>
                   </div>
@@ -920,27 +906,27 @@ function LeadsSection() {
                   </div>
 
                   {/* Action buttons */}
-                  <div className="flex gap-2 flex-wrap ml-5">
+                  <div className="ut-tools">
                     {lead.status === 'new' && (
                       <button
                         onClick={() => updateStatus(lead.id, 'queued')}
-                        disabled={isUpdating}
+                        disabled={isUpdating || isDeepResearching}
                         className="font-mono text-[9px] uppercase tracking-widest px-3 py-1.5 border border-gold/30 text-gold hover:bg-gold/5 transition-colors disabled:opacity-40"
                       >
-                        + Add to Editorial Queue
+                        Queue for review
                       </button>
                     )}
                     <button
                       onClick={() => launchDeepResearch(lead.id)}
-                      disabled={isDeepResearching || !!lead.deep_research_output}
+                      disabled={isUpdating || isDeepResearching || !!lead.deep_research_output}
                       className="font-mono text-[9px] uppercase tracking-widest px-3 py-1.5 border border-violet-400/40 text-violet-400 hover:bg-violet-400/10 transition-colors disabled:opacity-40"
                     >
-                      {isDeepResearching ? '⊙ Researching…' : lead.deep_research_output ? '✓ Deep Research Done' : '⊙ Launch Deep Research'}
+                      {isDeepResearching ? '⊙ Researching…' : lead.deep_research_output ? '✓ Deep Research Done' : 'Start deep research'}
                     </button>
                     {lead.status !== 'dismissed' && (
                       <button
                         onClick={() => updateStatus(lead.id, 'dismissed')}
-                        disabled={isUpdating}
+                        disabled={isUpdating || isDeepResearching}
                         className="font-mono text-[9px] uppercase tracking-widest px-3 py-1.5 border border-red-400/20 text-red-400/50 hover:bg-red-400/5 transition-colors disabled:opacity-40"
                       >
                         Dismiss
@@ -1054,29 +1040,23 @@ function LeadsSection() {
 type THREADSection = 'pulse' | 'review' | 'leads';
 
 export function ThreadTab() {
-  const [section, setSection] = useState<THREADSection>('pulse');
+  const [section, setSection] = useState<THREADSection>('leads');
 
   const SECTIONS: Array<{ id: THREADSection; label: string }> = [
-    { id: 'pulse', label: 'THREAD Pulse' },
-    { id: 'review', label: 'Review Queue' },
-    { id: 'leads', label: 'Research Leads' },
+    { id: 'leads', label: 'Pitches' },
+    { id: 'review', label: 'Connections' },
+    { id: 'pulse', label: 'Discovery activity' },
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Section nav */}
-      <div className="flex gap-0 border border-border w-fit">
-        {SECTIONS.map((s) => (
-          <button
-            key={s.id}
-            onClick={() => setSection(s.id)}
-            className={`font-mono text-[10px] uppercase tracking-widest px-4 py-2 transition-colors border-r border-border last:border-r-0 ${
-              section === s.id ? 'text-gold bg-gold/5' : 'text-text-tertiary hover:text-text-secondary'
-            }`}
-          >
+    <div className="ut-leads space-y-6">
+      <div className="ut-tools" role="group" aria-label="Topic leads">
+        {SECTIONS.map(s => (
+          <button key={s.id} aria-pressed={section === s.id} onClick={() => setSection(s.id)}>
             {s.label}
           </button>
         ))}
+        <a className="ml-auto" href="/admin/research/projects">Investigations →</a>
       </div>
 
       {section === 'pulse' && <PulseSection />}

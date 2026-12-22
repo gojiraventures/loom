@@ -271,3 +271,43 @@
     padding: 16px;
   }
 }
+
+.ut-status {
+  display: inline-flex;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e4f1ec;
+  color: #145447;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.ut-content .ut-tools :is(button, a) {
+  font: 500 13px/1.4 var(--font-sans);
+  text-transform: none;
+  letter-spacing: normal;
+  min-height: 36px;
+}
+.ut-tools [aria-pressed='true']:hover {
+  background: #103f3a;
+}
+.ut-leads h2, .ut-leads h3 {
+  font-weight: 600;
+}
+.ut-leads h2 + p {
+  font: 400 14px/1.5 var(--font-sans);
+  text-transform: none;
+}
+.ut-leads button[aria-expanded] {
+  padding: 6px;
+  border-radius: 6px;
+  background: var(--color-ground-lighter);
+}
+@media (max-width: 640px) {
+  .ut-content .ut-tools :is(a, button, select, input) {
+    min-height: 44px;
+  }
+  .ut-leads .ut-tools a {
+    margin-left: 0;
+  }
+}

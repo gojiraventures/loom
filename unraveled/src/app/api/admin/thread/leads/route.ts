@@ -43,14 +43,15 @@ export async function GET(req: Request) {
         research_potential_score,
         anomaly_flags
       )
-    `)
+    `, { count: 'exact' })
     .order('research_potential_score', { ascending: false })
+    .order('id')
     .range(offset, offset + limit - 1);
 
   if (status !== 'all') query.eq('status', status);
 
-  const { data, error } = await query;
+  const { data, count, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ leads: data ?? [] });
+  return NextResponse.json({ leads: data ?? [], total: count });
 }
