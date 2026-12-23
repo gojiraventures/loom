@@ -203,6 +203,42 @@ export interface HeroPrompt {
   prompt: string;
 }
 
+/**
+ * Run the prompt-writing chat completion with provider fallback: Grok (xAI) ->
+ * OpenAI. Both are OpenAI-compatible. When xAI is out of credits (403) it uses
+ * OpenAI instead, so hero generation doesn't die at the prompt step.
+ */
+async function chatComplete(system: string, user: string): Promise<string> {
+  const providers = [
+    { name: 'grok', key: process.env.XAI_IMAGE_API_KEY, url: 'https://api.x.ai/v1/chat/completions', model: 'grok-3' },
+    { name: 'openai', key: process.env.OPENAI_API_KEY, url: 'https://api.openai.com/v1/chat/completions', model: process.env.OPENAI_PROMPT_MODEL ?? 'gpt-4o' },
+  ];
+  const errors: string[] = [];
+  for (const p of providers) {
+    if (!p.key) { errors.push(`${p.name}: no key`); continue; }
+    try {
+      const res = await fetch(p.url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${p.key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: p.model,
+          messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+          temperature: 0.6, max_tokens: 1500,
+        }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!res.ok) { errors.push(`${p.name}: ${res.status} ${(await res.text().catch(() => '')).slice(0, 120)}`); continue; }
+      const data = await res.json() as { choices?: { message?: { content?: string } }[] };
+      const content = data.choices?.[0]?.message?.content ?? '';
+      if (content.trim()) return content;
+      errors.push(`${p.name}: empty`);
+    } catch (err) {
+      errors.push(`${p.name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  throw new Error(`Hero prompt generation failed on all providers — ${errors.join('; ')}`);
+}
+
 export async function generateHeroPrompts(
   topic: string,
   title: string,
@@ -210,9 +246,6 @@ export async function generateHeroPrompts(
   articleSummary: string,
   keywords?: string | null,
 ): Promise<HeroPrompt[]> {
-  const apiKey = process.env.XAI_IMAGE_API_KEY;
-  if (!apiKey) throw new Error('XAI_IMAGE_API_KEY is not set');
-
   const userMessage = `Article:
 TITLE: ${title}
 ${drivingQuestion ? `DRIVING QUESTION (the intellectual paradox): ${drivingQuestion}` : ''}
@@ -227,31 +260,7 @@ Generate the variable portion of 4 hero image prompts. Each must stay under 600 
 3. ENVIRONMENTAL — Geographic or archaeological setting grounding the story in place and era.
 4. DETAIL — Extreme close-up of a single artifact, surface, or physical fragment.`;
 
-  const res = await fetch('https://api.x.ai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'grok-3',
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: userMessage },
-      ],
-      temperature: 0.6,
-      max_tokens: 1500,
-    }),
-    signal: AbortSignal.timeout(60_000),
-  });
-
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`Grok text API error ${res.status}: ${text.slice(0, 200)}`);
-  }
-
-  const data = await res.json() as { choices?: { message?: { content?: string } }[] };
-  const content = data.choices?.[0]?.message?.content ?? '';
+  const content = await chatComplete(SYSTEM_PROMPT, userMessage);
 
   const jsonStr = content
     .replace(/^```(?:json)?\s*/i, '')
