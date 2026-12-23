@@ -47,6 +47,10 @@
     {
       "path": "/api/cron/editorial-apply",
       "schedule": "*/20 * * * *"
+    },
+    {
+      "path": "/api/cron/entity-research",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { queryAnthropic, queryPerplexity } from '@/lib/ai';
+import { queryAnthropic, queryClaudeWebSearch } from '@/lib/ai';
 
 export const maxDuration = 300;
 
@@ -190,9 +190,9 @@ Be specific. Use full institution names. Cite sources where possible.`;
 
   // 1. Fetch all sources in parallel: Perplexity web search, Wikipedia, Grokipedia
   const [perplexityResult, wikipediaResult, grokResult] = await Promise.allSettled([
-    queryPerplexity(mainQuery),
+    queryClaudeWebSearch(mainQuery),
     fetchWikipedia(name.trim()),
-    queryPerplexity(grokQuery),
+    queryClaudeWebSearch(grokQuery),
   ]);
 
   const perplexityNotes = perplexityResult.status === 'fulfilled'
@@ -214,7 +214,7 @@ Be specific. Use full institution names. Cite sources where possible.`;
     const wikiSlugMatch =
       (wikiSummary + perplexityNotes).match(/wikipedia\.org\/wiki\/([^\s"')#]+)/i);
     if (wikiSlugMatch) {
-      const wikiRef = await queryPerplexity(
+      const wikiRef = await queryClaudeWebSearch(
         `Look at the Wikipedia article for ${name} at https://en.wikipedia.org/wiki/${wikiSlugMatch[1]}. ` +
         `List every reference and footnote cited in that article. For each include: ` +
         `author(s), title, publication/outlet, year, and URL if available. ` +

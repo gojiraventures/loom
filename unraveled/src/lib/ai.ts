@@ -50,6 +50,49 @@ export async function queryPerplexity(
   return { content: res.text, model: "perplexity" };
 }
 
+/**
+ * Web-grounded research using Claude's native web_search tool. Returns the model's
+ * synthesized notes with sources. Falls back to Perplexity if the Anthropic call
+ * fails, so research never silently loses its web grounding.
+ *
+ * Lineage note: this is GENERATOR-side (research). Entity VALIDATION stays on a
+ * different family (see graph/entity-verifier) so generator != validator holds.
+ */
+export async function queryClaudeWebSearch(
+  prompt: string,
+  opts: { maxTokens?: number; maxSearches?: number } = {}
+): Promise<AIResponse> {
+  try {
+    const response = await fetch(ANTHROPIC_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": process.env.ANTHROPIC_API_KEY!,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: opts.maxTokens ?? 4096,
+        system: "You are a research assistant. Search the web for current, verifiable information and summarize it with sources. Note what is verified vs. claimed; do not invent sources.",
+        tools: [{ type: "web_search_20250305", name: "web_search", max_uses: opts.maxSearches ?? 5 }],
+        messages: [{ role: "user", content: prompt }],
+      }),
+      signal: AbortSignal.timeout(180_000),
+    });
+    const data = await response.json();
+    if (data.error) throw new Error(`Anthropic web search error: ${data.error.message ?? JSON.stringify(data.error)}`);
+    const text = Array.isArray(data.content)
+      ? (data.content as Array<{ type?: string; text?: string }>)
+          .filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n").trim()
+      : "";
+    if (!text) throw new Error("Claude web search returned no text");
+    return { content: text, model: "claude-web-search" };
+  } catch (err) {
+    console.warn(`[ai] Claude web search failed (${err instanceof Error ? err.message : String(err)}); falling back to Perplexity`);
+    return queryPerplexity(prompt);
+  }
+}
+
 export async function queryOpenAI(
   prompt: string,
   systemPrompt?: string

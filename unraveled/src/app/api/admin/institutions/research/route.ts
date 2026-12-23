@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { queryAnthropic, queryPerplexity } from '@/lib/ai';
+import { queryAnthropic, queryClaudeWebSearch } from '@/lib/ai';
 
 export const maxDuration = 300;
 
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
   // 1. Web research via Perplexity
   let perplexityNotes = '';
   try {
-    const perp = await queryPerplexity(
+    const perp = await queryClaudeWebSearch(
       `What is ${name}${disambig}? Provide: full name, founding year and location, current HQ, institution type, key leaders, documented controversies, any intelligence/government connections, notable programs or events, website. Be specific and cite sources.`
     );
     perplexityNotes = perp.content;
