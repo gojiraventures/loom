@@ -58,7 +58,7 @@ function computeListReadiness(d: Dossier, pendingCount: number): ReadinessChip[]
 // ── List page ────────────────────────────────────────────────────────────────
 
 type FilterStatus = 'all' | 'published' | 'unpublished' | 'needs_review';
-type SortBy = 'unpublished' | 'oldest' | 'title';
+type SortBy = 'newest' | 'unpublished' | 'oldest' | 'title';
 
 export default function DossiersListPage() {
   const [dossiers, setDossiers] = useState<Dossier[]>([]);
@@ -101,6 +101,7 @@ export default function DossiersListPage() {
       return true;
     })
     .sort((a, b) => {
+      if (sortBy === 'newest') return b.updated_at.localeCompare(a.updated_at);
       if (sortBy === 'unpublished') {
         if (a.published !== b.published) return a.published ? 1 : -1;
         return a.updated_at.localeCompare(b.updated_at);
@@ -153,6 +154,7 @@ export default function DossiersListPage() {
                 <input type="search" value={search} onChange={e => setSearch(e.target.value)}
                   placeholder="Search title, topic or slug" aria-label="Search articles" className="flex-1"/>
                 <select aria-label="Sort articles" value={sortBy} onChange={e => setSortBy(e.target.value as SortBy)}>
+                  <option value="newest">Most recent first</option>
                   <option value="unpublished">Unpublished first</option>
                   <option value="oldest">Oldest first</option>
                   <option value="title">Title A–Z</option>
@@ -216,6 +218,7 @@ export default function DossiersListPage() {
                     <div className="ut-tools">
                       {d.published ? <StatusBadge status="published"/> : <StatusBadge status="draft" label={d.stage?.replaceAll('_',' ') || 'Draft'}/>}
                       {d.published && d.published_at && <span className="ut-small">{new Date(d.published_at).toLocaleDateString()}</span>}
+                      <Link href={`/admin/editorial/articles/${encodeURIComponent(d.topic)}`}>Edit</Link>
                       {d.published && d.slug && <a target="_blank" rel="noopener noreferrer" href={'/topics/' + d.slug}>View live ↗</a>}
                     </div>
                   </article>
