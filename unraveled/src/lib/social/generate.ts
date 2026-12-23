@@ -1,21 +1,23 @@
 /**
- * Social content generation — the shared core.
+ * Social content generation — the shared core (v4).
  *
- * Reads a topic's synthesized_output, runs Claude with the Magazine + Social
- * voices, and replaces the topic's DRAFT/REJECTED pieces with a fresh week of
- * X / Instagram / Facebook content (approved/scheduled/published pieces are left
- * untouched). Extracted from the admin route so the admin route AND the Muse
- * connector's /generate call the exact same vetted path — neither duplicates it.
+ * Reads a topic's synthesized_output and produces a focused week of X / IG / FB
+ * content. Both the admin route and the Muse connector call this exact path.
  *
- * Structural rules (from Muse's operator feedback on the first pack):
- *   - target 14-16 pieces, not 22 — fewer, more varied, no filler;
- *   - carousels capped at 7 slides;
- *   - NO score / machinery language in public copy (the old `score_reveal`
- *     piece is gone);
- *   - a fact budget + hook-uniqueness brief, enforced after generation by a
- *     deterministic near-duplicate drop + a repetition report;
- *   - every piece carries format, fact_ids, hook_fact_id, hashtags, link_rule,
- *     alt_text and visual_treatment so Muse can render, dedupe and learn.
+ * v4 structure (from Muse's Enoch acceptance test):
+ *   - A pull-weighted FACTS pass first: facts are tagged by audience pull
+ *     (beings, events, places, numbers, date-collisions outrank transmission /
+ *     reception history) and one is chosen as the DOOR fact. Day 0 must open on
+ *     the door, not on canon history. An optional lead_fact hint lets the caller
+ *     (Muse) say which angle to lead with.
+ *   - Generation then runs PER PLATFORM IN PARALLEL (X / IG / FB), each call
+ *     smaller and faster than the old monolith, so the pack reliably hits 14-16
+ *     pieces across days 0-6 without flirting with the 300s function cap.
+ *   - Deterministic enforcement: the headline is the carousel cover / static
+ *     on-screen text and the first line of FB/IG copy; myth-framing hashtags are
+ *     stripped; carousels capped at 7 slides; new formats (reel, data_viz,
+ *     person/institution card) carry video_beats / data_points / entities.
+ *   - The job result reports a short pack instead of silently returning one.
  *
  * Returns a structured outcome; callers map it to their own HTTP response.
  */
@@ -28,6 +30,12 @@ import { dedupePieces, repetitionReport, type Fact, type RepetitionReport } from
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
+export interface GenerateOptions {
+  /** Muse's angle hint: the fact/angle to lead Day 0 with. The generator keeps
+   *  full control of copy; this only biases door-fact selection. */
+  leadFact?: string;
+}
+
 export type GenerateOutcome =
   | {
       ok: true;
@@ -36,47 +44,32 @@ export type GenerateOutcome =
       by_platform: { x: number; instagram: number; facebook: number };
       piece_ids: string[];
       facts: number;
+      door_fact: string | null;
+      notes: string[];
       repetition_report: RepetitionReport;
     }
   | { ok: false; status: number; error: string; raw?: string };
 
-const SYSTEM = `You are the content strategist for UnraveledTruth, a research publication that examines cross-cultural convergence patterns in mythology, archaeology, and ancient history with genuine scholarly rigor.
+const SYSTEM_BASE = `You are the content strategist for UnraveledTruth, a research publication that examines cross-cultural convergence patterns in mythology, archaeology, and ancient history with genuine scholarly rigor.
 
-Brand voice rules that apply to ALL content:
-- Never: "mind-blowing", "shocking", "what they don't want you to know", "ancient wisdom", "let's dive in", "buckle up", "thread time", "you won't believe"
-- Never treat the advocate position as the right answer — the brand's power is holding the tension
-- Always: specific names, dates, places, texts over vague generalities
-- Always: maintain advocate/skeptic balance; uncertainty where the research shows uncertainty
-- Treat every cultural tradition with genuine respect and analytical distance
-- PUNCTUATION: NO en dashes (–) or em dashes (—) anywhere. Use hyphens (-) sparingly or rewrite the sentence.
-- NO MACHINERY LANGUAGE in public copy, EVER: never mention a score, a number out of 100, "agents", "pipeline", "swarm", "convergence score", or any internal process. These are invisible to the audience and off-brand. Write the finding, never the machinery.
+Brand voice rules for ALL content:
+- Never: "mind-blowing", "shocking", "what they don't want you to know", "ancient wisdom", "let's dive in", "buckle up", "thread time", "you won't believe".
+- Never treat the advocate position as the right answer; the brand's power is holding the tension.
+- Always specific names, dates, places, texts over vague generalities; keep uncertainty where the research shows it; treat every tradition with respect and analytical distance.
+- NEVER use "myth" to mean "false", and never use myth-framing hashtags (no #Mythology, #Myth, #Myths, #Legend, #Folklore). They invite the wrong shelf.
+- PUNCTUATION: NO en dashes or em dashes anywhere. Hyphens sparingly.
+- NO MACHINERY LANGUAGE in public copy EVER: no score, no number-out-of-100, no "agents", "pipeline", "swarm", "convergence score", no internal process. Write the finding, never the machinery.
 
-MAGAZINE WRITER voice (Instagram captions, Facebook posts):
-- Senior editor register: Aeon, Nautilus, The Atlantic longform
-- Intelligent reader assumed, complexity welcomed
-- Varied sentence rhythm: short declarative sentences punctuate longer analytical ones
-- Direct about what's known and what isn't
+AUDIENCE: fans of unexplained history, 45+, who read, save, and comment. They arrive for the strange beings, events, places, and forbidden knowledge. The scholarship is the differentiator; the strange thing is the DOOR. Lead with the door, build trust with the history in the middle of the week.
 
-SOCIAL WRITER voice (X/Twitter threads, short hooks):
-- Same intellectual substance, higher compression
-- Leads with the most counterintuitive element
-- Comfortable with sentence fragments for emphasis
-- Each thread post independently interesting if seen alone
-- 1–2 relevant hashtags max, often zero; emoji only when strategic
+HEADLINE KIT per piece: a scroll-stopper "headline" (<= 12 words, TRUE, specific, no hype, defensible from the article), a "supporting_line", a "share_trigger" (the tension that makes someone share), and a "click_promise" (what the reader gains, honest).
 
-REPETITION DISCIPLINE (this is a WEEK seen by overlapping followers across channels):
-- First extract the article's key facts as a numbered list (facts: f1..fn). Every piece must declare which fact ids it uses and which single fact it OPENS on.
-- A fact may appear in at most TWO pieces across the whole pack. The launch set (thread + carousel + summary on day 0) counts.
-- No two pieces may open on the same fact or the same sentence structure.
-- No named person, place, or institution may be the subject of more than three pieces.
-- Do not recycle the same phrasing across platforms. Say it once well.
+MAGAZINE WRITER voice (IG captions, FB posts): senior-editor register (Aeon, Nautilus, The Atlantic), varied rhythm, direct about what's known and not.
+SOCIAL WRITER voice (X): same substance, higher compression, each post independently interesting, 0-2 hashtags.
 
-Return ONLY valid JSON — no markdown fences, no commentary.`;
+Return ONLY valid JSON, no markdown fences, no commentary.`;
 
-/**
- * Our own best-performing recent posts, for the writer to learn format and hook
- * style from. Empty until there are enough posts with metrics to mean anything.
- */
+/** Our own best-performing recent posts, so the writer learns hook/format style. */
 async function pastPerformanceBlock(supabase: SupabaseClient): Promise<string> {
   const since = new Date(Date.now() - 120 * 86_400_000).toISOString();
   const { data: posts } = await supabase
@@ -100,171 +93,140 @@ async function pastPerformanceBlock(supabase: SupabaseClient): Promise<string> {
       const piece = byId.get(p.content_piece_id);
       if (!piece?.text_content) return null;
       const m = p.metrics as Partial<Engagement>;
-      const text = piece.text_content.replace(/https?:\/\/\S+/g, '').trim().slice(0, 220);
-      return `- [${p.platform} · ${piece.content_type}] ${m.likes ?? 0} likes, ${m.reposts ?? 0} reposts, ${m.replies ?? 0} replies, ${m.bookmarks ?? 0} saves — "${text}"`;
+      const text = piece.text_content.replace(/https?:\/\/\S+/g, '').trim().slice(0, 200);
+      return `- [${p.platform} · ${piece.content_type}] ${m.likes ?? 0}L ${m.reposts ?? 0}R ${m.bookmarks ?? 0}S — "${text}"`;
     })
     .filter(Boolean);
   if (lines.length === 0) return '';
-
-  return `
-
-OUR BEST-PERFORMING RECENT POSTS (other articles, ranked by engagement):
-${lines.join('\n')}
-Use these only to learn what kinds of hooks, formats and angles our audience responds to. Never copy their wording or carry over their claims. Every claim must still come from THIS article, at the confidence the article gives it — engagement never justifies overstating.`;
+  return `\n\nOUR BEST-PERFORMING RECENT POSTS (learn hook/format only; never copy wording or carry claims):\n${lines.join('\n')}`;
 }
 
-function buildPrompt(output: SynthesizedOutput, url: string, pastPerformance = ''): string {
-  const surprises = (output.jaw_drop_layers ?? []).slice(0, 5);
+// ── Facts pass ────────────────────────────────────────────────────────────────
+
+interface PullFact extends Fact {
+  pull?: string;
+  rank?: number;
+}
+
+function articleContext(output: SynthesizedOutput): string {
+  const surprises = (output.jaw_drop_layers ?? []).slice(0, 6);
   const voices = Object.entries(output.how_cultures_describe ?? {}).slice(0, 6);
-  const openQs = (output.open_questions ?? []).slice(0, 5);
-  const advocate = (output.advocate_case ?? '').slice(0, 600);
-  const skeptic = (output.skeptic_case ?? '').slice(0, 600);
-  const summary = (output.executive_summary ?? '').slice(0, 800);
-  const traditions = (output.traditions_analyzed ?? []).join(', ');
-
-  const urlLen = url.length;
-  const xBodyBudget = 280 - urlLen - 2;
-  const close = `The full investigation is at ${url}. We publish both sides.`;
-
-  return `Generate a focused week of social media content for this UnraveledTruth research article.
-
-ARTICLE:
-Title: ${output.title}
+  const openQs = (output.open_questions ?? []).slice(0, 6);
+  return `ARTICLE: ${output.title}
 Subtitle: ${output.subtitle ?? ''}
-Traditions: ${traditions}
-URL: ${url} (${urlLen} characters)
+Traditions: ${(output.traditions_analyzed ?? []).join(', ')}
 
 EXECUTIVE SUMMARY:
-${summary}
+${(output.executive_summary ?? '').slice(0, 900)}
 
-TOP FINDINGS (level = importance, 1 = highest):
-${surprises.map((s, i) => `[${i + 1}] ${s.title}: ${s.content?.slice(0, 300) ?? ''}\nPullquote: "${s.evidence_hook ?? ''}"`).join('\n\n')}
+TOP FINDINGS:
+${surprises.map((s, i) => `[${i + 1}] ${s.title}: ${(s.content ?? '').slice(0, 300)}\nPullquote: "${s.evidence_hook ?? ''}"`).join('\n\n')}
 
-ADVOCATE CASE (strongest argument FOR convergence):
-${advocate}
+ADVOCATE CASE: ${(output.advocate_case ?? '').slice(0, 600)}
+SKEPTIC CASE: ${(output.skeptic_case ?? '').slice(0, 600)}
 
-SKEPTIC CASE (strongest argument AGAINST):
-${skeptic}
-
-TRADITION VOICES (how each culture tells it):
-${voices.map(([t, d]) => `${t}: ${d?.slice(0, 200) ?? ''}`).join('\n')}
+TRADITION VOICES:
+${voices.map(([t, d]) => `${t}: ${(d ?? '').slice(0, 200)}`).join('\n')}
 
 OPEN QUESTIONS:
-${openQs.map((q, i) => `${i + 1}. ${q}`).join('\n')}
-
----
-
-STEP 1 — FACT LIST. Extract 6 to 10 key facts from the material as { "id": "f1", "text": "one canonical sentence" }. Everything below must be built from these facts and must cite the fact ids it uses.
-
-STEP 2 — THE PACK. Target 15 pieces total (never more than 16). Fewer, more varied, no filler. If the article lacks the material for a slot, omit that slot rather than padding it.
-
-Per-piece FIELDS (every piece):
-- "fact_ids": array of the fact ids this piece uses (budget: a fact may appear in at most 2 pieces across the whole pack)
-- "hook_fact_id": the single fact id the opening line is built on (no two pieces may share this)
-- "hashtags": array of 0-5 platform-appropriate hashtags. ALWAYS [] for Facebook. 0-2 for X. 3-5 for Instagram.
-- "alt_text": one plain sentence describing the intended image for accessibility (no claims, just what is depicted)
-- "headline": the single most arresting TRUE line from this piece's facts, <= 12 words. A scroll-stopper built on specificity and the strange real detail, NOT hype. No banned words, no score/machinery, no clickbait ("you won't believe"). It must be defensible from the article.
-- "supporting_line": one line of context that sits under the headline
-- "share_trigger": one line naming the tension or revelation that makes a reader want to share it
-- "click_promise": one line on what the reader gains by opening the article (honest, specific, no overpromise)
-
-⚠️  X CHARACTER LIMIT: HARD 280 chars. The URL (${urlLen} chars) is appended with \\n\\n. That leaves ${xBodyBudget} chars for body. Count characters. The full text_content (body + \\n\\n + URL) must be ≤ 280.
-
-Return a JSON object with this EXACT structure:
-
-{
-  "facts": [ { "id": "f1", "text": "..." } ],
-  "x": {
-    "launch_thread": {
-      "voice_profile": "social_writer", "day_offset": 0, "sort_order": 0,
-      "fact_ids": ["..."], "hook_fact_id": "f1", "hashtags": [], "alt_text": "...",
-      "text_content": "First post of the thread (max 260 chars, NO URL here)",
-      "supplementary": {
-        "posts": ["post 1 (≤260 chars)", "...8 to 10 posts total...", "second-to-last post holds Advocate in one line and Skeptic in one line", "FINAL post: ${close}"]
-      }
-    },
-    "surprise_posts": [
-      { "voice_profile": "social_writer", "day_offset": 1, "sort_order": 1, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
-        "text_content": "One documented surprise — body ≤ ${xBodyBudget} chars — then \\n\\n${url}" }
-    ],
-    "debate_posts": [
-      { "voice_profile": "social_writer", "day_offset": 3, "sort_order": 3, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
-        "text_content": "Advocate line. Skeptic line. Open question. Body ≤ ${xBodyBudget} chars — then \\n\\n${url}" }
-    ],
-    "open_question_posts": [
-      { "voice_profile": "social_writer", "day_offset": 6, "sort_order": 6, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
-        "text_content": "One genuine unresolved question — body ≤ ${xBodyBudget} chars — then \\n\\n${url}" }
-    ]
-  },
-  "instagram": {
-    "primary_findings_carousel": {
-      "voice_profile": "magazine_writer", "day_offset": 0, "sort_order": 0, "fact_ids": ["..."], "hook_fact_id": "f1", "hashtags": ["#..."], "alt_text": "...",
-      "text_content": "Caption 150-300 words. First line under 125 chars. End with 3-5 hashtags on their own line, then 'Link in bio.'",
-      "supplementary": {
-        "slides": [
-          { "header": "HOOK FACT (max 8 words)", "body": "Slide body (max 30 words)", "alt": "what this slide depicts" }
-        ]
-      }
-    },
-    "tradition_voices_carousel": {
-      "voice_profile": "magazine_writer", "day_offset": 2, "sort_order": 1, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": ["#..."], "alt_text": "...",
-      "text_content": "Caption 150-250 words + hashtags + 'Link in bio.' Make the connection between each tradition and the topic EXPLICIT.",
-      "supplementary": { "slides": [ { "header": "TRADITION NAME", "body": "Its perspective, tied to the topic (max 30 words)", "alt": "..." } ] }
-    },
-    "advocate_skeptic_carousel": {
-      "voice_profile": "magazine_writer", "day_offset": 3, "sort_order": 2, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": ["#..."], "alt_text": "...",
-      "text_content": "Caption framing the debate without a winner (150-250 words + hashtags + 'Link in bio.')",
-      "supplementary": { "slides": [ { "header": "SLIDE TITLE", "body": "Slide body (max 30 words)", "alt": "..." } ] }
-    },
-    "quote_cards": [
-      { "voice_profile": "magazine_writer", "day_offset": 1, "sort_order": 3, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": ["#..."], "alt_text": "...",
-        "text_content": "The pullquote itself (max 30 words — this is what appears on the image)",
-        "supplementary": { "caption": "Full caption: first line under 125 chars, 80-150 words, 3-5 hashtags, ends with 'Link in bio.'" } }
-    ]
-  },
-  "facebook": {
-    "summary_post": {
-      "voice_profile": "magazine_writer", "day_offset": 0, "sort_order": 0, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
-      "text_content": "300-450 word summary. Article URL at the end: ${url}. No hashtags. Final line is an open question."
-    },
-    "discussion_prompts": [
-      { "voice_profile": "magazine_writer", "day_offset": 2, "sort_order": 1, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
-        "text_content": "150-250 word discussion prompt. One tension, one direct question to readers. No hashtags." }
-    ],
-    "tradition_spotlights": [
-      { "voice_profile": "magazine_writer", "day_offset": 3, "sort_order": 2, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
-        "text_content": "200-300 word spotlight on one tradition, respectful framing, named sources. No hashtags." }
-    ],
-    "link_shares": [
-      { "voice_profile": "magazine_writer", "day_offset": 6, "sort_order": 3, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
-        "text_content": "60-100 words on one quiet fact the headline coverage misses. Article URL: ${url}. No hashtags." }
-    ]
-  }
+${openQs.map((q, i) => `${i + 1}. ${q}`).join('\n')}`;
 }
 
-COUNTS (omit a slot only if the article lacks material for it):
-- x.surprise_posts: 2 items (day_offsets 1, 4), a DIFFERENT fact each
-- x.debate_posts: 1 item (day 3)
-- x.open_question_posts: 1 item (day 6)
-- instagram.quote_cards: 2 items (day_offsets 1, 5)
-- facebook.discussion_prompts: 2 items (day_offsets 2, 5)
-- facebook.tradition_spotlights: 1 item (day 2)
-- facebook.link_shares: 1 item (day 6)
+async function extractFacts(
+  output: SynthesizedOutput,
+  leadFact?: string,
+): Promise<{ facts: PullFact[]; doorFactId: string }> {
+  const leadLine = leadFact
+    ? `\nThe caller wants the pack to LEAD with this angle: "${leadFact}". Choose the door fact that best matches it (or the closest high-pull fact).`
+    : '';
+  const prompt = `${articleContext(output)}
 
-HARD RULES:
-- The launch thread must be 8 to 10 posts. The FINAL post must be exactly: ${close}
-- Carousels: 7 slides MAXIMUM. Slide 1 is the hook fact, middle slides are evidence beats, the last slide is the open question.
-- advocate_skeptic_carousel must NOT declare a winner; present both with equal weight.
-- Tradition voices appear ONLY in the tradition_voices_carousel, with the connection to the topic made explicit. Do NOT emit standalone tradition posts.
-- Every X text_content (body + \\n\\n + URL) must be ≤ 280 characters.
-- NO score numbers, NO "/100", NO machinery language in any copy.${pastPerformance}
-Return ONLY the JSON object.`;
+Extract 8 to 10 KEY FACTS. For each, classify its audience pull:
+- high pull: "being" (a named figure/creature), "event", "place", "number", "date_collision"
+- low pull: "transmission" (how a text moved/was copied), "reception" (who accepted/rejected it)
+Pick the single DOOR fact: the highest-pull, most arresting TRUE fact a newcomer would stop for. Prefer beings/events/places/numbers over reception history.${leadLine}
+
+Return JSON: { "facts": [ { "id": "f1", "text": "one canonical sentence", "pull": "being|event|place|number|date_collision|transmission|reception", "rank": 1 } ], "door_fact_id": "fN" }`;
+
+  const message = await anthropic.messages.create({
+    model: SOCIAL_MODEL,
+    max_tokens: 6000,
+    output_config: { effort: 'low' },
+    system: [{ type: 'text', text: SYSTEM_BASE, cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content: prompt }],
+  });
+  const parsed = safeJson(responseText(message)) as { facts?: PullFact[]; door_fact_id?: string } | null;
+  const facts = Array.isArray(parsed?.facts) ? parsed!.facts : [];
+  const doorFactId = parsed?.door_fact_id && facts.some((f) => f.id === parsed.door_fact_id)
+    ? parsed.door_fact_id
+    : (facts[0]?.id ?? 'f1');
+  return { facts, doorFactId };
+}
+
+// ── Per-platform generation (run in parallel) ──────────────────────────────────
+
+interface PlatformCtx {
+  output: SynthesizedOutput;
+  url: string;
+  close: string;
+  xBodyBudget: number;
+  factsJson: string;
+  doorFactId: string;
+  pastPerformance: string;
+}
+
+const COMMON_FIELDS = `Every piece object MUST include: "content_type", "voice_profile", "day_offset", "sort_order", "text_content", "fact_ids" (ids used; a fact may appear in at most 2 pieces across the whole week), "hook_fact_id" (the one fact the opening line is built on; unique per piece), "hashtags" (platform-appropriate; NEVER myth tags), "alt_text" (one plain sentence describing the intended image, no claims), "headline", "supporting_line", "share_trigger", "click_promise", and "entities" (named people/institutions it mentions, as {name, role, significance}; [] if none).`;
+
+function buildPlatformPrompt(platform: 'x' | 'instagram' | 'facebook', ctx: PlatformCtx): string {
+  const head = `${articleContext(ctx.output)}
+
+KEY FACTS (use these; cite fact ids):
+${ctx.factsJson}
+DOOR FACT id: ${ctx.doorFactId} — Day 0 pieces MUST open on the door fact.
+ARTICLE URL: ${ctx.url}
+
+${COMMON_FIELDS}
+Headlines: the headline is the cover and the opener. ${ctx.pastPerformance}`;
+
+  if (platform === 'x') {
+    return `${head}
+
+Produce X/Twitter pieces as JSON { "pieces": [ ... ] } with EXACTLY these 4, each body (plus "\\n\\n${ctx.url}" where noted) <= 280 chars:
+1. content_type "launch_thread", day_offset 0, sort_order 0, voice "social_writer". Opens on the DOOR fact. supplementary.posts = 8-10 posts, each <= 260 chars; the second-to-last holds Advocate in one line and Skeptic in one line; the FINAL post is exactly: ${ctx.close}
+2. content_type "standalone_surprise", day_offset 1, sort_order 1, voice "social_writer". One documented surprise; text_content ends with "\\n\\n${ctx.url}".
+3. content_type "debate_post", day_offset 3, sort_order 3, voice "social_writer". Advocate line / Skeptic line / open question; ends with "\\n\\n${ctx.url}".
+4. content_type "open_question", day_offset 6, sort_order 6, voice "social_writer". One genuine unresolved question with real tension (this closes the week); ends with "\\n\\n${ctx.url}".
+Return ONLY the JSON.`;
+  }
+
+  if (platform === 'instagram') {
+    return `${head}
+
+Produce Instagram pieces as JSON { "pieces": [ ... ] }. Carousels: 7 slides MAX; slide 1 header = the headline (verbatim/tightened); slides are {header, body (<=30 words), alt}; slide 1 is the hook fact, last slide is the open question. Every caption (text_content) OPENS with the headline as its literal first line, is 150-300 words, ends with 3-5 hashtags then "Link in bio.". Produce EXACTLY these (omit data_viz only if there are no numeric facts):
+1. "primary_findings_carousel", day 0, sort 0, "magazine_writer". Opens on the DOOR fact.
+2. "reel_script", day 1, sort 1, "social_writer". A 30-60s vertical reel. Include "video_beats": 6-10 beats, each { "on_screen_text": "<=140 chars, verbatim from your copy", "voiceover": "optional mood line, no new claims" }; beat 1 is the hook. text_content = the caption (100-200 words + 3-5 hashtags + "Link in bio.").
+3. "tradition_voices_carousel", day 2, sort 2, "magazine_writer". Make each tradition's connection to the topic explicit.
+4. "advocate_skeptic_carousel", day 3, sort 3, "magazine_writer". Present both at full strength, no winner.
+5. "data_viz", day 4, sort 4, "magazine_writer" — ONLY if numeric/date facts exist. Include "data_points": [{ "label", "value", "unit", "date", "source_note" }] (numbers Muse may print, nothing else). text_content = caption explaining what the chart shows and what it does NOT prove.
+6. "quote_card", day 5, sort 5, "magazine_writer". text_content = the pullquote (<=30 words, this is the on-screen text; make it the headline). supplementary.caption = a FULL caption, 80-150 words, opening with the headline, ending with 3-5 hashtags and "Link in bio.".
+Return ONLY the JSON.`;
+  }
+
+  return `${head}
+
+Produce Facebook pieces as JSON { "pieces": [ ... ] }. No hashtags on Facebook (hashtags: []). Every post (text_content) OPENS with the headline as its literal first line. Produce EXACTLY these (omit the card only if no named person/institution exists):
+1. "summary_post", day 0, sort 0, "magazine_writer". 300-450 words, opens on the DOOR fact, article URL at the end (${ctx.url}), final line an open question.
+2. "discussion_prompt", day 2, sort 1, "magazine_writer". 150-250 words, one tension, one direct question to readers.
+3. "person_card" (or "institution_card" if the key figure is an institution), day 4, sort 2, "magazine_writer". Feature ONE named person/institution; "entities" MUST contain it with a one-line significance. text_content = an 80-150 word caption. (This renders as a typographic card; do not imply a photo of a real person.)
+4. "discussion_prompt", day 5, sort 3, "magazine_writer". A second, different tension and question.
+Return ONLY the JSON.`;
 }
 
 interface RawPiece {
-  voice_profile: string;
-  day_offset: number;
-  sort_order: number;
+  content_type: string;
+  voice_profile?: string;
+  day_offset?: number;
+  sort_order?: number;
   text_content: string;
   supplementary?: Record<string, unknown>;
   fact_ids?: string[];
@@ -277,7 +239,23 @@ interface RawPiece {
   click_promise?: string;
   entities?: { name?: string; role?: string; significance?: string }[];
   data_points?: Record<string, unknown>[];
+  video_beats?: { on_screen_text?: string; voiceover?: string }[];
 }
+
+async function generatePlatform(platform: 'x' | 'instagram' | 'facebook', ctx: PlatformCtx): Promise<RawPiece[]> {
+  const maxTokens = platform === 'instagram' ? 22000 : platform === 'x' ? 14000 : 12000;
+  const message = await anthropic.messages.create({
+    model: SOCIAL_MODEL,
+    max_tokens: maxTokens,
+    output_config: { effort: 'medium' },
+    system: [{ type: 'text', text: SYSTEM_BASE, cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content: buildPlatformPrompt(platform, ctx) }],
+  });
+  const parsed = safeJson(responseText(message)) as { pieces?: RawPiece[] } | null;
+  return Array.isArray(parsed?.pieces) ? parsed!.pieces : [];
+}
+
+// ── Deterministic normalization + enforcement ──────────────────────────────────
 
 interface DbPiece {
   topic: string;
@@ -289,33 +267,21 @@ interface DbPiece {
   day_offset: number;
   sort_order: number;
   status: string;
-  // carried through dedupe/report; folded back into supplementary before insert
   fact_ids?: string[];
   hook_fact_id?: string;
   entities?: { name?: string }[];
 }
 
-// Claude sometimes still exceeds 280. Hard-trim to fit, preserving the URL.
-function enforceXLimit(text: string, limit = 280): string {
-  if (text.length <= limit) return text;
-  const urlMatch = text.match(/\n\nhttps?:\/\/\S+$/);
-  if (urlMatch) {
-    const urlPart = urlMatch[0];
-    const body = text.slice(0, text.length - urlPart.length);
-    const maxBody = limit - urlPart.length;
-    const trimmed = body.slice(0, maxBody).replace(/\s+\S*$/, '');
-    return trimmed + urlPart;
-  }
-  return text.slice(0, limit).replace(/\s+\S*$/, '');
-}
-
 const MAX_SLIDES = 7;
 
-/** Deterministic format for a content type — more reliable than trusting the model. */
 export function formatFor(contentType: string): string {
   switch (contentType) {
     case 'launch_thread': return 'thread';
     case 'quote_card': return 'static';
+    case 'reel_script': return 'video';
+    case 'data_viz': return 'data_viz';
+    case 'person_card': return 'person_card';
+    case 'institution_card': return 'institution_card';
     case 'primary_findings_carousel':
     case 'tradition_voices_carousel':
     case 'advocate_skeptic_carousel': return 'carousel';
@@ -326,8 +292,10 @@ export function formatFor(contentType: string): string {
 /** How Muse should treat the visual. type_only = do NOT generate a photo. */
 export function visualTreatmentFor(platform: string, contentType: string): string {
   if (contentType === 'debate_post') return 'split_advocate_skeptic';
-  if (contentType.endsWith('carousel') || contentType === 'launch_thread') return 'photo';
-  // Pullquotes and all plain text posts are typographic — never invent a photo.
+  if (contentType === 'data_viz') return 'chart';
+  // A person/institution card must NEVER fabricate a real face or building.
+  if (contentType === 'person_card' || contentType === 'institution_card') return 'type_only';
+  if (contentType.endsWith('carousel') || contentType === 'launch_thread' || contentType === 'reel_script') return 'photo';
   return 'type_only';
 }
 
@@ -337,39 +305,92 @@ export function linkRuleFor(platform: string, contentType: string): string {
   if (platform === 'facebook') {
     return contentType === 'summary_post' || contentType === 'link_share' ? 'article_url' : 'none';
   }
-  return 'article_url'; // x posts embed the URL
+  return 'article_url';
 }
 
-function normalizePieces(topic: string, generated: Record<string, unknown>): DbPiece[] {
-  const pieces: DbPiece[] = [];
+/** Strip myth-framing tags, dedupe, cap at 5. Facebook gets none. */
+export function cleanHashtags(platform: string, tags: string[] | undefined): string[] {
+  if (platform === 'facebook') return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags ?? []) {
+    const t = String(raw).trim();
+    if (!t) continue;
+    if (/myth|legend|folklore/i.test(t)) continue; // never put us on the "false" shelf
+    const key = t.replace(/^#/, '').toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t.startsWith('#') ? t : `#${t}`);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
 
-  function add(platform: string, content_type: string, raw: RawPiece) {
-    let text = raw.text_content;
-    if (platform === 'x') text = enforceXLimit(text);
+/** Ensure a block of copy opens with the headline as its literal first line. */
+export function ensureHeadlineFirst(copy: string, headline: string): string {
+  const h = headline.trim();
+  if (!h) return copy;
+  const probe = h.slice(0, 24).toLowerCase();
+  if (copy.trim().toLowerCase().startsWith(probe)) return copy;
+  return `${h}\n\n${copy.trim()}`;
+}
+
+function enforceXLimit(text: string, limit = 280): string {
+  if (text.length <= limit) return text;
+  const urlMatch = text.match(/\n\nhttps?:\/\/\S+$/);
+  if (urlMatch) {
+    const urlPart = urlMatch[0];
+    const body = text.slice(0, text.length - urlPart.length);
+    return body.slice(0, limit - urlPart.length).replace(/\s+\S*$/, '') + urlPart;
+  }
+  return text.slice(0, limit).replace(/\s+\S*$/, '');
+}
+
+function normalizePlatform(topic: string, platform: 'x' | 'instagram' | 'facebook', raws: RawPiece[]): DbPiece[] {
+  const out: DbPiece[] = [];
+  for (const raw of raws) {
+    if (!raw?.content_type || typeof raw.text_content !== 'string') continue;
+    const ct = raw.content_type;
+    const headline = (raw.headline ?? '').trim();
 
     let supplementary: Record<string, unknown> = { ...(raw.supplementary ?? {}) };
+
     if (platform === 'x' && Array.isArray(supplementary.posts)) {
       supplementary.posts = (supplementary.posts as string[]).map((p) => enforceXLimit(p));
     }
-    // Cap carousels at 7 slides.
     if (Array.isArray(supplementary.slides)) {
-      supplementary.slides = (supplementary.slides as unknown[]).slice(0, MAX_SLIDES);
+      const slides = (supplementary.slides as { header?: string; body?: string; alt?: string }[]).slice(0, MAX_SLIDES);
+      // The cover slide carries the headline verbatim, never a weaker label.
+      if (headline && slides[0]) slides[0] = { ...slides[0], header: headline };
+      supplementary.slides = slides;
     }
+    if (typeof supplementary.caption === 'string' && headline) {
+      supplementary.caption = ensureHeadlineFirst(supplementary.caption as string, headline);
+    }
+    if (raw.video_beats) supplementary.video_beats = raw.video_beats;
 
-    const hashtags = platform === 'facebook' ? [] : (raw.hashtags ?? []).slice(0, 5);
+    // On-screen / opening-line enforcement by content type.
+    let text = raw.text_content;
+    if (ct === 'quote_card' && headline) {
+      text = headline; // the static on-screen text IS the headline
+    } else if (platform === 'x') {
+      text = enforceXLimit(text);
+    } else if ((platform === 'instagram' || platform === 'facebook') && headline) {
+      // IG captions / FB posts open with the headline as the literal first line.
+      text = ensureHeadlineFirst(text, headline);
+    }
 
     supplementary = {
       ...supplementary,
-      format: formatFor(content_type),
-      visual_treatment: visualTreatmentFor(platform, content_type),
-      link_rule: linkRuleFor(platform, content_type),
-      hashtags,
+      format: formatFor(ct),
+      visual_treatment: visualTreatmentFor(platform, ct),
+      link_rule: linkRuleFor(platform, ct),
+      hashtags: cleanHashtags(platform, raw.hashtags),
       alt_text: raw.alt_text ?? '',
       fact_ids: raw.fact_ids ?? [],
       hook_fact_id: raw.hook_fact_id ?? '',
-      // Michel's scroll-stopper kit — awareness / click-through / sharing framing.
       headline_kit: {
-        headline: raw.headline ?? '',
+        headline,
         supporting_line: raw.supporting_line ?? '',
         share_trigger: raw.share_trigger ?? '',
         click_promise: raw.click_promise ?? '',
@@ -378,11 +399,11 @@ function normalizePieces(topic: string, generated: Record<string, unknown>): DbP
       ...(raw.data_points ? { data_points: raw.data_points } : {}),
     };
 
-    pieces.push({
+    out.push({
       topic,
       platform,
-      content_type,
-      voice_profile: raw.voice_profile,
+      content_type: ct,
+      voice_profile: raw.voice_profile ?? (platform === 'x' ? 'social_writer' : 'magazine_writer'),
       text_content: text,
       supplementary,
       day_offset: raw.day_offset ?? 0,
@@ -393,47 +414,40 @@ function normalizePieces(topic: string, generated: Record<string, unknown>): DbP
       entities: raw.entities,
     });
   }
-
-  const x = generated.x as Record<string, unknown> | undefined;
-  if (x) {
-    if (x.launch_thread) add('x', 'launch_thread', x.launch_thread as RawPiece);
-    for (const p of (x.surprise_posts as RawPiece[] | undefined) ?? []) add('x', 'standalone_surprise', p);
-    for (const p of (x.debate_posts as RawPiece[] | undefined) ?? []) add('x', 'debate_post', p);
-    for (const p of (x.open_question_posts as RawPiece[] | undefined) ?? []) add('x', 'open_question', p);
-  }
-
-  const ig = generated.instagram as Record<string, unknown> | undefined;
-  if (ig) {
-    if (ig.primary_findings_carousel) add('instagram', 'primary_findings_carousel', ig.primary_findings_carousel as RawPiece);
-    if (ig.tradition_voices_carousel) add('instagram', 'tradition_voices_carousel', ig.tradition_voices_carousel as RawPiece);
-    if (ig.advocate_skeptic_carousel) add('instagram', 'advocate_skeptic_carousel', ig.advocate_skeptic_carousel as RawPiece);
-    for (const p of (ig.quote_cards as RawPiece[] | undefined) ?? []) add('instagram', 'quote_card', p);
-  }
-
-  const fb = generated.facebook as Record<string, unknown> | undefined;
-  if (fb) {
-    if (fb.summary_post) add('facebook', 'summary_post', fb.summary_post as RawPiece);
-    for (const p of (fb.discussion_prompts as RawPiece[] | undefined) ?? []) add('facebook', 'discussion_prompt', p);
-    for (const p of (fb.tradition_spotlights as RawPiece[] | undefined) ?? []) add('facebook', 'tradition_spotlight', p);
-    for (const p of (fb.link_shares as RawPiece[] | undefined) ?? []) add('facebook', 'link_share', p);
-  }
-
-  return pieces;
+  return out;
 }
 
-/** Strip the transient dedupe/report fields; only the DB columns get inserted. */
 function toDbRow(p: DbPiece) {
   return {
-    topic: p.topic,
-    platform: p.platform,
-    content_type: p.content_type,
-    voice_profile: p.voice_profile,
-    text_content: p.text_content,
-    supplementary: p.supplementary,
-    day_offset: p.day_offset,
-    sort_order: p.sort_order,
-    status: p.status,
+    topic: p.topic, platform: p.platform, content_type: p.content_type,
+    voice_profile: p.voice_profile, text_content: p.text_content, supplementary: p.supplementary,
+    day_offset: p.day_offset, sort_order: p.sort_order, status: p.status,
   };
+}
+
+function safeJson(raw: string): unknown {
+  try {
+    let cleaned = raw.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim();
+    const m = cleaned.match(/\{[\s\S]*\}/);
+    if (m) cleaned = m[0];
+    return JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+}
+
+/** Notes on a short or uneven pack, so the caller sees drift instead of silence. */
+function packNotes(kept: DbPiece[]): string[] {
+  const notes: string[] = [];
+  if (kept.length < 14) notes.push(`Short pack: ${kept.length} pieces (target 14-16).`);
+  const days = new Set(kept.map((p) => p.day_offset));
+  const empty = [0, 1, 2, 3, 4, 5, 6].filter((d) => !days.has(d));
+  if (empty.length) notes.push(`Empty day offsets: ${empty.join(', ')}.`);
+  const have = new Set(kept.map((p) => p.content_type));
+  if (!have.has('reel_script')) notes.push('No video (reel) piece.');
+  if (!have.has('data_viz')) notes.push('No data_viz piece (no numeric facts, or model omitted it).');
+  if (!have.has('person_card') && !have.has('institution_card')) notes.push('No person/institution card.');
+  return notes;
 }
 
 /**
@@ -443,6 +457,7 @@ function toDbRow(p: DbPiece) {
 export async function generateSocialForTopic(
   supabase: SupabaseClient,
   topic: string,
+  opts: GenerateOptions = {},
 ): Promise<GenerateOutcome> {
   const { data: dossier, error: loadErr } = await supabase
     .from('topic_dossiers')
@@ -457,44 +472,55 @@ export async function generateSocialForTopic(
   const output = dossier.synthesized_output as SynthesizedOutput;
   const slug = dossier.slug ?? topic.toLowerCase().replace(/\s+/g, '-');
   const url = `https://www.unraveledtruth.com/topics/${slug}`;
+  const close = `The full investigation is at ${url}. We publish both sides.`;
 
   const pastPerformance = await pastPerformanceBlock(supabase).catch(() => '');
 
-  // effort 'medium' + a tighter token budget: v2's 'high'/48k pushed dense
-  // topics past the 300s function cap, so generation was killed and zero pieces
-  // were inserted. 15 pieces + facts fit comfortably under this, well inside the
-  // window, and medium effort keeps the copy quality for social-length writing.
-  const message = await anthropic.messages.stream({
-    model: SOCIAL_MODEL,
-    max_tokens: 32000,
-    output_config: { effort: 'medium' },
-    system: SYSTEM,
-    messages: [{ role: 'user', content: buildPrompt(output, url, pastPerformance) }],
-  }).finalMessage();
-
-  if (message.stop_reason === 'max_tokens') {
-    return { ok: false, status: 500, error: 'Generation hit the token limit before finishing; old drafts were kept.' };
-  }
-  const raw = responseText(message);
-  let generated: Record<string, unknown>;
+  let facts: PullFact[];
+  let doorFactId: string;
   try {
-    const cleaned = raw.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim();
-    generated = JSON.parse(cleaned);
-  } catch {
-    return { ok: false, status: 500, error: 'Claude returned invalid JSON', raw: raw.slice(0, 500) };
+    ({ facts, doorFactId } = await extractFacts(output, opts.leadFact));
+  } catch (err) {
+    return { ok: false, status: 500, error: `Fact extraction failed: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  if (facts.length === 0) return { ok: false, status: 500, error: 'No facts extracted from the article.' };
+
+  const ctx: PlatformCtx = {
+    output, url, close, xBodyBudget: 280 - url.length - 2,
+    factsJson: JSON.stringify(facts), doorFactId, pastPerformance,
+  };
+
+  // Per-platform generation in parallel: faster than the monolith and each call
+  // reliably hits its slate, so the pack lands at 14-16 across days 0-6.
+  let results: PromiseSettledResult<RawPiece[]>[];
+  try {
+    results = await Promise.allSettled([
+      generatePlatform('x', ctx),
+      generatePlatform('instagram', ctx),
+      generatePlatform('facebook', ctx),
+    ]);
+  } catch (err) {
+    return { ok: false, status: 500, error: `Generation failed: ${err instanceof Error ? err.message : String(err)}` };
   }
 
-  const facts = (Array.isArray(generated.facts) ? generated.facts : []) as Fact[];
-  const normalized = normalizePieces(topic, generated);
+  const platforms: ('x' | 'instagram' | 'facebook')[] = ['x', 'instagram', 'facebook'];
+  const normalized: DbPiece[] = [];
+  const failedPlatforms: string[] = [];
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled' && r.value.length) normalized.push(...normalizePlatform(topic, platforms[i], r.value));
+    else failedPlatforms.push(platforms[i]);
+  });
 
-  // Deterministic repetition controls: drop same-platform near-duplicates, then
-  // report fact-budget / hook / entity / machinery drift for the operator.
-  const sorted = [...normalized].sort((a, b) => a.day_offset - b.day_offset || a.sort_order - b.sort_order);
+  if (normalized.length === 0) {
+    return { ok: false, status: 500, error: 'Generation produced no pieces; old drafts were kept.' };
+  }
+
+  const sorted = normalized.sort((a, b) => a.day_offset - b.day_offset || a.sort_order - b.sort_order);
   const { kept, dropped } = dedupePieces(sorted);
   const report = repetitionReport(kept, dropped.length);
+  const notes = packNotes(kept);
+  if (failedPlatforms.length) notes.push(`Platform generation failed: ${failedPlatforms.join(', ')}.`);
 
-  // Replace old drafts only now that new content parsed — a failed generation
-  // used to leave the topic with no drafts at all.
   await supabase
     .from('social_content_pieces')
     .delete()
@@ -520,6 +546,8 @@ export async function generateSocialForTopic(
     },
     piece_ids: rows.map((p) => p.id as string),
     facts: facts.length,
+    door_fact: facts.find((f) => f.id === doorFactId)?.text ?? null,
+    notes,
     repetition_report: report,
   };
 }

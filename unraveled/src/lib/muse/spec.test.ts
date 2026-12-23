@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MUSE_SPEC_MARKDOWN, MUSE_SPEC_VERSION, museOpenApi } from './spec';
 
 describe('Muse spec stays in sync with the endpoints', () => {
-  it('is version muse-v3', () => {
-    expect(MUSE_SPEC_VERSION).toBe('muse-v3');
+  it('is version muse-v4', () => {
+    expect(MUSE_SPEC_VERSION).toBe('muse-v4');
   });
 
   it('advertises every live endpoint in the OpenAPI paths', () => {
@@ -14,7 +14,7 @@ describe('Muse spec stays in sync with the endpoints', () => {
   });
 
   it('documents the new endpoints and anti-fabrication rules in the markdown', () => {
-    for (const token of ['/visual-brief', '/posted', 'type_only', 'asset_hash', 'repetition_report', 'Retry-After', 'Idempotency-Key', 'headline_kit', 'job_id']) {
+    for (const token of ['/visual-brief', '/posted', 'type_only', 'asset_hash', 'repetition_report', 'Retry-After', 'Idempotency-Key', 'headline_kit', 'job_id', 'lead_fact', 'door_fact', 'video_beats', 'data_points']) {
       expect(MUSE_SPEC_MARKDOWN).toContain(token);
     }
   });

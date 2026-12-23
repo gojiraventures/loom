@@ -1,40 +1,71 @@
 import { describe, expect, it } from 'vitest';
-import { formatFor, linkRuleFor, visualTreatmentFor } from './generate';
+import { cleanHashtags, ensureHeadlineFirst, formatFor, linkRuleFor, visualTreatmentFor } from './generate';
 
 describe('formatFor', () => {
-  it('maps content types to Muse formats', () => {
+  it('maps content types to Muse formats, including v4 types', () => {
     expect(formatFor('launch_thread')).toBe('thread');
     expect(formatFor('quote_card')).toBe('static');
     expect(formatFor('primary_findings_carousel')).toBe('carousel');
-    expect(formatFor('advocate_skeptic_carousel')).toBe('carousel');
-    expect(formatFor('standalone_surprise')).toBe('text_post');
+    expect(formatFor('reel_script')).toBe('video');
+    expect(formatFor('data_viz')).toBe('data_viz');
+    expect(formatFor('person_card')).toBe('person_card');
+    expect(formatFor('institution_card')).toBe('institution_card');
     expect(formatFor('summary_post')).toBe('text_post');
   });
 });
 
 describe('visualTreatmentFor — anti-fabrication defaults', () => {
-  it('marks pullquotes and plain text posts type_only (never invent a photo)', () => {
+  it('never fabricates a real face/building: person/institution cards are type_only', () => {
+    expect(visualTreatmentFor('facebook', 'person_card')).toBe('type_only');
+    expect(visualTreatmentFor('facebook', 'institution_card')).toBe('type_only');
+  });
+  it('marks pullquotes and plain text posts type_only', () => {
     expect(visualTreatmentFor('instagram', 'quote_card')).toBe('type_only');
     expect(visualTreatmentFor('x', 'standalone_surprise')).toBe('type_only');
     expect(visualTreatmentFor('x', 'open_question')).toBe('type_only');
-    expect(visualTreatmentFor('facebook', 'discussion_prompt')).toBe('type_only');
   });
-  it('allows photographic treatment only for carousels and the thread header', () => {
+  it('allows photo for carousels, thread header and reel; chart for data_viz; split for debate', () => {
     expect(visualTreatmentFor('instagram', 'primary_findings_carousel')).toBe('photo');
     expect(visualTreatmentFor('x', 'launch_thread')).toBe('photo');
-  });
-  it('tags the debate post as a split layout', () => {
+    expect(visualTreatmentFor('instagram', 'reel_script')).toBe('photo');
+    expect(visualTreatmentFor('instagram', 'data_viz')).toBe('chart');
     expect(visualTreatmentFor('x', 'debate_post')).toBe('split_advocate_skeptic');
   });
 });
 
 describe('linkRuleFor', () => {
-  it('routes the link per platform so Muse never guesses', () => {
+  it('routes the link per platform', () => {
     expect(linkRuleFor('instagram', 'quote_card')).toBe('link_in_bio');
     expect(linkRuleFor('x', 'standalone_surprise')).toBe('article_url');
     expect(linkRuleFor('facebook', 'summary_post')).toBe('article_url');
-    expect(linkRuleFor('facebook', 'link_share')).toBe('article_url');
     expect(linkRuleFor('facebook', 'discussion_prompt')).toBe('none');
-    expect(linkRuleFor('facebook', 'tradition_spotlight')).toBe('none');
+  });
+});
+
+describe('cleanHashtags — myth-framing hygiene', () => {
+  it('strips myth/legend/folklore tags and caps at 5', () => {
+    expect(cleanHashtags('instagram', ['#Mythology', '#BookOfEnoch', '#Legend', '#DeadSeaScrolls', '#Folklore', '#History', '#Canon', '#Extra']))
+      .toEqual(['#BookOfEnoch', '#DeadSeaScrolls', '#History', '#Canon', '#Extra']);
+  });
+  it('adds # prefix, dedupes case-insensitively', () => {
+    expect(cleanHashtags('instagram', ['BookOfEnoch', '#bookofenoch', 'Qumran'])).toEqual(['#BookOfEnoch', '#Qumran']);
+  });
+  it('returns [] for Facebook always', () => {
+    expect(cleanHashtags('facebook', ['#BiblicalHistory'])).toEqual([]);
+  });
+});
+
+describe('ensureHeadlineFirst', () => {
+  it('prepends the headline when the copy does not open with it', () => {
+    const r = ensureHeadlineFirst('Count the scrolls and the Bible looks less inevitable.', 'Eleven copies of Enoch at Qumran. Not one of Esther.');
+    expect(r.startsWith('Eleven copies of Enoch at Qumran. Not one of Esther.')).toBe(true);
+    expect(r).toContain('Count the scrolls');
+  });
+  it('leaves copy alone when it already opens with the headline', () => {
+    const copy = 'Eleven copies of Enoch at Qumran. Not one of Esther. The rest follows.';
+    expect(ensureHeadlineFirst(copy, 'Eleven copies of Enoch at Qumran. Not one of Esther.')).toBe(copy);
+  });
+  it('is a no-op with an empty headline', () => {
+    expect(ensureHeadlineFirst('body text', '')).toBe('body text');
   });
 });

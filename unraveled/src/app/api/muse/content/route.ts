@@ -103,6 +103,7 @@ export async function GET(req: NextRequest) {
       hook_fact_id: (supp.hook_fact_id as string) ?? '',
       entities: (supp.entities as unknown[]) ?? [],
       data_points: (supp.data_points as unknown[]) ?? [],
+      video_beats: (supp.video_beats as unknown[]) ?? [],
       // Real rendered images to compose/animate FROM. Empty is only legitimate
       // when visual_treatment is type_only (do NOT invent a photo in that case).
       source_assets: assets,

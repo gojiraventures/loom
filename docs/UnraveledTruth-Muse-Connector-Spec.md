@@ -54,7 +54,7 @@ Muse already posted (never content, approval, schedule, or publish state).**
 ## Endpoints
 
 ### GET /health
-Returns `{ "ok": true, "version": "muse-v3" }`.
+Returns `{ "ok": true, "version": "muse-v4" }`.
 
 ### GET /ideas?limit=20
 Ranked content ideas tied to our articles.
@@ -70,31 +70,38 @@ Ranked content ideas tied to our articles.
 ```
 
 ### POST /generate  (async — returns a job id)
-Body: `{ "topic": "<topic from an idea>" }`. Optional header
-`Idempotency-Key: <your-key>` (or `"idempotency_key"` in the body). Queues our
-writer and returns **202 immediately**:
+Body: `{ "topic": "<topic from an idea>", "lead_fact": "<optional angle hint>" }`.
+Optional header `Idempotency-Key: <your-key>` (or `"idempotency_key"` in the
+body). Queues our writer and returns **202 immediately**:
 ```json
 { "job_id": "uuid", "status": "queued", "topic": "...",
   "poll": "/api/muse/generate?job_id=uuid" }
 ```
-Generation (drafts only; never touches approved/posted content; ~15 varied pieces
-with built-in repetition controls) then runs in the background. A retry with the
-same `Idempotency-Key`, or a request sent while a job for the same topic is still
-in flight, returns the **existing** job — it never starts a second run. Cost-
-guarded: on `429` read the `Retry-After` header (or `retry_after_seconds`) and
-wait — a per-topic cooldown or daily cap, not an error to hammer.
+`lead_fact` (or `angle`) is your single most useful lever: you know the audience,
+so you say which fact/angle should **lead Day 0**; we keep full control of the
+copy. Generation (drafts only; never touches approved/posted content) then runs
+in the background and produces **14-16 pieces across days 0-6**, with a high-pull
+"door fact" on Day 0, at least one reel, one data_viz (when numbers exist), and
+one person/institution card (when named people exist). A retry with the same
+`Idempotency-Key`, or a request while a job for the same topic is in flight,
+returns the **existing** job. On `429` read `Retry-After` (or
+`retry_after_seconds`) and wait.
 
 ### GET /generate?job_id=...
 Poll the job. `status` is `queued | running | done | failed | stale` (`stale` =
 the run was killed; retry). When `done`:
 ```json
 { "job_id": "uuid", "topic": "...", "status": "done",
-  "pieces_generated": 15, "by_platform": { "x": 5, "instagram": 5, "facebook": 5 },
-  "piece_ids": ["..."], "facts": 8,
-  "repetition_report": { "dropped_near_duplicates": 1, "fact_overuse": [],
+  "pieces_generated": 15, "by_platform": { "x": 4, "instagram": 6, "facebook": 4 },
+  "piece_ids": ["..."], "facts": 9,
+  "door_fact": "The New Testament quotes 1 Enoch and calls it prophecy.",
+  "notes": [],
+  "repetition_report": { "dropped_near_duplicates": 0, "fact_overuse": [],
     "hook_collisions": [], "entity_overuse": [], "machinery_flags": [] } }
 ```
-When `failed`/`stale` it carries an `error`. Only call `/content` after `done`.
+`notes` flags a short or uneven pack (e.g. "No data_viz piece") instead of
+returning one silently. When `failed`/`stale` it carries an `error`. Only call
+`/content` after `done`.
 
 ### GET /content?topic=...&platform=&status=draft&limit=100
 The generated pieces, ready to design.
@@ -117,6 +124,11 @@ The generated pieces, ready to design.
 - `on_screen_text.kind` is `slides` (carousel: `slides[]` of `{header,body,alt}`),
   `thread` (`posts[]`), `pullquote`, or `caption`. **Render only these words.**
 - `format`: `static | carousel | video | data_viz | person_card | institution_card | thread | text_post`.
+  `video_beats` (reels) are ordered `{ on_screen_text, voiceover }`; `data_points`
+  (data_viz) are `{ label, value, unit, date, source_note }` — the only numbers to
+  print; `entities` name the people/institutions. **Render person/institution
+  cards as TYPE, never a fabricated face or building.** The cover slide header and
+  static on-screen text ARE the `headline`.
 - `visual_treatment`: `photo | type_only | chart | timeline | map | split_advocate_skeptic`.
   **`type_only` means render our words as type — do NOT generate a photo.**
 - `source_assets` (when present) are our approved rendered images — **build the

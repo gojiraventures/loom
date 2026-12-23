@@ -6,7 +6,7 @@
  * Contains the auth SCHEME but never the secret value.
  */
 
-export const MUSE_SPEC_VERSION = 'muse-v3';
+export const MUSE_SPEC_VERSION = 'muse-v4';
 const BASE_URL = 'https://www.unraveledtruth.com/api/muse';
 
 export const MUSE_SPEC_MARKDOWN = `# UnraveledTruth Connector — API spec for Muse
@@ -52,23 +52,33 @@ publish, or edit content inside UnraveledTruth.**
 - \`GET /health\` → { ok, version }
 - \`GET /ideas?limit=20\` → { count, ideas:[{ topic, title, angle, article_url,
   rationale, score, suggested_channels, source }] }
-- \`POST /generate\` { topic }, optional header Idempotency-Key → 202 { job_id,
-  status: 'queued', topic, poll }. Async; generation runs in the background.
-  Drafts only; never touches approved/posted content; targets ~15 pieces. On 429
-  (per-topic cooldown or daily cap) read \`Retry-After\` / \`retry_after_seconds\`
-  and wait. A retry with the same Idempotency-Key, or a request while a job for
-  the topic is in flight, returns the existing job (never a second run).
+- \`POST /generate\` { topic, lead_fact? }, optional header Idempotency-Key →
+  202 { job_id, status: 'queued', topic, poll }. Async; generation runs in the
+  background. Optional \`lead_fact\` (or \`angle\`) biases which fact opens Day 0 —
+  you know the audience, we keep copy control. 14-16 pieces across days 0-6, a
+  high-pull "door fact" on Day 0, and at least one reel + one data_viz (when
+  numbers exist) + one person/institution card (when named people exist). Drafts
+  only; never touches approved/posted content. On 429 (cooldown/cap) read
+  \`Retry-After\` / \`retry_after_seconds\`. A retry with the same Idempotency-Key,
+  or a request while a job for the topic is in flight, returns the existing job.
 - \`GET /generate?job_id=...\` → { job_id, topic, status, created_at, updated_at,
   ... }. status is queued | running | done | failed | stale. When \`done\`, also
-  carries pieces_generated, by_platform, piece_ids, facts, repetition_report.
+  carries pieces_generated, by_platform, piece_ids, facts, door_fact, notes
+  (a short/uneven pack is reported here, not returned silently), repetition_report.
   When failed/stale, carries \`error\`. Poll until done.
 - \`GET /content?topic=&platform=&status=draft&limit=100\` → { topic, article_url,
   count, pieces:[{ id, platform, content_type, format, day_offset, status, copy,
   on_screen_text, visual_treatment, link_rule, hashtags, alt_text, headline_kit,
-  fact_ids, hook_fact_id, entities, data_points, source_assets, article_url }] }.
-  \`on_screen_text.kind\` is slides | thread | pullquote | caption — render ONLY
-  these words. \`visual_treatment\` is photo | type_only | chart | timeline | map
-  | split_advocate_skeptic; type_only means do NOT generate a photo.
+  fact_ids, hook_fact_id, entities, data_points, video_beats, source_assets,
+  article_url }] }. \`format\` adds reel (video), data_viz, person_card,
+  institution_card. \`video_beats\` (reels) are ordered { on_screen_text,
+  voiceover } beats; \`data_points\` (data_viz) are { label, value, unit, date,
+  source_note } — the only numbers to print; \`entities\` name the people /
+  institutions (render person/institution cards as TYPE, never a fabricated
+  face). \`on_screen_text.kind\` is slides | thread | pullquote | caption — render
+  ONLY these words. The cover slide header and static on-screen text ARE the
+  headline. \`visual_treatment\` is photo | type_only | chart | timeline | map |
+  split_advocate_skeptic; type_only means do NOT generate a photo.
   \`source_assets\` (when present) are our approved rendered images — build FROM
   them. \`link_rule\` is article_url | link_in_bio | none. \`hashtags\` is [] for
   Facebook. \`headline_kit\` is { headline, supporting_line, share_trigger,
@@ -161,7 +171,7 @@ export function museOpenApi(): Record<string, unknown> {
         post: {
           summary: 'Queue async social generation for a topic (drafts only); returns a job id', security: bearer,
           parameters: [{ name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string' }, description: 'A retry with the same key returns the original job' }],
-          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['topic'], properties: { topic: { type: 'string' }, idempotency_key: { type: 'string' } } } } } },
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['topic'], properties: { topic: { type: 'string' }, lead_fact: { type: 'string', description: 'Angle hint: bias which fact opens Day 0' }, idempotency_key: { type: 'string' } } } } } },
           responses: {
             '202': { description: 'queued', content: { 'application/json': { schema: { type: 'object', properties: { job_id: { type: 'string' }, status: { type: 'string' }, topic: { type: 'string' }, poll: { type: 'string' } } } } } },
             '200': { description: 'existing job (idempotent reuse)' },
@@ -171,7 +181,7 @@ export function museOpenApi(): Record<string, unknown> {
         get: {
           summary: 'Poll a generation job', security: bearer,
           parameters: [{ name: 'job_id', in: 'query', required: true, schema: { type: 'string' } }],
-          responses: { '200': { description: 'job status', content: { 'application/json': { schema: { type: 'object', properties: { job_id: { type: 'string' }, topic: { type: 'string' }, status: { type: 'string', enum: ['queued', 'running', 'done', 'failed', 'stale'] }, pieces_generated: { type: 'integer' }, by_platform: { type: 'object' }, piece_ids: { type: 'array', items: { type: 'string' } }, facts: { type: 'integer' }, repetition_report: { type: 'object' }, error: { type: 'string' } } } } } }, '404': { description: 'Job not found' } },
+          responses: { '200': { description: 'job status', content: { 'application/json': { schema: { type: 'object', properties: { job_id: { type: 'string' }, topic: { type: 'string' }, status: { type: 'string', enum: ['queued', 'running', 'done', 'failed', 'stale'] }, pieces_generated: { type: 'integer' }, by_platform: { type: 'object' }, piece_ids: { type: 'array', items: { type: 'string' } }, facts: { type: 'integer' }, door_fact: { type: 'string', nullable: true }, notes: { type: 'array', items: { type: 'string' } }, repetition_report: { type: 'object' }, error: { type: 'string' } } } } } }, '404': { description: 'Job not found' } },
         },
       },
       '/content': {

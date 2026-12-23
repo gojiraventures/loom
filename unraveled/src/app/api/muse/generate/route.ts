@@ -48,10 +48,16 @@ export async function POST(req: NextRequest) {
   const denied = museAuthError(req);
   if (denied) return denied;
 
-  let body: { topic?: unknown; idempotency_key?: unknown };
+  let body: { topic?: unknown; idempotency_key?: unknown; lead_fact?: unknown; angle?: unknown };
   try { body = await req.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
   const topic = typeof body.topic === 'string' ? body.topic.trim() : '';
   if (!topic) return NextResponse.json({ error: 'topic required' }, { status: 400 });
+
+  // Optional angle hint: Muse knows the audience, the generator keeps copy control.
+  const leadFact =
+    (typeof body.lead_fact === 'string' ? body.lead_fact.trim() : '') ||
+    (typeof body.angle === 'string' ? body.angle.trim() : '') ||
+    undefined;
 
   const idempotencyKey =
     req.headers.get('idempotency-key')?.trim() ||
@@ -95,7 +101,7 @@ export async function POST(req: NextRequest) {
     const bg = createServerSupabaseClient();
     try {
       await markRunning(bg, job.id);
-      const outcome = await generateSocialForTopic(bg, topic);
+      const outcome = await generateSocialForTopic(bg, topic, { leadFact });
       await finishJob(bg, job.id, outcome);
     } catch (err) {
       await failJob(bg, job.id, err instanceof Error ? err.message : String(err)).catch(() => {});
