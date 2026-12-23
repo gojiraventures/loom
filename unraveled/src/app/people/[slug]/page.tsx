@@ -203,7 +203,10 @@ export default async function PersonPage({ params }: Props) {
             )}
 
             {/* Socials + external links */}
-            {(socials.length > 0 || person.grokipedia_url || person.wikipedia_url || person.website_url) && (
+            {/* Phase 0: Grokipedia (AI encyclopedia) removed, and the auto-generated/
+                unverified Wikipedia link is hidden until a verification step (Phase 3)
+                confirms it resolves to the right person. Socials + website only. */}
+            {(socials.length > 0 || person.website_url) && (
               <div className="flex flex-wrap gap-2 mt-4">
                 {socials.map((s) => (
                   <a
@@ -217,18 +220,6 @@ export default async function PersonPage({ params }: Props) {
                     {s.handle ? ` ${s.handle}` : ''}
                   </a>
                 ))}
-                {person.grokipedia_url && (
-                  <a href={person.grokipedia_url} target="_blank" rel="noopener noreferrer"
-                    className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary border border-border px-2 py-1 rounded hover:text-gold hover:border-gold/30 transition-colors">
-                    Grokipedia →
-                  </a>
-                )}
-                {person.wikipedia_url && (
-                  <a href={person.wikipedia_url} target="_blank" rel="noopener noreferrer"
-                    className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary border border-border px-2 py-1 rounded hover:text-gold hover:border-gold/30 transition-colors">
-                    Wikipedia →
-                  </a>
-                )}
                 {person.website_url && (
                   <a href={person.website_url} target="_blank" rel="noopener noreferrer"
                     className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary border border-border px-2 py-1 rounded hover:text-gold hover:border-gold/30 transition-colors">

@@ -218,8 +218,11 @@ function wikiSlug(name: string): string {
 function buildExternalUrls(name: string) {
   const slug = wikiSlug(name);
   return {
+    // Guessed from the slug and UNVERIFIED — profile pages hide this link until a
+    // verification step (Phase 3) confirms it resolves to the right page.
     wikipedia_url: `https://en.wikipedia.org/wiki/${slug}`,
-    grokipedia_url: `https://grokipedia.com/page/${slug}`,
+    // Grokipedia (AI-generated encyclopedia) is never used as a source. Phase 0.
+    grokipedia_url: null,
   };
 }
 

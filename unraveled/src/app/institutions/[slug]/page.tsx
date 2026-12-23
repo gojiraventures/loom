@@ -214,39 +214,19 @@ export default async function InstitutionPage({ params }: Props) {
               </p>
             )}
 
-            {/* Links */}
-            {(institution.grokipedia_url || institution.website_url || institution.wikipedia_url) && (
+            {/* Links. Phase 0: Grokipedia (AI encyclopedia) removed entirely, and the
+                auto-generated/unverified Wikipedia link is hidden until a verification
+                step (Phase 3) confirms it resolves to the right page. Website only. */}
+            {institution.website_url && (
               <div className="flex flex-wrap gap-2 mt-4">
-                {institution.grokipedia_url && (
-                  <a
-                    href={institution.grokipedia_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary border border-border px-2 py-1 rounded hover:text-gold hover:border-gold/30 transition-colors"
-                  >
-                    Grokipedia →
-                  </a>
-                )}
-                {institution.website_url && (
-                  <a
-                    href={institution.website_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary border border-border px-2 py-1 rounded hover:text-gold hover:border-gold/30 transition-colors"
-                  >
-                    Website →
-                  </a>
-                )}
-                {institution.wikipedia_url && (
-                  <a
-                    href={institution.wikipedia_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary border border-border px-2 py-1 rounded hover:text-gold hover:border-gold/30 transition-colors"
-                  >
-                    Wikipedia →
-                  </a>
-                )}
+                <a
+                  href={institution.website_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary border border-border px-2 py-1 rounded hover:text-gold hover:border-gold/30 transition-colors"
+                >
+                  Website →
+                </a>
               </div>
             )}
           </div>
