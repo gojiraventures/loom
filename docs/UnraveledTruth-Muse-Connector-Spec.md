@@ -29,28 +29,32 @@ Muse already posted (never content, approval, schedule, or publish state).**
 
 1. `GET /health` — confirm the connection.
 2. `GET /ideas` — choose a content idea (or bring your own topic).
-3. `POST /generate` with the idea's `topic` — UnraveledTruth writes the content
-   (drafts; ~15 pieces).
-4. `GET /content?topic=...` — pull the copy, the exact on-screen text, the
-   structured fields, and any **pre-rendered source images**.
-5. Get the visual direction for each piece:
+3. `POST /generate` with the idea's `topic` — returns **202 + a `job_id`**
+   immediately; generation (drafts; ~15 pieces) runs in the background. Send an
+   `Idempotency-Key` header so a retry can't double-spend.
+4. `GET /generate?job_id=...` — poll until `status` is `done` (or `failed` /
+   `stale`). When done it carries `pieces_generated`, `by_platform`, `piece_ids`,
+   `facts`, `repetition_report`.
+5. `GET /content?topic=...` — pull the copy, the exact on-screen text, the
+   structured fields, the **headline kit**, and any **pre-rendered source images**.
+6. Get the visual direction for each piece:
    - still / carousel → `POST /visual-brief` for our exact house-style image
      prompt + layout (when `source_assets` is empty);
    - reel / short / video → `POST /motion-brief` for the storyboard;
    - `visual_treatment: "type_only"` → render our words as type on the house
      background; **do NOT generate a photo.**
-6. Render — **use the source image / our `image_prompt`, use ONLY the provided
+7. Render — **use the source image / our `image_prompt`, use ONLY the provided
    on-screen text; invent nothing.**
-7. `POST /visual-qa` with the rendered asset (pass `assets[]` for carousel slides
+8. `POST /visual-qa` with the rendered asset (pass `assets[]` for carousel slides
    or video frames) — **you may post ONLY if it returns `pass: true`.** If it
    fails, fix per the reasons and re-check, or skip.
-8. Schedule and post on your side; then `POST /posted` so we can catch
+9. Schedule and post on your side; then `POST /posted` so we can catch
    double-posts and feed performance back into `/ideas`.
 
 ## Endpoints
 
 ### GET /health
-Returns `{ "ok": true, "version": "muse-v2" }`.
+Returns `{ "ok": true, "version": "muse-v3" }`.
 
 ### GET /ideas?limit=20
 Ranked content ideas tied to our articles.
@@ -65,19 +69,32 @@ Ranked content ideas tied to our articles.
 ] }
 ```
 
-### POST /generate
-Body: `{ "topic": "<topic from an idea>" }`. Triggers our writer. Creates drafts
-only; never touches already-approved/posted content. Targets ~15 varied pieces
-with built-in repetition controls. Cost-guarded: on `429` read the `Retry-After`
-header (or `retry_after_seconds`) and wait — it's a per-topic cooldown or a daily
-cap, not an error to hammer.
+### POST /generate  (async — returns a job id)
+Body: `{ "topic": "<topic from an idea>" }`. Optional header
+`Idempotency-Key: <your-key>` (or `"idempotency_key"` in the body). Queues our
+writer and returns **202 immediately**:
 ```json
-{ "ok": true, "topic": "...", "pieces_generated": 15,
-  "by_platform": { "x": 5, "instagram": 5, "facebook": 5 },
+{ "job_id": "uuid", "status": "queued", "topic": "...",
+  "poll": "/api/muse/generate?job_id=uuid" }
+```
+Generation (drafts only; never touches approved/posted content; ~15 varied pieces
+with built-in repetition controls) then runs in the background. A retry with the
+same `Idempotency-Key`, or a request sent while a job for the same topic is still
+in flight, returns the **existing** job — it never starts a second run. Cost-
+guarded: on `429` read the `Retry-After` header (or `retry_after_seconds`) and
+wait — a per-topic cooldown or daily cap, not an error to hammer.
+
+### GET /generate?job_id=...
+Poll the job. `status` is `queued | running | done | failed | stale` (`stale` =
+the run was killed; retry). When `done`:
+```json
+{ "job_id": "uuid", "topic": "...", "status": "done",
+  "pieces_generated": 15, "by_platform": { "x": 5, "instagram": 5, "facebook": 5 },
   "piece_ids": ["..."], "facts": 8,
   "repetition_report": { "dropped_near_duplicates": 1, "fact_overuse": [],
     "hook_collisions": [], "entity_overuse": [], "machinery_flags": [] } }
 ```
+When `failed`/`stale` it carries an `error`. Only call `/content` after `done`.
 
 ### GET /content?topic=...&platform=&status=draft&limit=100
 The generated pieces, ready to design.
@@ -90,6 +107,8 @@ The generated pieces, ready to design.
       "on_screen_text": { "kind": "pullquote", "text": "the exact words that go on the image" },
       "visual_treatment": "type_only", "link_rule": "link_in_bio",
       "hashtags": ["#..."], "alt_text": "plain description of the intended image",
+      "headline_kit": { "headline": "scroll-stopper, true, no hype",
+        "supporting_line": "...", "share_trigger": "...", "click_promise": "..." },
       "fact_ids": ["f3"], "hook_fact_id": "f3", "entities": [], "data_points": [],
       "source_assets": [ { "image_url": "https://...", "width": 1080, "height": 1350, "selected": true } ],
       "article_url": "https://.../topics/..." }
@@ -104,6 +123,9 @@ The generated pieces, ready to design.
   visual from these; do not generate a different subject.** When empty and
   `visual_treatment` is `photo`, call `POST /visual-brief` for our image prompt.
 - `link_rule`: `article_url | link_in_bio | none`. `hashtags` is `[]` for Facebook.
+- `headline_kit`: `{ headline, supporting_line, share_trigger, click_promise }` —
+  a scroll-stopper headline (true, specific, no hype) plus the sharing and
+  click-through framing. Use it for the on-card headline and the post hook.
 - `fact_ids` / `hook_fact_id` tie to the `facts` list from `/generate`, for your
   own repetition and performance tracking.
 

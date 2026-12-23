@@ -56,6 +56,8 @@ export function pieceText(p: PieceLike): string {
     }
   }
   if (typeof supp.caption === 'string') parts.push(supp.caption);
+  const kit = supp.headline_kit as Record<string, unknown> | undefined;
+  if (kit) for (const v of Object.values(kit)) if (typeof v === 'string') parts.push(v);
   return parts.join(' ');
 }
 

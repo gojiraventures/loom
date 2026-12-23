@@ -6,7 +6,7 @@
  * Contains the auth SCHEME but never the secret value.
  */
 
-export const MUSE_SPEC_VERSION = 'muse-v2';
+export const MUSE_SPEC_VERSION = 'muse-v3';
 const BASE_URL = 'https://www.unraveledtruth.com/api/muse';
 
 export const MUSE_SPEC_MARKDOWN = `# UnraveledTruth Connector — API spec for Muse
@@ -30,9 +30,12 @@ publish, or edit content inside UnraveledTruth.**
 ## Workflow
 1. \`GET /health\` — confirm the connection.
 2. \`GET /ideas\` — choose an idea (or bring your own topic).
-3. \`POST /generate\` { topic } — UnraveledTruth writes the content (drafts).
-4. \`GET /content?topic=...\` — pull copy, exact on-screen text, structured
-   fields, and any pre-rendered source images.
+3. \`POST /generate\` { topic } — returns 202 + a job_id immediately; generation
+   runs in the background. Poll \`GET /generate?job_id=...\` until status is
+   \`done\` (or \`failed\`/\`stale\`). Send an Idempotency-Key so a retry never
+   double-spends.
+4. \`GET /content?topic=...\` — once the job is done, pull copy, exact on-screen
+   text, structured fields, the headline kit, and any pre-rendered source images.
 5. Get the visual direction:
    - still/static or carousel → \`POST /visual-brief\` { piece_id } for our exact
      house-style image prompt + layout (when source_assets is empty);
@@ -49,20 +52,28 @@ publish, or edit content inside UnraveledTruth.**
 - \`GET /health\` → { ok, version }
 - \`GET /ideas?limit=20\` → { count, ideas:[{ topic, title, angle, article_url,
   rationale, score, suggested_channels, source }] }
-- \`POST /generate\` { topic } → { ok, topic, pieces_generated, by_platform,
-  piece_ids, facts, repetition_report }. Drafts only; never touches
-  approved/posted content. Targets ~15 pieces. On 429 (per-topic cooldown or
-  daily cap) read the \`Retry-After\` header / \`retry_after_seconds\` and wait.
+- \`POST /generate\` { topic }, optional header Idempotency-Key → 202 { job_id,
+  status: 'queued', topic, poll }. Async; generation runs in the background.
+  Drafts only; never touches approved/posted content; targets ~15 pieces. On 429
+  (per-topic cooldown or daily cap) read \`Retry-After\` / \`retry_after_seconds\`
+  and wait. A retry with the same Idempotency-Key, or a request while a job for
+  the topic is in flight, returns the existing job (never a second run).
+- \`GET /generate?job_id=...\` → { job_id, topic, status, created_at, updated_at,
+  ... }. status is queued | running | done | failed | stale. When \`done\`, also
+  carries pieces_generated, by_platform, piece_ids, facts, repetition_report.
+  When failed/stale, carries \`error\`. Poll until done.
 - \`GET /content?topic=&platform=&status=draft&limit=100\` → { topic, article_url,
   count, pieces:[{ id, platform, content_type, format, day_offset, status, copy,
-  on_screen_text, visual_treatment, link_rule, hashtags, alt_text, fact_ids,
-  hook_fact_id, entities, data_points, source_assets, article_url }] }.
+  on_screen_text, visual_treatment, link_rule, hashtags, alt_text, headline_kit,
+  fact_ids, hook_fact_id, entities, data_points, source_assets, article_url }] }.
   \`on_screen_text.kind\` is slides | thread | pullquote | caption — render ONLY
   these words. \`visual_treatment\` is photo | type_only | chart | timeline | map
   | split_advocate_skeptic; type_only means do NOT generate a photo.
   \`source_assets\` (when present) are our approved rendered images — build FROM
   them. \`link_rule\` is article_url | link_in_bio | none. \`hashtags\` is [] for
-  Facebook. Facts carry stable ids for repetition/performance tracking.
+  Facebook. \`headline_kit\` is { headline, supporting_line, share_trigger,
+  click_promise } — a scroll-stopper headline (true, no hype) plus sharing/CTR
+  framing. Facts carry stable ids for repetition/performance tracking.
 - \`POST /visual-brief\` { piece_id } → { piece_id, visual_treatment, visual_brief }.
   House-style art direction for a still/carousel: image_prompt, layout, palette,
   dimensions, visual_note. Render to this. The score is never included.
@@ -148,9 +159,19 @@ export function museOpenApi(): Record<string, unknown> {
       },
       '/generate': {
         post: {
-          summary: 'Trigger social generation for a topic (drafts only)', security: bearer,
-          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['topic'], properties: { topic: { type: 'string' } } } } } },
-          responses: { '200': { description: 'generated', content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean' }, topic: { type: 'string' }, pieces_generated: { type: 'integer' }, by_platform: { type: 'object' }, piece_ids: { type: 'array', items: { type: 'string' } } } } } } }, '429': { description: 'Cost/rate limit' } },
+          summary: 'Queue async social generation for a topic (drafts only); returns a job id', security: bearer,
+          parameters: [{ name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string' }, description: 'A retry with the same key returns the original job' }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['topic'], properties: { topic: { type: 'string' }, idempotency_key: { type: 'string' } } } } } },
+          responses: {
+            '202': { description: 'queued', content: { 'application/json': { schema: { type: 'object', properties: { job_id: { type: 'string' }, status: { type: 'string' }, topic: { type: 'string' }, poll: { type: 'string' } } } } } },
+            '200': { description: 'existing job (idempotent reuse)' },
+            '429': { description: 'Cost/rate limit' },
+          },
+        },
+        get: {
+          summary: 'Poll a generation job', security: bearer,
+          parameters: [{ name: 'job_id', in: 'query', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'job status', content: { 'application/json': { schema: { type: 'object', properties: { job_id: { type: 'string' }, topic: { type: 'string' }, status: { type: 'string', enum: ['queued', 'running', 'done', 'failed', 'stale'] }, pieces_generated: { type: 'integer' }, by_platform: { type: 'object' }, piece_ids: { type: 'array', items: { type: 'string' } }, facts: { type: 'integer' }, repetition_report: { type: 'object' }, error: { type: 'string' } } } } } }, '404': { description: 'Job not found' } },
         },
       },
       '/content': {

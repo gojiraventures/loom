@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MUSE_SPEC_MARKDOWN, MUSE_SPEC_VERSION, museOpenApi } from './spec';
 
 describe('Muse spec stays in sync with the endpoints', () => {
-  it('is version muse-v2', () => {
-    expect(MUSE_SPEC_VERSION).toBe('muse-v2');
+  it('is version muse-v3', () => {
+    expect(MUSE_SPEC_VERSION).toBe('muse-v3');
   });
 
   it('advertises every live endpoint in the OpenAPI paths', () => {
@@ -14,9 +14,15 @@ describe('Muse spec stays in sync with the endpoints', () => {
   });
 
   it('documents the new endpoints and anti-fabrication rules in the markdown', () => {
-    for (const token of ['/visual-brief', '/posted', 'type_only', 'asset_hash', 'repetition_report', 'Retry-After']) {
+    for (const token of ['/visual-brief', '/posted', 'type_only', 'asset_hash', 'repetition_report', 'Retry-After', 'Idempotency-Key', 'headline_kit', 'job_id']) {
       expect(MUSE_SPEC_MARKDOWN).toContain(token);
     }
+  });
+
+  it('exposes async generate: POST queues and GET polls', () => {
+    const gen = (museOpenApi().paths as Record<string, Record<string, unknown>>)['/generate'];
+    expect(gen.post).toBeDefined();
+    expect(gen.get).toBeDefined();
   });
 
   it('keeps /spec public (no bearer) but gates everything else', () => {

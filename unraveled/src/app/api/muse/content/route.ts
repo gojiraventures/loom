@@ -95,6 +95,10 @@ export async function GET(req: NextRequest) {
       link_rule: (supp.link_rule as string) ?? 'none',
       hashtags: (supp.hashtags as string[]) ?? [],
       alt_text: (supp.alt_text as string) ?? '',
+      // Scroll-stopper kit: headline, supporting_line, share_trigger, click_promise.
+      headline_kit: (supp.headline_kit as Record<string, string>) ?? {
+        headline: '', supporting_line: '', share_trigger: '', click_promise: '',
+      },
       fact_ids: (supp.fact_ids as string[]) ?? [],
       hook_fact_id: (supp.hook_fact_id as string) ?? '',
       entities: (supp.entities as unknown[]) ?? [],

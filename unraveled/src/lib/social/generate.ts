@@ -163,6 +163,10 @@ Per-piece FIELDS (every piece):
 - "hook_fact_id": the single fact id the opening line is built on (no two pieces may share this)
 - "hashtags": array of 0-5 platform-appropriate hashtags. ALWAYS [] for Facebook. 0-2 for X. 3-5 for Instagram.
 - "alt_text": one plain sentence describing the intended image for accessibility (no claims, just what is depicted)
+- "headline": the single most arresting TRUE line from this piece's facts, <= 12 words. A scroll-stopper built on specificity and the strange real detail, NOT hype. No banned words, no score/machinery, no clickbait ("you won't believe"). It must be defensible from the article.
+- "supporting_line": one line of context that sits under the headline
+- "share_trigger": one line naming the tension or revelation that makes a reader want to share it
+- "click_promise": one line on what the reader gains by opening the article (honest, specific, no overpromise)
 
 ⚠️  X CHARACTER LIMIT: HARD 280 chars. The URL (${urlLen} chars) is appended with \\n\\n. That leaves ${xBodyBudget} chars for body. Count characters. The full text_content (body + \\n\\n + URL) must be ≤ 280.
 
@@ -267,6 +271,10 @@ interface RawPiece {
   hook_fact_id?: string;
   hashtags?: string[];
   alt_text?: string;
+  headline?: string;
+  supporting_line?: string;
+  share_trigger?: string;
+  click_promise?: string;
   entities?: { name?: string; role?: string; significance?: string }[];
   data_points?: Record<string, unknown>[];
 }
@@ -359,6 +367,13 @@ function normalizePieces(topic: string, generated: Record<string, unknown>): DbP
       alt_text: raw.alt_text ?? '',
       fact_ids: raw.fact_ids ?? [],
       hook_fact_id: raw.hook_fact_id ?? '',
+      // Michel's scroll-stopper kit — awareness / click-through / sharing framing.
+      headline_kit: {
+        headline: raw.headline ?? '',
+        supporting_line: raw.supporting_line ?? '',
+        share_trigger: raw.share_trigger ?? '',
+        click_promise: raw.click_promise ?? '',
+      },
       ...(raw.entities ? { entities: raw.entities } : {}),
       ...(raw.data_points ? { data_points: raw.data_points } : {}),
     };
@@ -445,10 +460,14 @@ export async function generateSocialForTopic(
 
   const pastPerformance = await pastPerformanceBlock(supabase).catch(() => '');
 
+  // effort 'medium' + a tighter token budget: v2's 'high'/48k pushed dense
+  // topics past the 300s function cap, so generation was killed and zero pieces
+  // were inserted. 15 pieces + facts fit comfortably under this, well inside the
+  // window, and medium effort keeps the copy quality for social-length writing.
   const message = await anthropic.messages.stream({
     model: SOCIAL_MODEL,
-    max_tokens: 48000,
-    output_config: { effort: 'high' },
+    max_tokens: 32000,
+    output_config: { effort: 'medium' },
     system: SYSTEM,
     messages: [{ role: 'user', content: buildPrompt(output, url, pastPerformance) }],
   }).finalMessage();
