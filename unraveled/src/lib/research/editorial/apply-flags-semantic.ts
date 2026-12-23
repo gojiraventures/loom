@@ -121,18 +121,31 @@ export async function applyFlagsSemantic(supabase: SupabaseClient, topic: string
   }
   if (bySection.size === 0) return out;
 
+  // Edit every flagged field of this article in PARALLEL (each targets a
+  // different field, so there's no interference), then apply + save once. This
+  // keeps an article to a single round-trip instead of N sequential model calls,
+  // so a run stays well under the 300s function cap.
   const resolvedIds = new Set<string>();
-  for (const [section, sectionFlags] of bySection) {
+  const edits = await Promise.all([...bySection.entries()].map(async ([section, sectionFlags]) => {
     const pk = resolvePath(synth, section);
     const cur = pk ? pk.parent[pk.key] : undefined;
-    if (typeof cur !== 'string') { out.skipped += sectionFlags.length; out.errors.push(`${section}: field missing/not text`); continue; }
+    if (typeof cur !== 'string') return { section, sectionFlags, ok: false as const, reason: 'field missing/not text' };
     let edited: string | null;
     try { edited = await editField(cur, sectionFlags); }
-    catch (err) { out.skipped += sectionFlags.length; out.errors.push(`${section}: ${err instanceof Error ? err.message : String(err)}`); continue; }
-    if (!acceptable(cur, edited)) { out.skipped += sectionFlags.length; out.errors.push(`${section}: edit rejected by size guard`); continue; }
-    pk!.parent[pk!.key] = stripTypographicDashes(edited);
-    out.sections++;
-    for (const f of sectionFlags) resolvedIds.add(f.id);
+    catch (err) { return { section, sectionFlags, ok: false as const, reason: err instanceof Error ? err.message : String(err) }; }
+    if (!acceptable(cur, edited)) return { section, sectionFlags, ok: false as const, reason: 'edit rejected by size guard' };
+    return { section, sectionFlags, ok: true as const, pk: pk!, edited };
+  }));
+
+  for (const e of edits) {
+    if (e.ok) {
+      e.pk.parent[e.pk.key] = stripTypographicDashes(e.edited);
+      out.sections++;
+      for (const f of e.sectionFlags) resolvedIds.add(f.id);
+    } else {
+      out.skipped += e.sectionFlags.length;
+      out.errors.push(`${e.section}: ${e.reason}`);
+    }
   }
 
   if (resolvedIds.size === 0) return out;
