@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { extractTitle, textSnippet, parseMatch } from './source-verify';
+import { extractTitle, textSnippet, parseMatch, isBotWall } from './source-verify';
+
+describe('isBotWall — do not call a challenge page a mismatch', () => {
+  it('flags common anti-bot / challenge pages', () => {
+    expect(isBotWall('Client Challenge', '')).toBe(true);
+    expect(isBotWall('Just a moment...', 'Checking your browser before accessing')).toBe(true);
+    expect(isBotWall('Making sure you are not a bot!', '')).toBe(true);
+    expect(isBotWall(null, 'Access to this page has been denied')).toBe(true);
+  });
+  it('does not flag a normal page', () => {
+    expect(isBotWall('Discovery of a big void in Khufu Pyramid - Nature', 'Muon imaging...')).toBe(false);
+  });
+});
 
 describe('extractTitle', () => {
   it('prefers og:title over <title>', () => {

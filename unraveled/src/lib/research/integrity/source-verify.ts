@@ -64,6 +64,15 @@ export function textSnippet(html: string, max = 700): string {
   return decodeEntities(text).replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+/** Anti-bot / challenge / JS-wall pages served to scrapers. The cited URL is
+ *  usually fine — we just can't read it — so these must NOT be called a mismatch. */
+const BOT_WALL_RE = /(client challenge|just a moment|not a bot|attention required|access denied|captcha|are you human|enable javascript|checking your browser|cloudflare|request unsuccessful|verify you are human|security check|unusual traffic|ddos|403 forbidden|access to this page has been denied)/i;
+
+export function isBotWall(title: string | null, snippet: string): boolean {
+  const t = `${title ?? ''} ${snippet.slice(0, 300)}`;
+  return BOT_WALL_RE.test(t);
+}
+
 interface PageMeta { status: number; title: string | null; snippet: string; html: boolean }
 
 async function fetchPageMeta(url: string, timeoutMs = 20_000): Promise<PageMeta> {
@@ -147,6 +156,10 @@ export async function verifySource(cite: SourceCitation): Promise<SourceCheck> {
   if (!meta.html || (!meta.title && !meta.snippet)) {
     // Non-HTML (PDF) or unreadable — the link resolves but can't be target-checked here.
     return { url, status: meta.status, resolution, target_match: 'uncertain', page_title: meta.title, reason: 'resolves but no readable HTML to target-check (PDF/JS wall)' };
+  }
+  if (isBotWall(meta.title, meta.snippet)) {
+    // The URL is likely correct; we were just served a challenge page. Not a mismatch.
+    return { url, status: meta.status, resolution: 'blocked', target_match: 'not_checked', page_title: meta.title, reason: 'resolves but served an anti-bot/challenge page — cannot target-check' };
   }
   try {
     const raw = await matchModel(buildMatchPrompt(cite, meta));
