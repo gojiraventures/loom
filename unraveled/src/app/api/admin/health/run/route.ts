@@ -17,8 +17,10 @@ function wikiSlug(name: string) {
 function buildExternalUrls(name: string) {
   const slug = wikiSlug(name);
   return {
+    // Guessed from the slug and UNVERIFIED (hidden on profiles until Phase 3 verifies).
     wikipedia_url: `https://en.wikipedia.org/wiki/${slug}`,
-    grokipedia_url: `https://grokipedia.com/page/${slug}`,
+    // Grokipedia (AI-generated encyclopedia) is never used as a source. Phase 0.
+    grokipedia_url: null,
   };
 }
 
