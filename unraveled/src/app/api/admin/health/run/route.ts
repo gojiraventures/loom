@@ -16,11 +16,11 @@ function wikiSlug(name: string) {
 
 function buildExternalUrls(name: string) {
   const slug = wikiSlug(name);
+  // Grokipedia (AI-generated encyclopedia) is no longer generated (Phase 0).
+  // Wikipedia URL is guessed from the slug and UNVERIFIED — hidden on profiles
+  // until a verification step (Phase 3) confirms the target page.
   return {
-    // Guessed from the slug and UNVERIFIED (hidden on profiles until Phase 3 verifies).
     wikipedia_url: `https://en.wikipedia.org/wiki/${slug}`,
-    // Grokipedia (AI-generated encyclopedia) is never used as a source. Phase 0.
-    grokipedia_url: null,
   };
 }
 
@@ -79,7 +79,7 @@ async function runBackfillLinks(supabase: ReturnType<typeof createServerSupabase
       const urls = buildExternalUrls(name);
       const patch: Record<string, string> = {};
       if (!row.wikipedia_url) patch.wikipedia_url = urls.wikipedia_url;
-      if (!row.grokipedia_url) patch.grokipedia_url = urls.grokipedia_url;
+      // Grokipedia is never backfilled anymore (Phase 0).
       if (Object.keys(patch).length === 0) continue;
       await supabase.from(table).update(patch).eq('id', row.id);
       updated++;
