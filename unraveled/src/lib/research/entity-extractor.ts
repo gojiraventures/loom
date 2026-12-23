@@ -11,6 +11,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { slugify } from '@/lib/slugify';
+import { verifyEntities, type EntityCandidate } from '@/lib/graph/entity-verifier';
 import type { AgentFinding, SynthesizedOutput } from './types';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
@@ -49,6 +50,8 @@ export interface ExtractionResult {
   linked_people: number;
   created_institutions: number;
   linked_institutions: number;
+  auto_approved?: number; // confirmed by cross-family verifier -> advanced to draft
+  flagged?: number;       // rejected/held by verifier -> stay needs_review
   errors: string[];
 }
 
@@ -265,6 +268,9 @@ export async function extractAndQueueEntities(
 
   const supabase = createServerSupabaseClient();
 
+  // Newly-created entities to run through the cross-family verifier below.
+  const verifyQueue: { id: string; cand: EntityCandidate }[] = [];
+
   // ── Process people ────────────────────────────────────────────────────────
   for (const person of result.people) {
     if (!person.name || person.confidence < 0.6) continue;
@@ -302,8 +308,9 @@ export async function extractAndQueueEntities(
         } else {
           personDbId = newPerson?.id ?? null;
           result.created_people++;
-          if (personDbId && dossierId) {
-            await linkPersonToTopic(supabase, personDbId, dossierId, person.role_in_topic, person.relationship_to_topic, result.errors);
+          if (personDbId) {
+            verifyQueue.push({ id: personDbId, cand: { name: person.name, type: 'person', role_in_topic: person.role_in_topic, relationship_to_topic: person.relationship_to_topic, evidence: [person.relationship_to_topic] } });
+            if (dossierId) await linkPersonToTopic(supabase, personDbId, dossierId, person.role_in_topic, person.relationship_to_topic, result.errors);
           }
         }
       }
@@ -358,8 +365,9 @@ export async function extractAndQueueEntities(
           result.errors.push(`Failed to create institution "${inst.name}": ${error.message}`);
         } else {
           result.created_institutions++;
-          if (newInstitution?.id && dossierId) {
-            await linkInstitutionToTopic(supabase, newInstitution.id, dossierId, inst.role_in_topic, inst.relationship_to_topic, result.errors);
+          if (newInstitution?.id) {
+            verifyQueue.push({ id: newInstitution.id, cand: { name: inst.name, type: 'institution', role_in_topic: inst.role_in_topic, relationship_to_topic: inst.relationship_to_topic, evidence: [inst.relationship_to_topic] } });
+            if (dossierId) await linkInstitutionToTopic(supabase, newInstitution.id, dossierId, inst.role_in_topic, inst.relationship_to_topic, result.errors);
           }
         }
       }
@@ -368,10 +376,42 @@ export async function extractAndQueueEntities(
     }
   }
 
+  // ── Cross-family verification → auto-approval ──────────────────────────────
+  // The extractor is Claude, so verification runs on a different family
+  // (Gemini → Groq → OpenAI). CONFIRMED entities advance to 'draft' with no
+  // manual approval; only genuine discrepancies (misID, fabrication, mislabeled
+  // group) stay 'needs_review' with the reason recorded.
+  if (verifyQueue.length) {
+    try {
+      const verdicts = await verifyEntities(topic, verifyQueue.map((v) => v.cand));
+      for (let i = 0; i < verifyQueue.length; i++) {
+        const v = verdicts[i];
+        const q = verifyQueue[i];
+        const table = q.cand.type === 'person' ? 'people' : 'institutions';
+        if (v.verdict === 'confirm' || v.verdict === 'fix') {
+          const patch: Record<string, unknown> = { status: 'draft' };
+          if (v.verdict === 'fix' && v.corrected_name) {
+            patch[q.cand.type === 'person' ? 'full_name' : 'name'] = v.corrected_name;
+          }
+          await supabase.from(table).update(patch).eq('id', q.id).eq('status', 'needs_review');
+          result.auto_approved = (result.auto_approved ?? 0) + 1;
+        } else {
+          await supabase.from(table)
+            .update({ extraction_notes: `Held for review (${v.checked_by ?? 'verifier'}): ${v.reason}`.slice(0, 500) })
+            .eq('id', q.id).eq('status', 'needs_review');
+          result.flagged = (result.flagged ?? 0) + 1;
+        }
+      }
+    } catch (err) {
+      result.errors.push(`Entity verification failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   console.log(
     `[entity-extractor] Session ${sessionId}: ` +
     `+${result.created_people} people, ~${result.linked_people} linked, ` +
-    `+${result.created_institutions} institutions, ~${result.linked_institutions} linked`,
+    `+${result.created_institutions} institutions, ~${result.linked_institutions} linked; ` +
+    `verified: ${result.auto_approved ?? 0} auto-approved, ${result.flagged ?? 0} flagged`,
   );
 
   return result;

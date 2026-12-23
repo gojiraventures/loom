@@ -1878,13 +1878,22 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                       type="text"
                       value={heroKeywords}
                       onChange={(e) => setHeroKeywords(e.target.value)}
-                      placeholder="Keywords to influence subject/mood (e.g. towering winged figures, ziggurat, ominous)"
+                      onPaste={(e) => {
+                        const item = Array.from(e.clipboardData.items).find((it) => it.type.startsWith('image/'));
+                        const f = item?.getAsFile();
+                        if (!f) return; // no image on the clipboard → let the normal text paste happen
+                        e.preventDefault();
+                        const r = new FileReader();
+                        r.onload = () => setHeroReference({ dataUrl: String(r.result), name: f.name || 'pasted image' });
+                        r.readAsDataURL(f);
+                      }}
+                      placeholder="Keywords to influence subject/mood — or paste an image here as a reference"
                       style={{ flex: '1 1 320px', minWidth: '240px', fontFamily: 'var(--font-sans)', fontSize: '12px', color: 'var(--color-text-primary)', background: 'var(--color-ground)', border: '1px solid var(--color-border)', borderRadius: '3px', padding: '6px 8px' }}
                     />
                     <label
                       style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-sm)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-tertiary)', border: '1px solid var(--color-border)', padding: '6px 10px', borderRadius: '3px', cursor: 'pointer', whiteSpace: 'nowrap' }}
                     >
-                      ↑ Reference image
+                      ↑ Upload / paste
                       <input
                         type="file"
                         accept="image/*"
@@ -1907,7 +1916,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                     )}
                   </div>
                   <p style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--admin-label-xs)', color: 'var(--color-text-tertiary)', marginTop: '6px' }}>
-                    Upload only images you have the right to use — the reference guides composition; the output is a new AI image in the house style.
+                    Upload or paste (Cmd/Ctrl+V) an image you have the right to use — the reference guides composition; the output is a new AI image in the house style.
                   </p>
                 </div>
 
