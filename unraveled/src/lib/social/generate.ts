@@ -45,6 +45,9 @@ export type GenerateOutcome =
       piece_ids: string[];
       facts: number;
       door_fact: string | null;
+      /** A platform leg failed even after one retry; the pack is incomplete and
+       *  the caller should rerun. The good pieces are still inserted as drafts. */
+      partial: boolean;
       notes: string[];
       repetition_report: RepetitionReport;
     }
@@ -172,6 +175,7 @@ interface PlatformCtx {
   xBodyBudget: number;
   factsJson: string;
   doorFactId: string;
+  numericFactIds: string[]; // facts tagged number / date_collision — data_viz is required when non-empty
   pastPerformance: string;
 }
 
@@ -207,7 +211,7 @@ Produce Instagram pieces as JSON { "pieces": [ ... ] }. Carousels: 7 slides MAX;
 2. "reel_script", day 1, sort 1, "social_writer". A 30-60s vertical reel. Include "video_beats": 6-10 beats, each { "on_screen_text": "<=140 chars, verbatim from your copy", "voiceover": "optional mood line, no new claims" }; beat 1 is the hook. text_content = the caption (100-200 words + 3-5 hashtags + "Link in bio.").
 3. "tradition_voices_carousel", day 2, sort 2, "magazine_writer". Make each tradition's connection to the topic explicit.
 4. "advocate_skeptic_carousel", day 3, sort 3, "magazine_writer". Present both at full strength, no winner.
-5. "data_viz", day 4, sort 4, "magazine_writer" — ONLY if numeric/date facts exist. Include "data_points": [{ "label", "value", "unit", "date", "source_note" }] (numbers Muse may print, nothing else). text_content = caption explaining what the chart shows and what it does NOT prove.
+5. "data_viz", day 4, sort 4, "magazine_writer" — ${ctx.numericFactIds.length ? `REQUIRED: numeric/date facts exist (${ctx.numericFactIds.join(', ')}); you MUST produce this piece.` : 'ONLY if numeric/date facts exist.'} Include "data_points": [{ "label", "value", "unit", "date", "source_note" }] (numbers Muse may print, nothing else). text_content = caption explaining what the chart shows and what it does NOT prove.
 6. "quote_card", day 5, sort 5, "magazine_writer". text_content = the pullquote (<=30 words, this is the on-screen text; make it the headline). supplementary.caption = a FULL caption, 80-150 words, opening with the headline, ending with 3-5 hashtags and "Link in bio.".
 Return ONLY the JSON.`;
   }
@@ -242,17 +246,90 @@ interface RawPiece {
   video_beats?: { on_screen_text?: string; voiceover?: string }[];
 }
 
-async function generatePlatform(platform: 'x' | 'instagram' | 'facebook', ctx: PlatformCtx): Promise<RawPiece[]> {
-  const maxTokens = platform === 'instagram' ? 22000 : platform === 'x' ? 14000 : 12000;
-  const message = await anthropic.messages.create({
-    model: SOCIAL_MODEL,
-    max_tokens: maxTokens,
-    output_config: { effort: 'medium' },
-    system: [{ type: 'text', text: SYSTEM_BASE, cache_control: { type: 'ephemeral' } }],
-    messages: [{ role: 'user', content: buildPlatformPrompt(platform, ctx) }],
-  });
-  const parsed = safeJson(responseText(message)) as { pieces?: RawPiece[] } | null;
-  return Array.isArray(parsed?.pieces) ? parsed!.pieces : [];
+/** Instagram is the heaviest leg (3 carousels + reel + data_viz + quote) and must
+ *  not truncate — that was the v4 Enoch failure. Budgets leave room for thinking. */
+function platformMaxTokens(platform: 'x' | 'instagram' | 'facebook'): number {
+  return platform === 'instagram' ? 32000 : platform === 'x' ? 16000 : 14000;
+}
+
+async function runPlatform(
+  platform: 'x' | 'instagram' | 'facebook',
+  ctx: PlatformCtx,
+  bump = 0,
+): Promise<{ pieces: RawPiece[]; error?: string }> {
+  try {
+    const message = await anthropic.messages.create({
+      model: SOCIAL_MODEL,
+      max_tokens: platformMaxTokens(platform) + bump,
+      output_config: { effort: 'medium' },
+      system: [{ type: 'text', text: SYSTEM_BASE, cache_control: { type: 'ephemeral' } }],
+      messages: [{ role: 'user', content: buildPlatformPrompt(platform, ctx) }],
+    });
+    const parsed = safeJson(responseText(message)) as { pieces?: RawPiece[] } | null;
+    const pieces = Array.isArray(parsed?.pieces) ? parsed!.pieces : [];
+    // Capture WHY a leg came back empty (truncation shows as stop_reason=max_tokens)
+    // so the job result is self-tracing instead of a silent zero.
+    if (pieces.length === 0) return { pieces: [], error: `no parseable pieces (stop_reason=${message.stop_reason})` };
+    return { pieces };
+  } catch (err) {
+    return { pieces: [], error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+// ── Sentence-case headlines (house voice; never Title Case) ────────────────────
+
+const SENTENCE_START_COMMON = new Set([
+  'the', 'a', 'an', 'and', 'but', 'or', 'nor', 'for', 'in', 'on', 'at', 'by', 'to', 'of', 'as',
+  'if', 'so', 'is', 'are', 'was', 'were', 'it', 'this', 'that', 'these', 'those', 'when', 'where',
+  'how', 'why', 'what', 'who', 'they', 'we', 'our', 'you', 'your', 'his', 'her', 'its', 'not', 'no',
+  'from', 'with', 'into', 'over', 'about', 'two', 'one', 'every', 'count', 'set', 'both', 'around',
+  'yet', 'still', 'here', 'there', 'some', 'most', 'many', 'few', 'their',
+]);
+
+/** Proper nouns drawn from the article's PROSE (sentence-case), so headline
+ *  sentence-casing keeps real names capitalized (Enoch, Azazel, Mount Hermon). */
+function collectProperNouns(output: SynthesizedOutput): Set<string> {
+  const text = [
+    output.title, output.subtitle, output.executive_summary, output.advocate_case, output.skeptic_case,
+    ...(output.jaw_drop_layers ?? []).flatMap((l) => [l.title, l.content, l.evidence_hook]),
+    ...(output.traditions_analyzed ?? []),
+    ...Object.values(output.how_cultures_describe ?? {}),
+    ...(output.open_questions ?? []),
+  ].filter(Boolean).join(' ');
+  const set = new Set<string>();
+  for (const m of text.matchAll(/\b([A-Z][a-zA-Z'’]+)\b/g)) {
+    const lower = m[1].toLowerCase();
+    if (!SENTENCE_START_COMMON.has(lower)) set.add(lower);
+  }
+  return set;
+}
+
+function isTitleCase(s: string): boolean {
+  const words = s.split(/\s+/).filter((w) => /[a-zA-Z]/.test(w));
+  if (words.length < 4) return false;
+  const capped = words.filter((w) => /^[A-Z]/.test(w)).length;
+  return capped / words.length > 0.6;
+}
+
+/** Convert a Title Case headline to sentence case, preserving proper nouns and
+ *  acronyms and re-capitalizing after sentence breaks. No-op if already sentence
+ *  case. */
+export function toSentenceCase(headline: string, proper: Set<string>): string {
+  if (!headline || !isTitleCase(headline)) return headline;
+  let atSentenceStart = true;
+  return headline.split(/(\s+)/).map((tok) => {
+    if (!/\S/.test(tok)) return tok; // whitespace: does not change sentence state
+    const bare = tok.replace(/[^a-zA-Z0-9'’]/g, '');
+    const endsSentence = /[.!?]["'’)]*$/.test(tok);
+    const start = atSentenceStart;
+    atSentenceStart = endsSentence;
+    if (!/[a-zA-Z]/.test(tok)) return tok; // number / punctuation-only token
+    const isAcronym = /^[A-Z0-9]{2,}$/.test(bare);
+    const isProper = proper.has(bare.toLowerCase());
+    if (isAcronym || isProper) return tok;
+    if (start) return tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase();
+    return tok.toLowerCase();
+  }).join('');
 }
 
 // ── Deterministic normalization + enforcement ──────────────────────────────────
@@ -346,12 +423,17 @@ function enforceXLimit(text: string, limit = 280): string {
   return text.slice(0, limit).replace(/\s+\S*$/, '');
 }
 
-function normalizePlatform(topic: string, platform: 'x' | 'instagram' | 'facebook', raws: RawPiece[]): DbPiece[] {
+function normalizePlatform(
+  topic: string,
+  platform: 'x' | 'instagram' | 'facebook',
+  raws: RawPiece[],
+  proper: Set<string>,
+): DbPiece[] {
   const out: DbPiece[] = [];
   for (const raw of raws) {
     if (!raw?.content_type || typeof raw.text_content !== 'string') continue;
     const ct = raw.content_type;
-    const headline = (raw.headline ?? '').trim();
+    const headline = toSentenceCase((raw.headline ?? '').trim(), proper);
 
     let supplementary: Record<string, unknown> = { ...(raw.supplementary ?? {}) };
 
@@ -485,41 +567,36 @@ export async function generateSocialForTopic(
   }
   if (facts.length === 0) return { ok: false, status: 500, error: 'No facts extracted from the article.' };
 
+  const proper = collectProperNouns(output);
+  const numericFactIds = facts.filter((f) => f.pull === 'number' || f.pull === 'date_collision').map((f) => f.id);
   const ctx: PlatformCtx = {
     output, url, close, xBodyBudget: 280 - url.length - 2,
-    factsJson: JSON.stringify(facts), doorFactId, pastPerformance,
+    factsJson: JSON.stringify(facts), doorFactId, numericFactIds, pastPerformance,
   };
 
-  // Per-platform generation in parallel: faster than the monolith and each call
-  // reliably hits its slate, so the pack lands at 14-16 across days 0-6.
-  let results: PromiseSettledResult<RawPiece[]>[];
-  try {
-    results = await Promise.allSettled([
-      generatePlatform('x', ctx),
-      generatePlatform('instagram', ctx),
-      generatePlatform('facebook', ctx),
-    ]);
-  } catch (err) {
-    return { ok: false, status: 500, error: `Generation failed: ${err instanceof Error ? err.message : String(err)}` };
-  }
-
+  // Per-platform generation in parallel, then one retry (with a bigger token
+  // budget) for any leg that came back empty — truncation was the v4 IG failure.
   const platforms: ('x' | 'instagram' | 'facebook')[] = ['x', 'instagram', 'facebook'];
+  let legs = await Promise.all(platforms.map((p) => runPlatform(p, ctx)));
+  legs = await Promise.all(legs.map((leg, i) => (leg.pieces.length ? leg : runPlatform(platforms[i], ctx, 16000))));
+
   const normalized: DbPiece[] = [];
-  const failedPlatforms: string[] = [];
-  results.forEach((r, i) => {
-    if (r.status === 'fulfilled' && r.value.length) normalized.push(...normalizePlatform(topic, platforms[i], r.value));
-    else failedPlatforms.push(platforms[i]);
+  const legErrors: string[] = [];
+  legs.forEach((leg, i) => {
+    if (leg.pieces.length) normalized.push(...normalizePlatform(topic, platforms[i], leg.pieces, proper));
+    else legErrors.push(`${platforms[i]} leg failed: ${leg.error ?? 'unknown'}`);
   });
 
   if (normalized.length === 0) {
-    return { ok: false, status: 500, error: 'Generation produced no pieces; old drafts were kept.' };
+    return { ok: false, status: 500, error: `Generation produced no pieces (${legErrors.join('; ') || 'all legs empty'}); old drafts were kept.` };
   }
 
+  const partial = legErrors.length > 0;
   const sorted = normalized.sort((a, b) => a.day_offset - b.day_offset || a.sort_order - b.sort_order);
   const { kept, dropped } = dedupePieces(sorted);
   const report = repetitionReport(kept, dropped.length);
   const notes = packNotes(kept);
-  if (failedPlatforms.length) notes.push(`Platform generation failed: ${failedPlatforms.join(', ')}.`);
+  for (const e of legErrors) notes.push(e);
 
   await supabase
     .from('social_content_pieces')
@@ -547,6 +624,7 @@ export async function generateSocialForTopic(
     piece_ids: rows.map((p) => p.id as string),
     facts: facts.length,
     door_fact: facts.find((f) => f.id === doorFactId)?.text ?? null,
+    partial,
     notes,
     repetition_report: report,
   };

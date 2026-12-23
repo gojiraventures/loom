@@ -15,7 +15,7 @@ export const STALE_MS = 6 * 60_000; // longer than the 300s function cap
 export interface SocialGenJob {
   id: string;
   topic: string;
-  status: 'queued' | 'running' | 'done' | 'failed';
+  status: 'queued' | 'running' | 'done' | 'failed' | 'partial';
   idempotency_key: string | null;
   result: Record<string, unknown> | null;
   error: string | null;
@@ -89,7 +89,10 @@ export async function finishJob(
   if (outcome.ok) {
     const { ok: _ok, ...result } = outcome;
     void _ok;
-    await supabase.from('social_generation_jobs').update({ ...base, status: 'done', result }).eq('id', id);
+    // A leg failed even after retry → 'partial' so Muse reruns rather than
+    // accepting a pack with (e.g.) zero Instagram. The good drafts are still saved.
+    const status = outcome.partial ? 'partial' : 'done';
+    await supabase.from('social_generation_jobs').update({ ...base, status, result }).eq('id', id);
   } else {
     await supabase.from('social_generation_jobs').update({ ...base, status: 'failed', error: outcome.error }).eq('id', id);
   }
@@ -111,7 +114,9 @@ export function jobView(job: SocialGenJob) {
     status: stale ? 'stale' : job.status,
     created_at: job.created_at,
     updated_at: job.updated_at,
-    ...(job.status === 'done' && job.result ? job.result : {}),
+    // 'partial' carries the result too (what it got) plus the notes explaining
+    // which leg failed — Muse should rerun, not accept it.
+    ...((job.status === 'done' || job.status === 'partial') && job.result ? job.result : {}),
     ...(job.status === 'failed' && job.error ? { error: job.error } : {}),
     ...(stale ? { error: 'Generation did not finish in time; retry.' } : {}),
   };

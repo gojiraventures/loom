@@ -6,7 +6,7 @@
  * Contains the auth SCHEME but never the secret value.
  */
 
-export const MUSE_SPEC_VERSION = 'muse-v4';
+export const MUSE_SPEC_VERSION = 'muse-v5';
 const BASE_URL = 'https://www.unraveledtruth.com/api/muse';
 
 export const MUSE_SPEC_MARKDOWN = `# UnraveledTruth Connector — API spec for Muse
@@ -62,10 +62,12 @@ publish, or edit content inside UnraveledTruth.**
   \`Retry-After\` / \`retry_after_seconds\`. A retry with the same Idempotency-Key,
   or a request while a job for the topic is in flight, returns the existing job.
 - \`GET /generate?job_id=...\` → { job_id, topic, status, created_at, updated_at,
-  ... }. status is queued | running | done | failed | stale. When \`done\`, also
+  ... }. status is queued | running | done | partial | failed | stale. \`done\`
   carries pieces_generated, by_platform, piece_ids, facts, door_fact, notes
   (a short/uneven pack is reported here, not returned silently), repetition_report.
-  When failed/stale, carries \`error\`. Poll until done.
+  \`partial\` means a platform leg failed even after a retry (e.g. zero Instagram);
+  the result is still attached but you should RERUN with a fresh Idempotency-Key
+  rather than publish it. failed/stale carry \`error\`. Poll until done.
 - \`GET /content?topic=&platform=&status=draft&limit=100\` → { topic, article_url,
   count, pieces:[{ id, platform, content_type, format, day_offset, status, copy,
   on_screen_text, visual_treatment, link_rule, hashtags, alt_text, headline_kit,
@@ -181,7 +183,7 @@ export function museOpenApi(): Record<string, unknown> {
         get: {
           summary: 'Poll a generation job', security: bearer,
           parameters: [{ name: 'job_id', in: 'query', required: true, schema: { type: 'string' } }],
-          responses: { '200': { description: 'job status', content: { 'application/json': { schema: { type: 'object', properties: { job_id: { type: 'string' }, topic: { type: 'string' }, status: { type: 'string', enum: ['queued', 'running', 'done', 'failed', 'stale'] }, pieces_generated: { type: 'integer' }, by_platform: { type: 'object' }, piece_ids: { type: 'array', items: { type: 'string' } }, facts: { type: 'integer' }, door_fact: { type: 'string', nullable: true }, notes: { type: 'array', items: { type: 'string' } }, repetition_report: { type: 'object' }, error: { type: 'string' } } } } } }, '404': { description: 'Job not found' } },
+          responses: { '200': { description: 'job status', content: { 'application/json': { schema: { type: 'object', properties: { job_id: { type: 'string' }, topic: { type: 'string' }, status: { type: 'string', enum: ['queued', 'running', 'done', 'partial', 'failed', 'stale'] }, pieces_generated: { type: 'integer' }, by_platform: { type: 'object' }, piece_ids: { type: 'array', items: { type: 'string' } }, facts: { type: 'integer' }, door_fact: { type: 'string', nullable: true }, notes: { type: 'array', items: { type: 'string' } }, repetition_report: { type: 'object' }, error: { type: 'string' } } } } } }, '404': { description: 'Job not found' } },
         },
       },
       '/content': {

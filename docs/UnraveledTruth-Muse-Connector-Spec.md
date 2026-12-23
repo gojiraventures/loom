@@ -54,7 +54,7 @@ Muse already posted (never content, approval, schedule, or publish state).**
 ## Endpoints
 
 ### GET /health
-Returns `{ "ok": true, "version": "muse-v4" }`.
+Returns `{ "ok": true, "version": "muse-v5" }`.
 
 ### GET /ideas?limit=20
 Ranked content ideas tied to our articles.
@@ -88,8 +88,10 @@ returns the **existing** job. On `429` read `Retry-After` (or
 `retry_after_seconds`) and wait.
 
 ### GET /generate?job_id=...
-Poll the job. `status` is `queued | running | done | failed | stale` (`stale` =
-the run was killed; retry). When `done`:
+Poll the job. `status` is `queued | running | done | partial | failed | stale`
+(`partial` = a platform leg failed even after a retry, e.g. zero Instagram — the
+result is attached but you should RERUN with a fresh Idempotency-Key, not publish
+it; `stale` = the run was killed; retry). When `done`:
 ```json
 { "job_id": "uuid", "topic": "...", "status": "done",
   "pieces_generated": 15, "by_platform": { "x": 4, "instagram": 6, "facebook": 4 },

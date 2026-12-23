@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanHashtags, ensureHeadlineFirst, formatFor, linkRuleFor, visualTreatmentFor } from './generate';
+import { cleanHashtags, ensureHeadlineFirst, formatFor, linkRuleFor, toSentenceCase, visualTreatmentFor } from './generate';
 
 describe('formatFor', () => {
   it('maps content types to Muse formats, including v4 types', () => {
@@ -52,6 +52,25 @@ describe('cleanHashtags — myth-framing hygiene', () => {
   });
   it('returns [] for Facebook always', () => {
     expect(cleanHashtags('facebook', ['#BiblicalHistory'])).toEqual([]);
+  });
+});
+
+describe('toSentenceCase — house voice, preserves proper nouns', () => {
+  const proper = new Set(['enoch', 'azazel', 'esther', 'qumran', 'tertullian']);
+  it('lowercases Title Case common words but keeps proper nouns and the first word', () => {
+    expect(toSentenceCase('In 1 Enoch, an Angel Named Azazel Teaches Humanity to Forge Weapons', proper))
+      .toBe('In 1 Enoch, an angel named Azazel teaches humanity to forge weapons');
+  });
+  it('keeps numbers and proper nouns, lowercases the rest', () => {
+    expect(toSentenceCase('Eleven Copies of Enoch at Qumran. Not One of Esther.', proper))
+      .toBe('Eleven copies of Enoch at Qumran. Not one of Esther.');
+  });
+  it('leaves already-sentence-case headlines untouched', () => {
+    const s = 'In Ethiopia, 1 Enoch was never a lost book.';
+    expect(toSentenceCase(s, proper)).toBe(s);
+  });
+  it('does not touch short labels', () => {
+    expect(toSentenceCase('Given or Taken', proper)).toBe('Given or Taken');
   });
 });
 
