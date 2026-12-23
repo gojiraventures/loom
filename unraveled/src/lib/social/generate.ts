@@ -151,13 +151,13 @@ Pick the single DOOR fact: the highest-pull, most arresting TRUE fact a newcomer
 
 Return JSON: { "facts": [ { "id": "f1", "text": "one canonical sentence", "pull": "being|event|place|number|date_collision|transmission|reception", "rank": 1 } ], "door_fact_id": "fN" }`;
 
-  const message = await anthropic.messages.create({
+  const message = await anthropic.messages.stream({
     model: SOCIAL_MODEL,
     max_tokens: 6000,
     output_config: { effort: 'low' },
     system: [{ type: 'text', text: SYSTEM_BASE, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: prompt }],
-  });
+  }).finalMessage();
   const parsed = safeJson(responseText(message)) as { facts?: PullFact[]; door_fact_id?: string } | null;
   const facts = Array.isArray(parsed?.facts) ? parsed!.facts : [];
   const doorFactId = parsed?.door_fact_id && facts.some((f) => f.id === parsed.door_fact_id)
@@ -258,13 +258,15 @@ async function runPlatform(
   bump = 0,
 ): Promise<{ pieces: RawPiece[]; error?: string }> {
   try {
-    const message = await anthropic.messages.create({
+    // Must stream: a large max_tokens trips the SDK's non-streaming 10-minute
+    // guard (that was the v5 Instagram failure, a deterministic rejection).
+    const message = await anthropic.messages.stream({
       model: SOCIAL_MODEL,
       max_tokens: platformMaxTokens(platform) + bump,
       output_config: { effort: 'medium' },
       system: [{ type: 'text', text: SYSTEM_BASE, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: buildPlatformPrompt(platform, ctx) }],
-    });
+    }).finalMessage();
     const parsed = safeJson(responseText(message)) as { pieces?: RawPiece[] } | null;
     const pieces = Array.isArray(parsed?.pieces) ? parsed!.pieces : [];
     // Capture WHY a leg came back empty (truncation shows as stop_reason=max_tokens)

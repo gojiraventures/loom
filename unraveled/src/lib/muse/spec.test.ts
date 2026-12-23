@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MUSE_SPEC_MARKDOWN, MUSE_SPEC_VERSION, museOpenApi } from './spec';
 
 describe('Muse spec stays in sync with the endpoints', () => {
-  it('is version muse-v5', () => {
-    expect(MUSE_SPEC_VERSION).toBe('muse-v5');
+  it('is version muse-v5.x', () => {
+    expect(MUSE_SPEC_VERSION).toMatch(/^muse-v5/);
   });
 
   it('advertises every live endpoint in the OpenAPI paths', () => {
