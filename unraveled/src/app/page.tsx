@@ -74,7 +74,7 @@ export default async function HomePage() {
           <div className="flex items-center gap-3 mb-5">
             <div className="w-10 h-px bg-[rgba(200,149,108,0.4)]" />
             <span className="font-mono text-[0.68rem] tracking-[0.15em] uppercase text-gold">
-              Research · Score · Decide
+              Research · Challenge · Decide
             </span>
           </div>
           <h1 className="font-serif text-[clamp(2.4rem,5vw,4rem)] font-normal leading-[1.15] tracking-tight max-w-[720px] mb-6">
@@ -146,12 +146,6 @@ export default async function HomePage() {
               <div className="p-8 lg:p-12 flex flex-col justify-center">
                 <div className="flex items-center justify-between mb-4">
                   <div className="font-mono text-[0.6rem] tracking-[0.12em] uppercase text-teal">Published report</div>
-                  {heroReport.convergence_score > 0 && (
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[0.55rem] tracking-[0.08em] uppercase text-text-tertiary">Convergence</span>
-                      <span className="font-mono text-[0.8rem] text-gold font-medium">{heroReport.convergence_score}</span>
-                    </div>
-                  )}
                 </div>
                 <h2 className="font-serif text-[clamp(1.6rem,2.5vw,2.2rem)] font-normal leading-[1.25] tracking-tight mb-4 group-hover:text-gold transition-colors">
                   {heroReport.title}

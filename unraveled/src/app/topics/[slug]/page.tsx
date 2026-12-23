@@ -2,16 +2,12 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
-import { ConvergenceScore } from '@/components/ui/ConvergenceScore';
-import { Tooltip } from '@/components/ui/Tooltip';
 import { ConvergenceMap } from '@/components/viz/ConvergenceMap';
 import { NarrativeTimeline } from '@/components/viz/NarrativeTimeline';
 import { SharedElementsGrid } from '@/components/viz/SharedElementsGrid';
 import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
 import { slugToTopic, getTopicEntities } from '@/lib/topics';
-import { LLMPerspectives } from '@/components/LLMPerspectives';
-import type { LLMPerspective } from '@/components/LLMPerspectives';
 import { FLOOD_NARRATIVES } from '@/lib/viz/topics/flood';
 import { synthesisToVizNarratives } from '@/lib/viz/transform';
 import { getTopicMedia } from '@/lib/research/intelligence/gatherer';
@@ -39,7 +35,6 @@ import { OriginContext } from '@/components/topic/OriginContext';
 import { TopFindings } from '@/components/topic/TopFindings';
 import { DebateTeaser } from '@/components/topic/DebateTeaser';
 import { TraditionSamples } from '@/components/topic/TraditionSamples';
-import { AIConsensusTeaser } from '@/components/topic/AIConsensusTeaser';
 import { SignupCTA } from '@/components/topic/SignupCTA';
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.unraveledtruth.com';
@@ -80,9 +75,8 @@ export async function generateMetadata({
   const heroImg = pagePlacement(ogCandidates ?? []).hero;
 
   const ogImageFallback = heroImg?.cropped_url ?? heroImg?.image_url;
-  const scoreForOg = output?.convergence_score ?? 0;
   const traditionsForOg = (output?.traditions_analyzed ?? []).length;
-  const generatedOg = `${BASE_URL}/api/og?title=${encodeURIComponent(title)}&score=${scoreForOg}&traditions=${traditionsForOg}`;
+  const generatedOg = `${BASE_URL}/api/og?title=${encodeURIComponent(title)}&traditions=${traditionsForOg}`;
   const ogImage = ogImageFallback ?? generatedOg;
   const keywords = output?.traditions_analyzed ?? [];
 
@@ -177,7 +171,6 @@ export default async function TopicPage({
   const galleryImages = [placement.inline1, placement.inline2, placement.inline3, ...placement.gallery]
     .filter((i) => i !== null);
   const audioUrl = dossierMeta?.audio_url ?? null;
-  const llmPerspectives = (dossierMeta?.llm_perspectives ?? null) as LLMPerspective[] | null;
   const quickBrief = (dossierMeta?.quick_brief as string | null) ?? null;
   const drivingQuestion = (dossierMeta?.driving_question as string | null) ?? null;
   const publishedAt = (dossierMeta?.published_at as string | null) ?? null;
@@ -256,7 +249,7 @@ export default async function TopicPage({
       name: q,
       acceptedAnswer: {
         '@type': 'Answer',
-        text: `This question remains open in the current research.${hasConvergenceScore ? ` The convergence score for this topic is ${output.convergence_score}/100.` : ''} See the full evidence dossier at ${canonicalUrl} for the advocate and skeptic cases.`,
+        text: `This question remains open in the current research. See the full evidence dossier at ${canonicalUrl} for the advocate and skeptic cases.`,
       },
     })),
   } : null;
@@ -357,24 +350,6 @@ export default async function TopicPage({
                     )}
                   </p>
                 </div>
-                {/* Convergence score — demoted: smaller, secondary, with an always-visible disclaimer */}
-                {hasConvergenceScore && (
-                  <Tooltip
-                    content="Measures how consistently unconnected cultures describe the same core elements. Scale of 0 to 100. Higher means stronger independent agreement across traditions. Not a measure of truth. A measure of how much the accounts match."
-                    position="top-right"
-                    className="shrink-0 cursor-help"
-                  >
-                    <div className="flex flex-col items-center gap-1 pb-1 bg-black/40 backdrop-blur-[2px] rounded px-3 py-2.5 max-w-[110px]">
-                      <ConvergenceScore score={output.convergence_score} size={44} />
-                      <span className="font-mono text-[6px] tracking-[0.12em] uppercase text-white/45 text-center">
-                        Convergence Score
-                      </span>
-                      <span className="font-mono text-[6px] text-white/30 text-center leading-tight">
-                        Not a truth score
-                      </span>
-                    </div>
-                  </Tooltip>
-                )}
               </div>
             </div>
           </div>
@@ -405,23 +380,6 @@ export default async function TopicPage({
                   ))}
                 </div>
               </div>
-              {hasConvergenceScore && (
-                <Tooltip
-                  content="Measures how consistently unconnected cultures describe the same core elements. Scale of 0 to 100. Higher means stronger independent agreement across traditions. Not a measure of truth. A measure of how much the accounts match."
-                  position="top-right"
-                  className="shrink-0 cursor-help"
-                >
-                  <div className="flex flex-col items-center gap-1 pt-2 max-w-[100px]">
-                    <ConvergenceScore score={output.convergence_score} size={48} />
-                    <span className="font-mono text-[7px] tracking-[0.12em] uppercase text-text-tertiary text-center">
-                      Convergence Score
-                    </span>
-                    <span className="font-mono text-[7px] text-text-tertiary/60 text-center leading-tight">
-                      Not a truth score
-                    </span>
-                  </div>
-                </Tooltip>
-              )}
             </div>
           </div>
         </section>
@@ -457,11 +415,6 @@ export default async function TopicPage({
               transitionIn={sectionTransitions?.[1] ?? null}
             />
           )}
-          <AIConsensusTeaser
-            score={output.convergence_score}
-            traditionsCount={output.traditions_analyzed.length}
-            breakdown={output.convergence_breakdown ?? null}
-          />
           <SignupCTA
             topicTitle={output.title}
             slug={slug}
@@ -586,7 +539,7 @@ export default async function TopicPage({
               When Each Tradition Documented the Event
             </h2>
             <p className="text-sm text-text-secondary leading-relaxed max-w-2xl mb-6">
-              For diffusion to explain shared narrative structure, the story must travel before it's recorded. This timeline shows the documented dates for each tradition — including oral traditions whose geological corroboration allows independent dating. Scroll right for the full picture. Click any marker to see the source.
+              For diffusion to explain shared narrative structure, the story must travel before it&apos;s recorded. This timeline shows the documented dates for each tradition — including oral traditions whose geological corroboration allows independent dating. Scroll right for the full picture. Click any marker to see the source.
             </p>
           </div>
           <div className="max-w-5xl mx-auto px-6 pb-12">
@@ -933,10 +886,10 @@ export default async function TopicPage({
         </div>
       </section>
 
-      {/* ── LLM Perspectives ────────────────────────────────────────────── */}
-      {llmPerspectives && llmPerspectives.length > 0 && (
-        <LLMPerspectives perspectives={llmPerspectives} />
-      )}
+      {/* ── LLM Perspectives (AI comparison) — Phase 1: the graded version
+           (engages/qualifies/dismisses/suppresses) is taken down; a cut-off /
+           technical refusal was being scored as "suppresses". Parked for a
+           neutral, grade-free rebuild. Component + stored data retained. ── */}
 
       {/* ── Remaining images — small grid before sources ─────────────────── */}
       {galleryImages.length > 3 && (
@@ -986,31 +939,24 @@ export default async function TopicPage({
             <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
               Methodology
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-4">How This Score Was Calculated</h2>
+            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-4">How We Assess Convergence</h2>
             <p className="text-sm text-text-secondary max-w-2xl mb-6 leading-relaxed">
-              This is a calculated measurement, not a model&apos;s estimate — the same inputs always produce the
-              same score. It is not a probability that any claim is true.
+              Convergence here means independent traditions describing the same core elements. We count how many of
+              those elements recur across three or more unconnected traditions. It is not a measure of whether any
+              claim is true — only of how much the accounts overlap.
             </p>
-            <div className="grid sm:grid-cols-3 gap-4 mb-6 max-w-2xl">
-              <div className="border border-border rounded px-4 py-3">
+            <div className="max-w-2xl mb-6">
+              <div className="inline-block border border-border rounded px-4 py-3">
                 <div className="font-mono text-2xl text-text-primary tabular-nums">
                   {output.convergence_breakdown.convergingElements}<span className="text-text-tertiary text-base">/{output.convergence_breakdown.totalElements}</span>
                 </div>
-                <div className="font-mono text-[9px] uppercase tracking-wider text-text-tertiary mt-1">Elements converge across ≥3 independent traditions</div>
-              </div>
-              <div className="border border-border rounded px-4 py-3">
-                <div className="font-mono text-2xl text-text-primary tabular-nums">{Math.round(output.convergence_breakdown.components.depth * 100)}%</div>
-                <div className="font-mono text-[9px] uppercase tracking-wider text-text-tertiary mt-1">Average spread of converging elements</div>
-              </div>
-              <div className="border border-border rounded px-4 py-3">
-                <div className="font-mono text-2xl text-text-primary tabular-nums">{Math.round(output.convergence_breakdown.components.quality * 100)}%</div>
-                <div className="font-mono text-[9px] uppercase tracking-wider text-text-tertiary mt-1">Evidence quality (source tier + claim strength)</div>
+                <div className="font-mono text-[9px] uppercase tracking-wider text-text-tertiary mt-1">Core elements that recur across ≥3 independent traditions</div>
               </div>
             </div>
             <p className="text-xs text-text-tertiary leading-relaxed max-w-xl">
               Related traditions (e.g. Sumerian, Akkadian, Babylonian) are grouped into one independence cluster so
               borrowing between neighbors can&apos;t inflate the count. Circumstantial or speculative evidence is
-              weighted down, not discarded, by a fixed and published formula.{' '}
+              noted as such, not treated as independent confirmation.{' '}
               <a href="/method#convergence" className="text-gold hover:underline underline-offset-2">
                 Full methodology →
               </a>

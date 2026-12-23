@@ -26,26 +26,21 @@ function isNew(published_at: string | null): boolean {
   return Date.now() - new Date(published_at).getTime() < THIRTY_DAYS_MS;
 }
 
-type SortOption = 'score' | 'newest' | 'oldest' | 'az';
+type SortOption = 'newest' | 'oldest' | 'az';
 
 const SORT_LABELS: Record<SortOption, string> = {
-  score: 'Highest Score',
   newest: 'Newest',
   oldest: 'Oldest',
   az: 'A → Z',
 };
 
 export function TopicsGrid({ topics }: TopicsGridProps) {
-  // Default to newest: since single-subject articles legitimately score 0 (not
-  // applicable, not weak), defaulting to score sort buries fresh publishes at
-  // the very bottom of the list.
+  // Phase 1: no "Highest Score" sort (scoring removed). Newest is the default.
   const [sort, setSort] = useState<SortOption>('newest');
 
   const sorted = useMemo(() => {
     const list = [...topics];
     switch (sort) {
-      case 'score':
-        return list.sort((a, b) => b.convergence_score - a.convergence_score);
       case 'newest':
         return list.sort((a, b) =>
           new Date(b.published_at ?? 0).getTime() - new Date(a.published_at ?? 0).getTime()

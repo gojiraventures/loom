@@ -533,11 +533,6 @@ export default async function PersonPage({ params }: Props) {
                       <p className="font-serif text-sm group-hover:text-gold transition-colors leading-snug">
                         {topic.title}
                       </p>
-                      {topic.best_convergence_score != null && (
-                        <span className="font-mono text-[8px] text-gold border border-gold/30 px-1.5 py-0.5 flex-shrink-0">
-                          {Math.round(topic.best_convergence_score)}%
-                        </span>
-                      )}
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-[7px] uppercase tracking-widest text-text-tertiary border border-border px-1.5 py-0.5">

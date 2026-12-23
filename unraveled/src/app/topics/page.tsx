@@ -63,11 +63,6 @@ export default async function TopicsPage() {
                   </p>
                 )}
                 <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-border">
-                  {t.convergence_score > 0 && (
-                    <span className="font-mono text-[9px] text-gold border border-gold/30 px-1.5 py-0.5">
-                      {Math.round(t.convergence_score)}% convergence
-                    </span>
-                  )}
                   {t.key_traditions.slice(0, 2).map((tr) => (
                     <span key={tr} className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary">
                       {tr}

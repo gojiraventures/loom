@@ -9,7 +9,7 @@ const PIPELINE_STEPS = [
     number: '01',
     title: 'Source Collection',
     summary: 'We cast the widest possible net across primary sources.',
-    detail: `We begin with primary texts — religious scriptures, academic papers, archaeological reports, declassified documents, and oral tradition transcriptions. We deliberately include sources from traditions that had no historical contact with one another, because our central question is about independent emergence, not diffusion.\n\nEvery source is logged with its tradition, estimated date, language of origin, and credibility tier before any analysis begins.`,
+    detail: `We begin with primary texts — religious scriptures, academic papers, archaeological reports, declassified documents, and oral tradition transcriptions. We deliberately include sources from traditions that had no historical contact with one another, because our central question is about independent emergence, not diffusion.\n\nEvery source is logged with its tradition, estimated date, language of origin, and source type before any analysis begins.`,
   },
   {
     number: '02',
@@ -27,29 +27,21 @@ const PIPELINE_STEPS = [
     number: '04',
     title: 'Adversarial Debate',
     summary: 'An Advocate and a Skeptic make the strongest possible case on each side.',
-    detail: `Before any conclusion is published, we run a structured debate. The Advocate builds the strongest possible case for significance. The Skeptic — given full access to the same evidence — builds the strongest possible case against it.\n\nBoth cases are published in full. We don't resolve the debate for you. The convergence score reflects structural agreement across traditions, not whether we find the evidence convincing.`,
+    detail: `Before any conclusion is published, we run a structured debate. The Advocate builds the strongest possible case for significance. The Skeptic — given full access to the same evidence — builds the strongest possible case against it.\n\nBoth cases are published in full. We don't resolve the debate for you. What we report is where the traditions structurally agree and where they don't — not whether we find the evidence convincing.`,
   },
   {
     number: '05',
-    title: 'Convergence Scoring',
-    summary: 'A calculated score, not a model\'s estimate.',
-    detail: `The convergence score (0–100) is computed by a fixed formula from the research pipeline's own data — it is never a number an AI model is asked to guess.\n\nFor each specific narrative element identified across the research (not themes — specific structural details), we group the traditions that report it into independent clusters — related or historically-connected cultures (e.g. Sumerian, Akkadian, Babylonian) count as one cluster, not three, so borrowing can't inflate the score. An element only counts as "convergent" once it appears in at least 3 independent clusters.\n\nThe final score combines three measured components: breadth (what fraction of elements clear that bar), depth (how many independent clusters the converging elements reach, on average), and evidence quality (a weighted average across every underlying finding, based on its evidence type, claim type — factual vs. interpretive vs. speculative — supporting strength, and source credibility tier). Speculative or circumstantial evidence is never discarded — it is weighted down, transparently, by a fixed and published set of weights.\n\nTopics that aren't cross-tradition comparisons — a single historical investigation, for example — don't get a convergence score at all. There's nothing to converge.\n\nEvery article's score comes with its full breakdown: how many elements converged, out of how many, and the exact component values. A high score means the pattern is hard to explain by diffusion or coincidence. It does not mean the claim is true.`,
+    title: 'Measuring Convergence',
+    summary: 'We count what recurs across unconnected traditions — in plain terms, not a score.',
+    detail: `For each specific narrative element identified across the research (not themes — specific structural details), we group the traditions that report it into independent clusters. Related or historically-connected cultures (e.g. Sumerian, Akkadian, Babylonian) count as one cluster, not three, so borrowing between neighbors can't inflate the count. An element only counts as "convergent" once it appears in at least 3 independent clusters.\n\nWe report convergence in plain terms: how many specific elements recur across three or more unconnected traditions, out of how many we examined, and where contact between those cultures can or cannot explain the overlap. Circumstantial or speculative evidence is noted as such, never treated as independent confirmation.\n\nTopics that aren't cross-tradition comparisons — a single historical investigation, for example — have nothing to converge, so this doesn't apply to them.\n\nStrong convergence means the pattern is hard to explain by diffusion or coincidence. It does not mean the claim is true.`,
   },
 ];
 
-const CONVERGENCE_BANDS = [
-  { range: '80–100', label: 'Extraordinary convergence', color: '#5DBCB0' },
-  { range: '60–79', label: 'Strong convergence', color: '#C8956C' },
-  { range: '40–59', label: 'Moderate convergence', color: '#A8A49A' },
-  { range: '20–39', label: 'Weak convergence', color: '#6B6660' },
-  { range: '0–19', label: 'Insufficient convergence', color: '#3A3733' },
-];
-
 const EDITORIAL_PRINCIPLES = [
-  'We publish the evidence and the score. We do not tell you what to conclude.',
+  'We publish the evidence. We do not tell you what to conclude.',
   'Every claim is attributed. Anonymous assertions are not admitted.',
   'Skeptical rebuttals are given equal prominence to affirmative cases.',
-  'Tradition-specific claims are labelled as such and excluded from convergence scoring.',
+  'Tradition-specific claims are labelled as such and excluded from the convergence count.',
   'We distinguish between what the evidence shows and what researchers have interpreted it to mean.',
   'The pipeline is re-run when significant new evidence emerges.',
 ];
@@ -132,27 +124,21 @@ export function MethodContent() {
           </div>
         </section>
 
-        {/* Convergence score */}
+        {/* Convergence — described in words, no score */}
         <section id="convergence" className="border-b border-border scroll-mt-20">
           <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
             <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
-              Convergence Score
+              Convergence
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-3">What the Number Means</h2>
-            <p className="text-sm text-text-secondary max-w-2xl mb-8 leading-relaxed">
-              The score measures structural agreement across geographically isolated traditions — not the probability that a claim is true. A flood narrative that appears in 40 unconnected cultures with the same specific details scores higher than one found in 3 related cultures with vague similarities.
+            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-3">What Convergence Means Here</h2>
+            <p className="text-sm text-text-secondary max-w-2xl mb-6 leading-relaxed">
+              Convergence is about structural agreement across geographically isolated traditions — not the probability that a claim is true. A flood narrative that appears in dozens of unconnected cultures with the same specific details is far harder to explain by coincidence than one found in three related cultures with vague similarities.
             </p>
-            <div className="space-y-px">
-              {CONVERGENCE_BANDS.map((band) => (
-                <div key={band.range} className="flex items-center gap-4 py-3 border-b border-border/40 last:border-b-0">
-                  <div className="w-2 h-2 rounded-full shrink-0" style={{ background: band.color }} />
-                  <span className="font-mono text-[11px] text-text-tertiary w-16 shrink-0">{band.range}</span>
-                  <span className="text-sm text-text-secondary">{band.label}</span>
-                </div>
-              ))}
-            </div>
-            <p className="text-xs text-text-tertiary max-w-2xl mt-6 leading-relaxed">
-              Single-subject investigations that don&apos;t compare across traditions carry no convergence score — the measurement doesn&apos;t apply to them.
+            <p className="text-sm text-text-secondary max-w-2xl mb-6 leading-relaxed">
+              We describe it in plain terms: which traditions report the same specific elements, how many of those elements recur across three or more independent clusters, and where contact between the cultures can or cannot account for the overlap. We do not reduce it to a single number.
+            </p>
+            <p className="text-xs text-text-tertiary max-w-2xl leading-relaxed">
+              Single-subject investigations that don&apos;t compare across traditions have nothing to converge — this doesn&apos;t apply to them.
             </p>
           </div>
         </section>

@@ -1,0 +1,1413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UnraveledTruth Brand Guidelines</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,300;1,6..72,400&family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=block" rel="stylesheet">
+<style>
+:root{
+  --ground:#08090A; --ground-l:#0F1012; --ground-ll:#161719;
+  --gold:#C8956C; --teal:#6AADAD;
+  --paper:#F6F3EE; --paper-2:#EDE8DF; --paper-3:#E3DDD2;
+  --ink:#140e08; --ink-2:#3d2b1f; --ink-3:#6b5a4c;
+  --gold-l:#9A6235; --teal-l:#2E7A7A;
+  --rule:rgba(20,14,8,0.12);
+  --serif:"Newsreader",Georgia,serif;
+  --sans:"IBM Plex Sans",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html{background:var(--paper)}
+body{margin:0;font-family:var(--sans);font-weight:400;font-size:9.3pt;line-height:1.58;color:var(--ink-2);background:var(--paper)}
+
+@page{
+  size:Letter; margin:17mm 18mm 18mm 18mm;
+  @bottom-left{content:"UnraveledTruth  ·  Brand Guidelines  ·  v1.0";font-family:"IBM Plex Mono",monospace;font-size:6.5pt;letter-spacing:.18em;text-transform:uppercase;color:#8a7a6c}
+  @bottom-right{content:counter(page);font-family:"IBM Plex Mono",monospace;font-size:7pt;letter-spacing:.1em;color:#9A6235}
+}
+@page dark{margin:0; @bottom-left{content:none} @bottom-right{content:none}}
+
+/* ---------- full-bleed dark pages ---------- */
+.dark{page:dark;break-before:page;width:8.5in;height:11in;background:var(--ground);color:rgba(255,255,255,.92);position:relative;overflow:hidden}
+.dark .rings{position:absolute;opacity:.9}
+.cover-inner{position:absolute;left:22mm;right:22mm;top:24mm;bottom:22mm;display:flex;flex-direction:column}
+.kick{font-family:var(--mono);font-size:7pt;letter-spacing:.24em;text-transform:uppercase}
+.dark .kick{color:var(--gold)}
+.hair{width:40px;height:1px;background:rgba(200,149,108,.5);display:inline-block;vertical-align:middle;margin-right:12px}
+.cover-title{font-family:var(--serif);font-weight:300;font-size:58pt;line-height:1.02;letter-spacing:-.02em;margin:0;color:rgba(255,255,255,.94)}
+.cover-title em{font-style:italic;color:var(--gold)}
+.cover-sub{font-family:var(--sans);font-weight:300;font-size:12pt;line-height:1.6;color:rgba(255,255,255,.55);max-width:115mm;margin-top:10mm}
+.cover-meta{display:flex;justify-content:space-between;font-family:var(--mono);font-size:6.8pt;letter-spacing:.2em;text-transform:uppercase;color:rgba(255,255,255,.32);border-top:1px solid rgba(255,255,255,.08);padding-top:5mm}
+
+.divider-inner{position:absolute;left:22mm;right:22mm;bottom:30mm}
+.div-num{font-family:var(--mono);font-size:9pt;letter-spacing:.24em;color:var(--gold)}
+.div-title{font-family:var(--serif);font-weight:300;font-size:46pt;line-height:1.05;letter-spacing:-.015em;margin:4mm 0 6mm;color:rgba(255,255,255,.94)}
+.div-title em{color:var(--gold);font-style:italic}
+.div-lede{font-weight:300;font-size:11.5pt;line-height:1.65;color:rgba(255,255,255,.55);max-width:125mm}
+.div-list{margin-top:12mm;font-family:var(--mono);font-size:7pt;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.35);columns:2;column-gap:10mm}
+.div-list div{padding:1.6mm 0;border-top:1px solid rgba(255,255,255,.07)}
+.big-num{position:absolute;right:16mm;top:6mm;font-family:var(--serif);font-weight:300;font-size:230pt;line-height:1;color:rgba(200,149,108,.07);letter-spacing:-.04em}
+
+/* ---------- content pages ---------- */
+.content{break-before:auto}
+.content + .content{margin-top:9mm}
+.dark{break-after:page}
+h2{font-family:var(--serif);font-weight:400;font-size:21pt;line-height:1.15;letter-spacing:-.01em;color:var(--ink);margin:0 0 3mm;break-after:avoid}
+h3{font-family:var(--serif);font-weight:500;font-size:13pt;line-height:1.25;color:var(--ink);margin:7mm 0 2mm;break-after:avoid}
+h4{font-family:var(--mono);font-weight:500;font-size:7pt;letter-spacing:.18em;text-transform:uppercase;color:var(--gold-l);margin:5mm 0 1.5mm;break-after:avoid}
+.sec-kick{font-family:var(--mono);font-size:6.8pt;letter-spacing:.22em;text-transform:uppercase;color:var(--gold-l);margin-bottom:2.5mm}
+.sec-kick .hair{background:rgba(154,98,53,.5);width:28px}
+p{margin:0 0 2.6mm}
+.lede{font-family:var(--serif);font-weight:300;font-size:12.5pt;line-height:1.5;color:var(--ink);margin-bottom:5mm}
+strong{color:var(--ink);font-weight:600}
+ul,ol{margin:0 0 3mm;padding-left:5mm}
+li{margin-bottom:1.2mm}
+ul.dash{list-style:none;padding-left:0}
+ul.dash li{padding-left:5mm;position:relative}
+ul.dash li::before{content:"—";position:absolute;left:0;color:var(--gold-l)}
+code,.code{font-family:var(--mono);font-size:8pt;color:var(--ink);background:var(--paper-2);padding:.2mm 1.2mm}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5mm}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm}
+.avoid{break-inside:avoid}
+.rule{height:1px;background:var(--rule);margin:6mm 0}
+
+.callout{border:1px solid var(--rule);border-left:3px solid var(--gold-l);background:rgba(227,221,210,.45);padding:4mm 5mm;margin:4mm 0;break-inside:avoid}
+.callout .kick{color:var(--gold-l);font-size:6.5pt;margin-bottom:1.5mm}
+.callout p:last-child{margin:0}
+.callout.teal{border-left-color:var(--teal-l)}
+.callout.teal .kick{color:var(--teal-l)}
+.quote{font-family:var(--serif);font-style:italic;font-weight:300;font-size:13.5pt;line-height:1.45;color:var(--ink);border-left:2px solid var(--rule);padding-left:5mm;margin:5mm 0}
+.quote .src{display:block;font-family:var(--mono);font-style:normal;font-size:6.5pt;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3);margin-top:2mm}
+
+table{width:100%;border-collapse:collapse;margin:2mm 0 4mm;font-size:8.4pt;line-height:1.45}
+th{font-family:var(--mono);font-weight:500;font-size:6.4pt;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3);text-align:left;padding:1.8mm 2mm;border-bottom:1px solid var(--ink-3)}
+td{padding:2mm;border-bottom:1px solid var(--rule);vertical-align:top}
+tr{break-inside:avoid}
+thead{display:table-header-group}
+h2+table,h3+table,h3+p+table,h2+p+table{break-before:avoid}
+td.m{font-family:var(--mono);font-size:7.6pt;color:var(--ink)}
+
+.dodont{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--rule);margin:3mm 0 5mm;break-inside:avoid}
+.dodont>div{padding:4mm 5mm}
+.dodont>div+div{border-left:1px solid var(--rule)}
+.dodont .h{font-family:var(--mono);font-size:6.6pt;letter-spacing:.2em;text-transform:uppercase;margin-bottom:2mm}
+.do .h{color:var(--teal-l)} .dont .h{color:#7A2828}
+.dodont ul{list-style:none;padding:0;margin:0}
+.dodont li{padding-left:4.5mm;position:relative;margin-bottom:1.6mm}
+.do li::before{content:"✓";position:absolute;left:0;color:var(--teal-l);font-size:8pt}
+.dont li::before{content:"✕";position:absolute;left:0;color:#7A2828;font-size:7.5pt}
+
+.ex{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--rule);margin:2mm 0 3mm;break-inside:avoid}
+.ex>div{padding:3mm 4mm;font-family:var(--serif);font-size:10.5pt;line-height:1.4;color:var(--ink)}
+.ex>div+div{border-left:1px solid var(--rule)}
+.ex .lab{display:block;font-family:var(--mono);font-size:6pt;letter-spacing:.2em;text-transform:uppercase;margin-bottom:1.2mm}
+.ex .bad .lab{color:#7A2828} .ex .good .lab{color:var(--teal-l)}
+.ex .bad{color:var(--ink-3);text-decoration:line-through;text-decoration-color:rgba(122,40,40,.35)}
+
+/* swatches */
+.sw{break-inside:avoid}
+.sw .chip{height:22mm;border:1px solid var(--rule);position:relative}
+.sw .chip.tall{height:30mm}
+.sw .nm{font-family:var(--serif);font-size:10.5pt;color:var(--ink);margin-top:2mm}
+.sw .tok{font-family:var(--mono);font-size:6.6pt;color:var(--ink-3);letter-spacing:.04em;line-height:1.55}
+.sw .use{font-size:7.6pt;color:var(--ink-2);margin-top:1mm;line-height:1.45}
+.trad{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;margin:3mm 0}
+.trad .t{break-inside:avoid;border:1px solid var(--rule);background:rgba(255,255,255,.35)}
+.trad .t .c{display:flex;height:11mm}
+.trad .t .c div{flex:1}
+.trad .t .l{padding:2mm 2.5mm;font-family:var(--mono);font-size:6.4pt;letter-spacing:.06em;color:var(--ink-3);line-height:1.5}
+.trad .t .l b{display:block;font-family:var(--serif);font-weight:500;font-size:9.5pt;letter-spacing:0;color:var(--ink)}
+
+/* type specimens */
+.spec{border-top:1px solid var(--rule);padding:4mm 0;display:grid;grid-template-columns:38mm 1fr;gap:6mm;break-inside:avoid}
+.spec .meta{font-family:var(--mono);font-size:6.6pt;letter-spacing:.06em;color:var(--ink-3);line-height:1.6}
+.spec .meta b{display:block;color:var(--gold-l);letter-spacing:.18em;text-transform:uppercase;font-weight:500;margin-bottom:1mm}
+
+/* ui samples */
+.panel-dark{background:var(--ground);color:rgba(255,255,255,.92);padding:7mm;break-inside:avoid;margin:3mm 0 5mm}
+.panel-dark .k{font-family:var(--mono);font-size:6.5pt;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
+.btn{display:inline-block;font-family:var(--mono);font-size:6.8pt;letter-spacing:.1em;text-transform:uppercase;padding:2.6mm 5mm}
+.btn.p{background:var(--gold);color:var(--ground)}
+.btn.o{border:1px solid rgba(200,149,108,.45);color:var(--gold)}
+.pill{display:inline-block;font-family:var(--mono);font-size:6pt;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:.6mm 2mm;border:1px solid;border-radius:1px;margin-right:1.5mm}
+
+.toc{columns:2;column-gap:12mm;margin-top:8mm}
+.toc .row{display:flex;gap:4mm;padding:2.6mm 0;border-top:1px solid var(--rule);break-inside:avoid}
+.toc .n{font-family:var(--mono);font-size:7.5pt;color:var(--gold-l);width:8mm;padding-top:.6mm}
+.toc .t{font-family:var(--serif);font-size:12pt;color:var(--ink);line-height:1.2}
+.toc .d{font-size:7.8pt;color:var(--ink-3);margin-top:.6mm;line-height:1.4}
+
+.score-band{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid var(--rule);margin:3mm 0;break-inside:avoid}
+.score-band div{padding:3mm;border-right:1px solid var(--rule)}
+.score-band div:last-child{border-right:0}
+.score-band .r{font-family:var(--mono);font-size:7pt;color:var(--ink-3)}
+.score-band .bar{height:3mm;margin:1.5mm 0}
+.score-band .nm{font-family:var(--serif);font-size:9.5pt;color:var(--ink)}
+
+.flow{display:flex;flex-wrap:wrap;gap:1.5mm;margin:3mm 0 5mm;break-inside:avoid}
+.flow span{font-family:var(--mono);font-size:6.6pt;letter-spacing:.08em;text-transform:uppercase;padding:1.6mm 2.6mm;border:1px solid var(--rule);background:rgba(255,255,255,.45);color:var(--ink)}
+.flow i{font-style:normal;color:var(--gold-l);font-family:var(--mono);font-size:8pt;align-self:center}
+.flow span.h{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+
+.checklist{list-style:none;padding:0}
+.checklist li{padding-left:6mm;position:relative;margin-bottom:1.8mm}
+.checklist li::before{content:"";position:absolute;left:0;top:1mm;width:2.6mm;height:2.6mm;border:1px solid var(--gold-l)}
+
+.banned{display:flex;flex-wrap:wrap;gap:1.4mm;margin:2mm 0 4mm}
+.banned span{font-family:var(--mono);font-size:7pt;padding:.8mm 2mm;border:1px solid rgba(122,40,40,.28);color:#7A2828;background:rgba(122,40,40,.04)}
+.swap{display:flex;flex-wrap:wrap;gap:1.4mm;margin:2mm 0 4mm}
+.swap span{font-family:var(--serif);font-style:italic;font-size:9.5pt;padding:.8mm 2.4mm;border:1px solid rgba(46,122,122,.3);color:var(--teal-l);background:rgba(46,122,122,.04)}
+
+.logo-box{display:flex;align-items:center;justify-content:center;border:1px solid var(--rule);height:42mm;padding:8mm;break-inside:avoid}
+.logo-box img{max-width:100%;max-height:100%}
+.logo-cap{font-family:var(--mono);font-size:6.5pt;letter-spacing:.08em;color:var(--ink-3);margin-top:1.6mm;line-height:1.5}
+.small{font-size:8pt;color:var(--ink-3)}
+</style>
+</head>
+<body>
+
+<!-- ============================== COVER ============================== -->
+<section class="dark" style="break-before:auto">
+  <svg class="rings" style="right:-60mm;top:40mm" width="190mm" height="190mm" viewBox="0 0 200 200" fill="none" stroke="#C8956C" stroke-width=".35">
+    <circle cx="100" cy="100" r="96" opacity=".35"/><circle cx="104" cy="98" r="84" opacity=".3"/><circle cx="97" cy="103" r="72" opacity=".28"/>
+    <circle cx="102" cy="99" r="60" opacity=".25"/><circle cx="99" cy="101" r="48" opacity=".22"/><circle cx="101" cy="100" r="36" opacity=".2"/>
+    <circle cx="100" cy="100" r="2.2" fill="#C8956C" stroke="none"/>
+  </svg>
+  <div class="cover-inner">
+    <img src="file:///Users/mikeburns/unraveledtruth/unraveled/public/logos/unraveled_truth_white_no_ball.svg" style="width:62mm">
+    <div style="flex:1"></div>
+    <div class="kick"><span class="hair"></span>Brand Guidelines · Version 1.0</div>
+    <h1 class="cover-title" style="margin-top:7mm">The space between<br><em>myth</em> and <em>evidence.</em></h1>
+    <p class="cover-sub">How UnraveledTruth looks, sounds, researches, writes and publishes. The single reference for anyone who designs, writes, edits, prompts or produces in the brand's name, whether they are human or an agent.</p>
+    <div style="height:22mm"></div>
+    <div class="cover-meta"><span>Cross-Tradition Evidence Index</span><span>unraveledtruth.com</span><span>November 2026</span></div>
+  </div>
+</section>
+
+<!-- ============================== CONTENTS ============================== -->
+<section class="content" style="break-before:page">
+  <div class="sec-kick"><span class="hair"></span>Contents</div>
+  <h2>How to use this document</h2>
+  <p class="lede">This guide sets down the standards UnraveledTruth already runs on. They come from the site's design system, the prompts that drive the research and writing agents, the integrity code that gates every citation, and the founding design documents. Everything here is meant to be applied.</p>
+  <p>Where the guide says <strong>must</strong> or <strong>never</strong>, the rule is non-negotiable and in most cases is already enforced in code. Where it says <strong>should</strong> or <strong>prefer</strong>, use judgement. When the guide and the live product disagree, the guide is the target and the product should be brought into line. Appendix C lists every known disagreement with a recommended resolution.</p>
+  <p>The guide covers both the people and the AI agents who produce work for the brand. Any prompt written for an agent should quote the relevant rules from here verbatim rather than paraphrase them.</p>
+  <div class="toc">
+    <div class="row"><div class="n">01</div><div><div class="t">Who We Are</div><div class="d">Mission, positioning, what we are not, audiences, promises</div></div></div>
+    <div class="row"><div class="n">02</div><div><div class="t">Name, Logo &amp; Handles</div><div class="d">Naming rules, wordmark, logo files, misuse, contact points</div></div></div>
+    <div class="row"><div class="n">03</div><div><div class="t">Color</div><div class="d">Core palette, light and dark themes, tradition colors, signal colors</div></div></div>
+    <div class="row"><div class="n">04</div><div><div class="t">Typography</div><div class="d">Three families, roles, type scale, typographic rules</div></div></div>
+    <div class="row"><div class="n">05</div><div><div class="t">Layout &amp; Interface</div><div class="d">Grid, motifs, components, the Advocate and Skeptic system</div></div></div>
+    <div class="row"><div class="n">06</div><div><div class="t">Art Direction: Sourced Imagery</div><div class="d">Accuracy before aesthetics, evidence tiers, licensing, captions</div></div></div>
+    <div class="row"><div class="n">07</div><div><div class="t">Art Direction: Generated Imagery</div><div class="d">Where it is allowed, house style, lighting, composition, bans</div></div></div>
+    <div class="row"><div class="n">08</div><div><div class="t">Social &amp; Share Cards</div><div class="d">Templates, formats, card rules</div></div></div>
+    <div class="row"><div class="n">09</div><div><div class="t">Tone of Voice</div><div class="d">Personality, register, voice by context</div></div></div>
+    <div class="row"><div class="n">10</div><div><div class="t">Writing Rules</div><div class="d">Mechanics, banned language, headlines, respectful terminology</div></div></div>
+    <div class="row"><div class="n">11</div><div><div class="t">Anatomy of a Report</div><div class="d">The four layers and the section-by-section specification</div></div></div>
+    <div class="row"><div class="n">12</div><div><div class="t">Research Standards</div><div class="d">Six lenses, source tiers, confidence, citations, the score</div></div></div>
+    <div class="row"><div class="n">13</div><div><div class="t">Editing &amp; Publishing</div><div class="d">Pipeline, human review, fact-check, URLs, SEO, corrections</div></div></div>
+    <div class="row"><div class="n">14</div><div><div class="t">Channels &amp; Attribution</div><div class="d">X, Instagram, Facebook, TikTok, YouTube, newsletter, creators</div></div></div>
+    <div class="row"><div class="n">15</div><div><div class="t">Audio &amp; Documentary</div><div class="d">Podcast voices, sonic identity, visual integrity on screen</div></div></div>
+    <div class="row"><div class="n">A–C</div><div><div class="t">Appendices</div><div class="d">Banned language list, pre-publish checklists, open decisions</div></div></div>
+  </div>
+</section>
+
+<!-- ============================== 01 ============================== -->
+<section class="dark">
+  <div class="big-num">01</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 01</div>
+    <div class="div-title">Who <em>we are</em></div>
+    <div class="div-lede">A cross-tradition evidence index. We gather, cross-reference and publish structured research on phenomena that geographically isolated civilizations described independently of one another.</div>
+    <div class="div-list"><div>Mission</div><div>Positioning</div><div>What we are not</div><div>Audiences</div><div>Brand promises</div><div>Taglines &amp; lines</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>01 · Who We Are</div>
+  <h2>The question is not whether these traditions are true. The question is why they converge.</h2>
+  <p class="lede">Dozens of cultures, thousands of years and thousands of miles apart, tell the same stories, describe the same events and leave the same questions unanswered. UnraveledTruth investigates each one from every angle and maps what connects them.</p>
+
+  <h3>Mission</h3>
+  <p>We take the oldest and most contested questions seriously, without credulity and without contempt. These include flood narratives, lost civilizations, anomalous science, unexplained aerial phenomena and institutional secrecy. We put ancient texts, archaeology, geology, genetics and oral tradition side by side. We measure how strongly they converge. We test that convergence against the strongest skeptical case we can build. Then we publish all of it and let the reader decide.</p>
+
+  <h3>Positioning</h3>
+  <p>The founding design brief describes the brand as <em>science meets art and design</em>, a <strong>Smithsonian exhibition designed by Pentagram, published like Bloomberg visual journalism, cited like an academic paper</strong>. The shorthand is <strong>"Stripe meets the Smithsonian."</strong> The brand sits where three worlds overlap, <strong>faith, evidence and legend</strong>, and gives each of them a fair hearing.</p>
+
+  <div class="grid3" style="margin-top:4mm">
+    <div class="callout avoid" style="margin:0"><div class="kick">We investigate</div><p>The space between myth and evidence: claims that recur across unconnected cultures with structural specificity.</p></div>
+    <div class="callout avoid" style="margin:0"><div class="kick">We argue both sides</div><p>Every claim gets two rigorous arguments, an Advocate and a Skeptic, both at full strength. There is no editorial verdict.</p></div>
+    <div class="callout avoid" style="margin:0"><div class="kick">You decide</div><p>The research does not conclude, it organizes. Conclusions are the reader's to draw.</p></div>
+  </div>
+
+  <h3>What we are not</h3>
+  <div class="dodont">
+    <div class="do"><div class="h">We are</div><ul>
+      <li>A research publication with a documented method</li>
+      <li>Respectful of believers, scientists and open explorers alike</li>
+      <li>Willing to say "the evidence is weak" when it is</li>
+      <li>Calm, precise, quietly curious</li>
+      <li>Funded by readers, not advertisers</li>
+    </ul></div>
+    <div class="dont"><div class="h">We are not</div><ul>
+      <li>A conspiracy site or an "ancient aliens" platform</li>
+      <li>Faith advocacy, and not debunking either</li>
+      <li>Entertainment first</li>
+      <li>Sensational, breathless or clickbait</li>
+      <li>A place that tells you what to believe</li>
+    </ul></div>
+  </div>
+  <div class="quote">No conspiracy aesthetics. No sensationalism. The site whispers rather than shouts.<span class="src">Founding design document</span></div>
+</section>
+
+<section class="content">
+  <h3 style="margin-top:0">Audiences</h3>
+  <p>We write for an audience that includes <strong>rigorous academics and curious general readers at the same time</strong>. Each piece has to work for both. Every agent prompt that writes for the brand names these readers:</p>
+  <table>
+    <thead><tr><th style="width:32%">Reader</th><th>What they need from us</th></tr></thead>
+    <tr><td><strong>The skeptical professor</strong></td><td>Specific, falsifiable claims; real citations; methodological honesty. The test: <em>"Would a sceptical professor of ancient history think this is the most serious treatment of this question outside a journal?"</em></td></tr>
+    <tr><td><strong>The curious newcomer</strong></td><td>Someone who just heard about the topic on a podcast. They need plain language, a reason to care in the first paragraph, and no jargon walls.</td></tr>
+    <tr><td><strong>The member of the tradition</strong></td><td>The devout believer or the indigenous knowledge keeper, who must see their tradition described in its own terms and not filtered through a secular or Western lens.</td></tr>
+    <tr><td><strong>The strict materialist</strong></td><td>Must find the mainstream explanation presented at full strength, with no strawman and no dismissal.</td></tr>
+    <tr><td><strong>The open explorer</strong></td><td>Must find heterodox ideas examined on their evidence rather than ridiculed or quietly suppressed.</td></tr>
+    <tr><td><strong>The creator</strong></td><td>YouTubers, podcasters and writers who reuse our research under CC BY 4.0. They need clean attribution formats and nuance they can't easily strip out.</td></tr>
+  </table>
+  <div class="callout teal"><div class="kick">The audience gut check</div><p>Before anything publishes, read it three times: once as an academic researcher, once as a member of the cultural community it describes, and once as a casual reader. If any of them would feel misled, talked down to or dismissed, it isn't ready. A second test comes from the handoff brief: <em>Would a university professor take this seriously? Would a 22-year-old share it?</em> It needs both.</p></div>
+
+  <h3>Brand promises</h3>
+  <table>
+    <thead><tr><th style="width:32%">Promise</th><th>What it means in practice</th></tr></thead>
+    <tr><td><strong>No ads. No sponsors. Just evidence.</strong></td><td>No advertising, no sponsored content, no institutional funding shaping coverage. Revenue comes from readers.</td></tr>
+    <tr><td><strong>Every claim, two rigorous arguments</strong></td><td>Advocate and Skeptic cases appear in full and with equal prominence. Neither one wins.</td></tr>
+    <tr><td><strong>Every claim is attributed</strong></td><td>Anonymous assertions are not admitted. Citations must resolve to a real source or be withheld.</td></tr>
+    <tr><td><strong>Humans decide what publishes</strong></td><td>Agents investigate. No agent publishes on its own; a human editor reviews every report.</td></tr>
+    <tr><td><strong>The score is not a verdict</strong></td><td>A high Convergence Score means a pattern is hard to explain by diffusion or coincidence. It does not mean the claim is true.</td></tr>
+    <tr><td><strong>We follow the evidence down, too</strong></td><td>If the evidence deflates the premise, we publish that. We never tune the research toward confirming it.</td></tr>
+  </table>
+
+  <h3>Approved taglines and lines</h3>
+  <table>
+    <thead><tr><th style="width:42%">Line</th><th>Use</th></tr></thead>
+    <tr><td class="m">No ads. No sponsors. Just evidence.</td><td>Primary tagline. Footer, About, membership, social bios.</td></tr>
+    <tr><td class="m">Cross-Tradition Evidence Index</td><td>Category descriptor. Page titles, OG cards, descriptions.</td></tr>
+    <tr><td class="m">Where ancient threads meet</td><td>Evocative secondary line for share previews and campaigns.</td></tr>
+    <tr><td class="m">What lives in the space between myth and evidence?</td><td>Homepage hero and the brand's central question.</td></tr>
+    <tr><td class="m">Every claim. Two rigorous arguments. No editorial verdict.</td><td>Explaining the method.</td></tr>
+    <tr><td class="m">We don't tell you what to believe. We show you what we found.</td><td>Brand manifesto line.</td></tr>
+    <tr><td class="m">Research · Score · Decide</td><td>Three-step kicker for the method.</td></tr>
+    <tr><td class="m">Something doesn't add up. We're documenting what.</td><td>Newsletter and sign-up calls to action.</td></tr>
+  </table>
+</section>
+
+<!-- ============================== 02 ============================== -->
+<section class="dark">
+  <div class="big-num">02</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 02</div>
+    <div class="div-title">Name, <em>logo</em> &amp; handles</div>
+    <div class="div-lede">One name, written one way. A wordmark that is never redrawn, recolored or decorated.</div>
+    <div class="div-list"><div>Naming rules</div><div>The wordmark</div><div>Logo files</div><div>Clear space &amp; size</div><div>Misuse</div><div>Handles &amp; addresses</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>02 · Name, Logo &amp; Handles</div>
+  <h2>The name</h2>
+  <p class="lede">The brand is <strong>UnraveledTruth</strong>: one word, capital U, capital T, no space. It matches the domain, every social handle and the wordmark.</p>
+  <table>
+    <thead><tr><th style="width:30%">Form</th><th style="width:16%">Status</th><th>When to use it</th></tr></thead>
+    <tr><td class="m">UnraveledTruth</td><td>Primary</td><td>Every first reference, page titles, credits, attribution, legal copy, metadata, social bios.</td></tr>
+    <tr><td class="m">Unraveled</td><td>Short form</td><td>Second and later references in running prose, conversational copy, podcast speech. Never in titles, credits or attribution.</td></tr>
+    <tr><td class="m">unraveledtruth.com</td><td>Domain</td><td>Always lowercase. Write <code>unraveledtruth.com</code> in copy and <code>https://www.unraveledtruth.com</code> in links.</td></tr>
+    <tr><td class="m">UNRAVELEDTRUTH.COM</td><td>Display</td><td>Only inside uppercase mono labels, such as the social card attribution pill.</td></tr>
+    <tr><td class="m">Unraveled Truth</td><td>Retire</td><td>The two-word form. It appears in topic page titles and the podcast script; move both to UnraveledTruth.</td></tr>
+    <tr><td class="m">Unraveled.ai · unraveled.ai</td><td>Retire</td><td>A legacy working name in early documents and agent prompts. It must never reach the public.</td></tr>
+    <tr><td class="m">UNRAVELED</td><td>Retire</td><td>The all-caps truncation on the OG image. Replace it with the wordmark.</td></tr>
+  </table>
+
+  <h3>The wordmark</h3>
+  <p>The wordmark sets "Unraveled" in the primary text color and "<span style="color:var(--gold-l)">Truth</span>" in gold. The gold always falls on <em>Truth</em>, because that is the word the brand is reaching toward. The full logo adds a small gold dot, the loose end of the thread, to the left of the word. The "rings" version surrounds the wordmark with offset concentric gold circles, which stand for independent traditions orbiting a shared center.</p>
+  <div class="grid2" style="margin-top:4mm">
+    <div><div class="logo-box" style="background:#fff"><img src="file:///Users/mikeburns/unraveledtruth/unraveled/public/logos/unraveled_truth_black.svg"></div><div class="logo-cap">PRIMARY · ON LIGHT · unraveled_truth_black.svg<br>Ink #232323 · Gold #C09772</div></div>
+    <div><div class="logo-box" style="background:#08090A"><img src="file:///Users/mikeburns/unraveledtruth/unraveled/public/logos/unraveled_truth_white_circle.svg"></div><div class="logo-cap">PRIMARY · ON DARK · unraveled_truth_white_circle.svg<br>White · Gold #C09772 · used on social cards at 40px tall</div></div>
+    <div><div class="logo-box" style="background:#08090A"><img src="file:///Users/mikeburns/unraveledtruth/unraveled/public/logos/unraveled_truth_gold_circle.svg"></div><div class="logo-cap">RINGS · ON DARK ONLY · unraveled_truth_gold_circle.svg<br>For covers, title cards, video idents. Never below 60mm / 480px wide.</div></div>
+    <div><div class="logo-box" style="background:#08090A"><img src="file:///Users/mikeburns/unraveledtruth/unraveled/public/logos/unraveled_truth_white_no_ball.svg"></div><div class="logo-cap">WORDMARK ONLY · ON DARK · unraveled_truth_white_no_ball.svg<br>For tight horizontal spaces. A true dark-ink version is still needed (see Appendix C).</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <h3 style="margin-top:0">On the website</h3>
+  <p>The site header and footer don't use an image. They typeset the wordmark live in Newsreader at about 17px, medium weight, tracking −0.01em, with <code>Unraveled&lt;span class="text-gold"&gt;Truth&lt;/span&gt;</code>. That keeps it sharp at every size and lets it switch themes automatically. The compact icon is a serif <strong>U</strong> inside a thin gold circle (40px, 1px border at 40% gold).</p>
+
+  <h3>Clear space and minimum size</h3>
+  <ul class="dash">
+    <li><strong>Clear space:</strong> keep a margin around the logo at least the height of the capital U on every side. Nothing goes inside it: no text, edges, other logos or busy image detail.</li>
+    <li><strong>Minimum size:</strong> the full logo is at least 28mm wide in print and 140px on screen. Below that, use the wordmark-only file or the typeset wordmark.</li>
+    <li><strong>Backgrounds:</strong> use near-black ground, warm paper, or a photograph darkened by the brand scrim so it reads as a flat dark field. Never place the logo over a busy part of an image.</li>
+  </ul>
+
+  <h3>Misuse</h3>
+  <p>The Creators page puts it plainly: <em>don't modify our logo, no recoloring, stretching, or adding effects.</em> Specifically:</p>
+  <div class="dodont">
+    <div class="dont"><div class="h">Never</div><ul>
+      <li>Recolor either half, or move the gold to "Unraveled"</li>
+      <li>Stretch, squash, rotate, skew or outline it</li>
+      <li>Add shadows, glows, bevels, gradients or textures</li>
+      <li>Retype it in another typeface or add a space</li>
+    </ul></div>
+    <div class="dont"><div class="h">Never</div><ul>
+      <li>Animate the rings into spinning or pulsing "mystic" motion</li>
+      <li>Place it on mid-tone backgrounds where it loses contrast</li>
+      <li>Lock it up with sponsor or partner logos</li>
+      <li>Use the rings version below 60mm / 480px</li>
+    </ul></div>
+  </div>
+
+  <h3>Handles and addresses</h3>
+  <table>
+    <thead><tr><th style="width:32%">Channel</th><th>Identity</th></tr></thead>
+    <tr><td>Website</td><td class="m">https://www.unraveledtruth.com</td></tr>
+    <tr><td>X</td><td class="m">@unraveledtruth</td></tr>
+    <tr><td>Instagram</td><td class="m">@unraveledtruth</td></tr>
+    <tr><td>YouTube</td><td class="m">@unraveledtruth</td></tr>
+    <tr><td>Facebook</td><td class="m">unraveledtruth</td></tr>
+    <tr><td>Partnerships, press, privacy, refunds</td><td class="m">team@unraveledtruth.com</td></tr>
+    <tr><td>Automated research User-Agents</td><td class="m">contact@unraveledtruth.com · admin@unraveledtruth.com</td></tr>
+  </table>
+  <div class="callout"><div class="kick">Action required</div><p>Confirm that the brand controls <strong>@unraveledtruth</strong> on X before more traffic is pointed at it. The site footer, share buttons (<code>via=unraveledtruth</code>) and Twitter card metadata all reference it. No account emails for it were found in either founder inbox.</p></div>
+</section>
+
+<!-- ============================== 03 ============================== -->
+<section class="dark">
+  <div class="big-num">03</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 03</div>
+    <div class="div-title"><em>Color</em></div>
+    <div class="div-lede">Near-black ground, a single warm antique gold, a quiet teal. The palette is museum lighting, not a nightclub. Dark is the default. Light is the reading-room alternative.</div>
+    <div class="div-list"><div>Core palette</div><div>Dark &amp; light themes</div><div>Text &amp; borders</div><div>Tradition colors</div><div>Score &amp; status colors</div><div>Social palette</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>03 · Color</div>
+  <h2>Core palette</h2>
+  <p class="lede">Three colors carry the brand: <strong>Ground</strong>, <strong>Gold</strong> and <strong>Teal</strong>. Everything else is a tint, a text level or a functional signal.</p>
+  <div class="grid3">
+    <div class="sw"><div class="chip tall" style="background:#08090A"></div><div class="nm">Ground</div><div class="tok">--color-ground<br>Dark #08090A · Light #F6F3EE</div><div class="use">The page. Roughly 85–90% of any surface. Never pure #000.</div></div>
+    <div class="sw"><div class="chip tall" style="background:#C8956C"></div><div class="nm">Gold</div><div class="tok">--color-gold<br>Dark #C8956C · Light #9A6235</div><div class="use">The brand's single warm accent: kickers, hairlines, primary buttons, the Advocate, "Truth". Use sparingly, about 5% of a surface.</div></div>
+    <div class="sw"><div class="chip tall" style="background:#6AADAD"></div><div class="nm">Teal</div><div class="tok">--color-teal<br>Dark #6AADAD · Light #2E7A7A</div><div class="use">The cool counterweight: the Skeptic, data, links in data views, the top score band. Less frequent than gold.</div></div>
+  </div>
+
+  <h3>Ground steps and dims</h3>
+  <div class="grid4">
+    <div class="sw"><div class="chip" style="background:#0F1012"></div><div class="nm">Ground Light</div><div class="tok">#0F1012 · light #EDE8DF</div><div class="use">Cards, raised panels.</div></div>
+    <div class="sw"><div class="chip" style="background:#161719"></div><div class="nm">Ground Lighter</div><div class="tok">#161719 · light #E3DDD2</div><div class="use">Hover states, nested panels.</div></div>
+    <div class="sw"><div class="chip" style="background:#08090A"><div style="position:absolute;inset:4mm;background:rgba(200,149,108,.15)"></div></div><div class="nm">Gold Dim</div><div class="tok">rgba(200,149,108,.15)</div><div class="use">Tinted fills, selected rows, badges.</div></div>
+    <div class="sw"><div class="chip" style="background:#08090A"><div style="position:absolute;inset:4mm;background:rgba(106,173,173,.15)"></div></div><div class="nm">Teal Dim</div><div class="tok">rgba(106,173,173,.15)</div><div class="use">Skeptic panels, data highlights.</div></div>
+  </div>
+
+  <h3>Text and borders</h3>
+  <table>
+    <thead><tr><th>Token</th><th>Dark theme</th><th>Light theme</th><th>Use</th></tr></thead>
+    <tr><td class="m">text-primary</td><td class="m">rgba(255,255,255,.92)</td><td class="m">#140E08</td><td>Headlines, emphasis, card titles</td></tr>
+    <tr><td class="m">text-secondary</td><td class="m">rgba(255,255,255,.55)</td><td class="m">#3D2B1F</td><td>Body copy. This is the minimum opacity for any body text.</td></tr>
+    <tr><td class="m">text-tertiary</td><td class="m">rgba(255,255,255,.30)</td><td class="m">#4A3728</td><td>Micro labels, metadata, captions only. Never paragraphs.</td></tr>
+    <tr><td class="m">border</td><td class="m">rgba(255,255,255,.06)</td><td class="m">rgba(20,14,8,.10)</td><td>Hairline dividers, card outlines</td></tr>
+    <tr><td class="m">border-hover</td><td class="m">rgba(255,255,255,.12)</td><td class="m">rgba(20,14,8,.20)</td><td>Interactive outlines on hover</td></tr>
+    <tr><td class="m">selection</td><td class="m">rgba(200,149,108,.30)</td><td class="m">same</td><td>Text selection, with white text</td></tr>
+  </table>
+
+  <h3>Color rules</h3>
+  <ul class="dash">
+    <li><strong>One warm accent.</strong> Gold is the only warm color in the system. Do not introduce reds, oranges or yellows for emphasis.</li>
+    <li><strong>Gold is used as light, not paint.</strong> Use it as a hairline, a word, or a thin border at 30–40% opacity. Reserve solid gold fills for the single primary action on a screen.</li>
+    <li><strong>Never neon, never saturated.</strong> Signal colors are muted: moss, antique amber, oxblood and slate.</li>
+    <li><strong>Warm, not cold.</strong> On social and print, text is warm cream (#F5F0E8), never cold #FFFFFF.</li>
+    <li><strong>Dark by default.</strong> The site loads dark. Light mode is a faithful warm-paper translation, not an inversion.</li>
+  </ul>
+</section>
+
+<section class="content">
+  <h2>Tradition colors</h2>
+  <p>Each major tradition has its own color, used for tradition pills, map points, chart series and the per-tradition tint in generated imagery. These colors <strong>identify</strong> a tradition. They never rank one. All eight share the same muted saturation, so no tradition visually outweighs another. Each chip below shows the dark-theme value on the left and the light-theme value on the right.</p>
+  <div class="trad">
+    <div class="t"><div class="c"><div style="background:#C8956C"></div><div style="background:#9A6235"></div></div><div class="l"><b>Biblical</b>#C8956C · #9A6235</div></div>
+    <div class="t"><div class="c"><div style="background:#6AADAD"></div><div style="background:#2E7A7A"></div></div><div class="l"><b>Sumerian</b>#6AADAD · #2E7A7A</div></div>
+    <div class="t"><div class="c"><div style="background:#C47A6E"></div><div style="background:#8C4A44"></div></div><div class="l"><b>Hindu / Vedic</b>#C47A6E · #8C4A44</div></div>
+    <div class="t"><div class="c"><div style="background:#8B7EC8"></div><div style="background:#5C508A"></div></div><div class="l"><b>Greek / Roman</b>#8B7EC8 · #5C508A</div></div>
+    <div class="t"><div class="c"><div style="background:#6AAD7E"></div><div style="background:#3A7A50"></div></div><div class="l"><b>Mesoamerican</b>#6AAD7E · #3A7A50</div></div>
+    <div class="t"><div class="c"><div style="background:#C4A44E"></div><div style="background:#8A6A18"></div></div><div class="l"><b>Egyptian</b>#C4A44E · #8A6A18</div></div>
+    <div class="t"><div class="c"><div style="background:#7E8EA0"></div><div style="background:#4A5A6A"></div></div><div class="l"><b>Norse</b>#7E8EA0 · #4A5A6A</div></div>
+    <div class="t"><div class="c"><div style="background:#AD6A8B"></div><div style="background:#7A3A5A"></div></div><div class="l"><b>Chinese</b>#AD6A8B · #7A3A5A</div></div>
+  </div>
+  <p class="small">Tradition pills: IBM Plex Mono, 10px, semibold, wide tracking, uppercase, 1px border and text in the tradition color, a 2px radius and no fill. <span class="pill" style="color:#9A6235;border-color:#9A6235">Biblical</span><span class="pill" style="color:#2E7A7A;border-color:#2E7A7A">Sumerian</span><span class="pill" style="color:#8A6A18;border-color:#8A6A18">Egyptian</span><span class="pill" style="color:#4A5A6A;border-color:#4A5A6A">Norse</span></p>
+
+  <h2 style="margin-top:8mm">Convergence Score colors</h2>
+  <p>The Convergence Score (0–100) always appears with its band name, never as a bare number. The color tells you the band. It does not mean the claim is true.</p>
+  <div class="score-band">
+    <div><div class="r">80–100</div><div class="bar" style="background:#5DBCB0"></div><div class="nm">Extraordinary</div><div class="tok small">#5DBCB0</div></div>
+    <div><div class="r">60–79</div><div class="bar" style="background:#C8956C"></div><div class="nm">Strong</div><div class="tok small">#C8956C</div></div>
+    <div><div class="r">40–59</div><div class="bar" style="background:#A8A49A"></div><div class="nm">Moderate</div><div class="tok small">#A8A49A</div></div>
+    <div><div class="r">20–39</div><div class="bar" style="background:#6B6660"></div><div class="nm">Weak</div><div class="tok small">#6B6660</div></div>
+    <div><div class="r">0–19</div><div class="bar" style="background:#3A3733"></div><div class="nm">Insufficient</div><div class="tok small">#3A3733</div></div>
+  </div>
+
+  <div class="avoid"><h2 style="margin-top:8mm">Status colors (admin and tools)</h2>
+  <p>Internal tools use a muted <em>moss / antique amber / oxblood / slate</em> palette. Never use neon green or alarm red.</p>
+  <div class="grid4" style="grid-template-columns:repeat(5,1fr)">
+    <div class="sw"><div class="chip" style="background:#5A9470;height:12mm"></div><div class="nm">Complete</div><div class="tok">#5A9470 · #3D6B4F</div></div>
+    <div class="sw"><div class="chip" style="background:#B07D2A;height:12mm"></div><div class="nm">Running</div><div class="tok">#B07D2A · #7A550A</div></div>
+    <div class="sw"><div class="chip" style="background:#B24A4A;height:12mm"></div><div class="nm">Failed</div><div class="tok">#B24A4A · #7A2828</div></div>
+    <div class="sw"><div class="chip" style="background:#7A8590;height:12mm"></div><div class="nm">Pending</div><div class="tok">#7A8590 · #56616E</div></div>
+    <div class="sw"><div class="chip" style="background:#9A7020;height:12mm"></div><div class="nm">Approval</div><div class="tok">#9A7020 · #6B4A0A</div></div>
+  </div></div>
+</section>
+
+<section class="content">
+  <h2>Social, print and imagery palette</h2>
+  <p>Social cards, print, video and generated imagery use a slightly warmer, softer version of the core palette. These colors are tuned to survive compression on social platforms and to sit naturally in photographic and painted images.</p>
+  <div class="grid4">
+    <div class="sw"><div class="chip tall" style="background:#111111"></div><div class="nm">Charcoal</div><div class="tok">#111111 · raised #181818</div><div class="use">Card background, optionally with a very faint grid.</div></div>
+    <div class="sw"><div class="chip tall" style="background:#F5F0E8"></div><div class="nm">Cream</div><div class="tok">#F5F0E8<br>55% / 28% for secondary text</div><div class="use">All text on dark cards. Never cold white.</div></div>
+    <div class="sw"><div class="chip tall" style="background:#C9A66B"></div><div class="nm">Antique Gold</div><div class="tok">#C9A66B · bright #D4B483</div><div class="use">Rules, accent bars, labels, the single rim light in imagery.</div></div>
+    <div class="sw"><div class="chip tall" style="background:#2A5C5E"></div><div class="nm">Deep Teal</div><div class="tok">#2A5C5E · image shadow #1A3040–#2A4045</div><div class="use">Shadow tone in imagery, secondary accent on cards.</div></div>
+  </div>
+  <div class="callout"><div class="kick">Rule of thumb</div><p><strong>Interface</strong> uses the core palette (#08090A / #C8956C / #6AADAD). <strong>Pictures and printed matter</strong> use the social palette (#111111 / #C9A66B / #F5F0E8 / #2A5C5E). Don't mix the two golds on the same surface. The logo files use their own gold, #C09772, which sits between the two and works on either.</p></div>
+
+  <h3>Platform colors</h3>
+  <p>Platform chips in tools and share UI use muted brand-fit values instead of each platform's official color: X <code>#111111</code>, Instagram <code>#8B4513</code>, Facebook <code>#1A4A8A</code>.</p>
+</section>
+
+<!-- ============================== 04 ============================== -->
+<section class="dark">
+  <div class="big-num">04</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 04</div>
+    <div class="div-title"><em>Typography</em></div>
+    <div class="div-lede">Three families, three jobs. A literary serif for ideas, a precise sans for reading, and a mono for labels and data. There are no display fonts and nothing decorative.</div>
+    <div class="div-list"><div>Newsreader</div><div>IBM Plex Sans</div><div>IBM Plex Mono</div><div>Type scale</div><div>Typographic rules</div><div>Numbers &amp; dates</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>04 · Typography</div>
+  <h2>Three families, three jobs</h2>
+  <p class="lede">The type system follows the brand's positioning: Swiss International Style meets museum exhibition meets scientific journal.</p>
+
+  <div class="spec"><div class="meta"><b>Serif · Ideas</b>Newsreader<br>Light 300 · Regular 400 · Medium 500<br>Italic for emphasis<br>--font-serif</div>
+    <div><div style="font-family:var(--serif);font-weight:300;font-size:30pt;line-height:1.1;color:var(--ink);letter-spacing:-.015em">The same stories, the same <em style="color:var(--gold-l)">silence.</em></div>
+    <p style="margin-top:2mm">Use for headlines (H1, H2), the wordmark, card and report titles, pull quotes, prices and big numbers in editorial contexts. Headlines are set at <strong>regular or light weight</strong>, never bold. Use italic to stress the one word that matters.</p></div></div>
+
+  <div class="spec"><div class="meta"><b>Sans · Reading</b>IBM Plex Sans<br>Light 300 · Regular 400 · Medium 500 · SemiBold 600<br>--font-sans</div>
+    <div><div style="font-family:var(--sans);font-weight:300;font-size:13pt;line-height:1.6;color:var(--ink)">Dozens of cultures. Thousands of years apart. We investigate each one from every angle, and we're mapping what connects them all.</div>
+    <p style="margin-top:2mm">Use for body copy, descriptions, form text and interface prose. Hero lead paragraphs use Light 300. Body text uses Regular 400 at a line height of 1.7. Use Medium or SemiBold only for inline emphasis.</p></div></div>
+
+  <div class="spec"><div class="meta"><b>Mono · Labels &amp; data</b>IBM Plex Mono<br>Regular 400 · Medium 500 · SemiBold 600<br>--font-mono</div>
+    <div><div style="font-family:var(--mono);font-size:8pt;letter-spacing:.2em;text-transform:uppercase;color:var(--gold-l)">Research · Score · Decide</div>
+    <div style="font-family:var(--mono);font-size:24pt;color:var(--ink);margin-top:1mm">78<span style="font-size:11pt;color:var(--ink-3)"> /100</span></div>
+    <p style="margin-top:2mm">Use for uppercase micro-labels, section kickers, navigation, buttons, step numbers, scores, statistics, attribution lines and metadata. Mono labels are always <strong>uppercase with wide tracking</strong>. Never set paragraphs in mono.</p></div></div>
+
+  <div class="callout"><div class="kick">No other typefaces</div><p>No Inter, Roboto, Montserrat, Cinzel, Trajan, "ancient-looking" display faces, script fonts or decorative fonts on any public surface. The one exception is the internal admin area, which uses Inter for dense tooling and is never seen by readers.</p></div>
+</section>
+
+<section class="content">
+  <h2>Type scale</h2>
+  <table>
+    <thead><tr><th style="width:20%">Role</th><th style="width:22%">Family</th><th style="width:32%">Size / leading / tracking</th><th>Notes</th></tr></thead>
+    <tr><td>Display H1</td><td>Newsreader 400</td><td class="m">clamp(2.4rem, 5vw, 4rem) / 1.15 / tight</td><td>Homepage and report hero. Italicise one or two words in gold.</td></tr>
+    <tr><td>Page H1</td><td>Newsreader 400</td><td class="m">clamp(32px, 6vw, 56px)</td><td>About, Method, Creators.</td></tr>
+    <tr><td>H2</td><td>Newsreader 400</td><td class="m">clamp(1.6rem, 2.5vw, 2.2rem) / 1.3</td><td>Section headings.</td></tr>
+    <tr><td>Card title</td><td>Newsreader 400–500</td><td class="m">1.1–1.35rem / 1.3</td><td>Topic cards use warm parchment rgba(220,190,150,.95), turning gold on hover.</td></tr>
+    <tr><td>Hero lead</td><td>Plex Sans 300</td><td class="m">1.05rem / 1.7</td><td>text-secondary.</td></tr>
+    <tr><td>Body</td><td>Plex Sans 400</td><td class="m">0.9rem / 1.7</td><td>Measure around 65–75 characters. Content column max 800px.</td></tr>
+    <tr><td>Section kicker</td><td>Plex Mono</td><td class="m">0.65rem / tracking 0.12em / UPPER</td><td>Gold, with a 40×1px gold hairline before it.</td></tr>
+    <tr><td>Nav &amp; buttons</td><td>Plex Mono</td><td class="m">0.65–0.7rem / 0.06–0.08em / UPPER</td><td></td></tr>
+    <tr><td>Micro label</td><td>Plex Mono</td><td class="m">9px / 0.2–0.25em / UPPER</td><td>text-tertiary. Footer tagline, metadata.</td></tr>
+    <tr><td>Social headline</td><td>Newsreader 600</td><td class="m">44–88px by format</td><td>8 words maximum.</td></tr>
+    <tr><td>Social label</td><td>Plex Mono</td><td class="m">16px / 0.14em / UPPER</td><td>Attribution, tradition, stats.</td></tr>
+  </table>
+
+  <h3>Typographic rules</h3>
+  <ul class="dash">
+    <li><strong>No em dashes or en dashes</strong>, anywhere, in any public text. This is the brand's most distinctive house rule and it is enforced in code. Use a comma, colon, full stop or parentheses. Write ranges as words: "7,000 to 10,000 years ago." In compound words, use a plain hyphen. (The interpunct · is allowed as a separator in labels.)</li>
+    <li><strong>Headlines are sentence case</strong>, without a full stop, unless the headline is a two-part statement where the full stop adds weight ("Use our research. Just credit us.").</li>
+    <li><strong>Emphasis is italic serif</strong>, not bold, in headlines. In body copy, use bold sparingly for key terms on first mention.</li>
+    <li><strong>Numbers:</strong> spell out one to nine and use numerals from 10. Always use numerals for scores, dates, measurements and statistics. Add thousands separators (10,000). Write BCE/CE, not BC/AD, in research copy unless quoting.</li>
+    <li><strong>Scores</strong> are written "78 out of 100" in prose, or "78 /100" in mono UI, and always come with their band name.</li>
+    <li><strong>Non-English names</strong> keep their diacritics in display text (Utnapishtim, Manu, lóng). URLs transliterate to plain ASCII.</li>
+    <li><strong>Quotation marks</strong> are typographic (“ ” ‘ ’) in published text.</li>
+  </ul>
+</section>
+
+<!-- ============================== 05 ============================== -->
+<section class="dark">
+  <div class="big-num">05</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 05</div>
+    <div class="div-title">Layout &amp; <em>interface</em></div>
+    <div class="div-lede">Square edges, hairline rules, generous negative space. Every screen should feel like a well-hung gallery wall: few things, carefully placed, clearly labelled.</div>
+    <div class="div-list"><div>Grid &amp; spacing</div><div>Signature motifs</div><div>Buttons</div><div>Cards &amp; callouts</div><div>Advocate vs Skeptic</div><div>Data display</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>05 · Layout &amp; Interface</div>
+  <h2>Grid, space and motifs</h2>
+  <ul class="dash">
+    <li><strong>Widths:</strong> reading column max <code>800px</code> (<code>--spacing-content</code>); home and index sections max <code>1200px</code>; focused pages such as Creators <code>760px</code>.</li>
+    <li><strong>Corners are square.</strong> Default to no radius. A 2px radius is allowed for pills and small badges. Large rounded "app" cards are off-brand.</li>
+    <li><strong>Hairlines, not boxes.</strong> Separate content with 1px borders at 6% (dark) or 10% (light) opacity. Avoid shadows. Use backdrop blur only on the sticky header.</li>
+    <li><strong>The gold hairline</strong> is the signature motif: a 40×1px line at 40% gold placed before a mono kicker. Use shorter versions (24px, 16px) in tight spaces, and teal for anything on the Skeptic side.</li>
+    <li><strong>Negative space is content.</strong> Leave sections room to breathe. Generous space signals confidence.</li>
+    <li><strong>List markers:</strong> a gold em-rule glyph "—" for standard lists and "✦" for member-only features. These are visual glyphs, not punctuation in sentences.</li>
+  </ul>
+
+  <h3>Components</h3>
+  <div class="panel-dark">
+    <div class="k"><span class="hair" style="width:28px"></span>Interface samples · dark theme</div>
+    <div style="display:flex;gap:4mm;margin:5mm 0">
+      <span class="btn p">Become a member</span><span class="btn o">Read the method</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4mm">
+      <div style="border:1px solid rgba(255,255,255,.06);background:rgba(15,16,18,.6);padding:5mm">
+        <div class="k" style="font-size:6pt">Card</div>
+        <div style="font-family:var(--serif);font-size:13pt;color:rgba(220,190,150,.95);margin:2mm 0 1mm">The Great Flood Across Cultures</div>
+        <div style="font-size:8pt;color:rgba(255,255,255,.55)">12 independent traditions · Strong convergence</div>
+      </div>
+      <div style="border:1px solid rgba(255,255,255,.06);border-left:3px solid #C8956C;background:rgba(15,16,18,.4);padding:5mm">
+        <div class="k" style="font-size:6pt">Callout</div>
+        <div style="font-size:8.4pt;color:rgba(255,255,255,.7);margin-top:2mm;line-height:1.55">A high score means the pattern is hard to explain by diffusion or coincidence. It does not mean the claim is true.</div>
+      </div>
+    </div>
+  </div>
+  <table>
+    <thead><tr><th style="width:24%">Component</th><th>Specification</th></tr></thead>
+    <tr><td>Primary button</td><td>Mono 0.65rem, tracking 0.08em, uppercase, padding 24×12px, solid gold fill, ground-colored text, hover at 90% gold. Use one per view.</td></tr>
+    <tr><td>Secondary button</td><td>1px border at 40% gold, gold text, transparent. On hover it fills gold with ground-colored text.</td></tr>
+    <tr><td>Card</td><td>Padding 24px, 1px border, ground-light at 40%. Featured cards use a 40% gold border. Topic cards: image at 85% opacity, scaling 1.03 on hover, under a black gradient from the bottom (90% to 50% to 0).</td></tr>
+    <tr><td>Callout</td><td>1px border, 3px gold left rule, ground-light at 30%, padding 32px. Use it for method statements and key caveats.</td></tr>
+    <tr><td>Quote</td><td>2px left border in the border color, padding-left 16px, serif italic.</td></tr>
+    <tr><td>Badge</td><td>Mono micro text, 1px border at 30% gold, text at 60% gold. For example: "Included with subscription".</td></tr>
+    <tr><td>Header</td><td>Sticky, 56px high, hairline bottom border, backdrop blur, ground at 90%.</td></tr>
+    <tr><td>Source credibility dots</td><td>Five 1px dots, filled gold to show source strength. More filled dots must mean a stronger source; see Appendix C.</td></tr>
+  </table>
+</section>
+
+<section class="content">
+  <h2>The Advocate and the Skeptic</h2>
+  <p>The two-sided debate is the brand's core idea, and the interface shows it the same way everywhere.</p>
+  <div class="panel-dark" style="display:grid;grid-template-columns:1fr 10mm 1fr;gap:4mm;align-items:stretch">
+    <div><div class="k"><span class="hair" style="width:22px"></span>The Advocate</div><div style="font-family:var(--serif);font-size:12pt;margin:2mm 0;color:rgba(255,255,255,.92)">The case for convergence</div><div style="font-size:8pt;color:rgba(255,255,255,.55);line-height:1.55">Steel-manned. Specific. Honest about what it cannot yet prove.</div></div>
+    <div style="writing-mode:vertical-rl;text-align:center;font-family:var(--mono);font-size:6.5pt;letter-spacing:.3em;color:rgba(255,255,255,.3);border-left:1px solid rgba(255,255,255,.08);border-right:1px solid rgba(255,255,255,.08)">VS</div>
+    <div><div class="k" style="color:#6AADAD"><span class="hair" style="width:22px;background:rgba(106,173,173,.5)"></span>The Skeptic</div><div style="font-family:var(--serif);font-size:12pt;margin:2mm 0;color:rgba(255,255,255,.92)">The case for coincidence or diffusion</div><div style="font-size:8pt;color:rgba(255,255,255,.55);line-height:1.55">Methodological objections, not dismissal. A challenger, not a debunker.</div></div>
+  </div>
+  <ul class="dash">
+    <li><strong>The Advocate is always gold and the Skeptic is always teal.</strong> Don't swap them, and don't add a third color for a "winner".</li>
+    <li><strong>Equal prominence:</strong> same width, same type size, same position on the page. Neither side may look like the answer.</li>
+    <li><strong>The divider is a vertical "VS"</strong> in mono with hairline rules. On mobile the two cases stack, Advocate first, separated by a full-width hairline.</li>
+    <li>In motion and documentary work, the same structure appears as <strong>THE CASE FOR / THE PROBLEM / WHAT SURVIVES</strong>.</li>
+  </ul>
+
+  <h3>Data display</h3>
+  <ul class="dash">
+    <li>The <strong>Convergence ring</strong> shows the score as a thin circular stroke in its band color, with the number in mono at the center and "/100" in tertiary text.</li>
+    <li>Charts use tradition colors for series and hairline axes, have no chart junk, label directly instead of using a legend where possible, and set every number in mono.</li>
+    <li>Relationship graphs (Explore) use the forced-dark palette even in light mode, so node colors stay legible.</li>
+    <li>Show uncertainty honestly. Label anything contested, speculative or unverified on the visual itself, not only in a footnote.</li>
+  </ul>
+
+  <h3>Motion</h3>
+  <p>Motion is slow and quiet: 150–300ms ease-out transitions, gentle 1.03 image scaling on hover, fades rather than slides. Avoid parallax showpieces, spinning rings, glitch effects, typewriter reveals and anything that feels like a "mystery" trailer.</p>
+</section>
+
+<!-- ============================== 06 ============================== -->
+<section class="dark">
+  <div class="big-num">06</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 06</div>
+    <div class="div-title">Art direction: <em>sourced imagery</em></div>
+    <div class="div-lede">An inaccurate picture is worse than no picture. Our image editors fact-check images; they don't decorate articles.</div>
+    <div class="div-list"><div>Accuracy first</div><div>Evidence tiers</div><div>Rejection rules</div><div>Licensing</div><div>Crop &amp; caption</div><div>Approved sources</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>06 · Art Direction: Sourced Imagery</div>
+  <h2>Accuracy before aesthetics</h2>
+  <p class="lede">A beautiful image of the wrong culture is a reject. An ugly photograph of the right tablet is an approval.</p>
+  <p>Readers screenshot images and pass them around without context. The brand's credibility therefore depends on never running an illustration, reconstruction or AI-made image <em>as if it were evidence</em>. Every image, whether chosen by a person or an agent, is judged in this order. A later step can never rescue a failure at an earlier one.</p>
+  <table>
+    <thead><tr><th style="width:6%">#</th><th style="width:24%">Step</th><th>The question</th></tr></thead>
+    <tr><td class="m">1</td><td><strong>Tier</strong></td><td>Is this <em>evidence</em> (a photograph of a real artifact, inscription, manuscript, excavation, site or specimen), <em>context</em> (a map, satellite image, terrain, star chart, measured-data diagram, or a historical document reproduced as-is) or <em>illustration</em> (any artwork, painting, engraving, reconstruction, rendering or imagined scene from any century, or a modern photo that only sets mood)?</td></tr>
+    <tr><td class="m">2</td><td><strong>Is it a real object?</strong></td><td>A painting <em>of</em> a tablet is not the tablet. A photo of the tablet is.</td></tr>
+    <tr><td class="m">3</td><td><strong>Culture and period</strong></td><td>Judge from the image itself, not from the article. What culture and period does it actually show?</td></tr>
+    <tr><td class="m">4</td><td><strong>Accuracy verdict</strong></td><td>Match, partial, mismatch or unknown, with a one-sentence reason.</td></tr>
+    <tr><td class="m">5</td><td><strong>Content flags</strong></td><td>Check every image against the flag list on the next page.</td></tr>
+    <tr><td class="m">6</td><td><strong>Verdict</strong></td><td>Reject on any mismatch, any flag, or junk.</td></tr>
+    <tr><td class="m">7</td><td><strong>Aesthetics</strong></td><td>Only now score beauty, from 1 to 10. Quality and aesthetics decide between accurate images; they never let an inaccurate one through.</td></tr>
+    <tr><td class="m">8</td><td><strong>Crop</strong></td><td>Plan the 16:9 crop.</td></tr>
+    <tr><td class="m">9</td><td><strong>Caption</strong></td><td>Write a museum-label caption.</td></tr>
+  </table>
+  <div class="callout"><div class="kick">Illustration is opt-in, and never the hero</div><p>Illustrations (paintings, engravings, reconstructions) may appear only when the editor deliberately asks for them, for example to show how a later culture <em>imagined</em> an event. They must be labelled as illustration in the caption and can <strong>never</strong> be the featured hero image of a report.</p></div>
+
+  <h3>The "must not show" brief</h3>
+  <p>Before any search, the brief for each report lists what must not appear. It <strong>always</strong> includes modern fan art and AI-generated imagery. It also lists the neighboring cultures most often confused with the topic (for example, Aztec imagery on a Maya story) and any speculative imagery the article itself critiques.</p>
+</section>
+
+<section class="content">
+  <h3 style="margin-top:0">Automatic rejection flags</h3>
+  <p>Any one of these rejects an image, whatever its beauty or relevance. The rejection is enforced in code so that a lenient reviewer cannot wave an image through.</p>
+  <table>
+    <thead><tr><th style="width:34%">Flag</th><th>Why</th></tr></thead>
+    <tr><td class="m">modern_fan_art</td><td>The most common source of fake "evidence" online.</td></tr>
+    <tr><td class="m">ai_generated_look</td><td>It will be screenshotted and passed off as real.</td></tr>
+    <tr><td class="m">speculative_reconstruction</td><td>Shows a hypothesis as if it were a finding.</td></tr>
+    <tr><td class="m">wrong_culture · wrong_period</td><td>The most damaging error for a cross-tradition publication.</td></tr>
+    <tr><td class="m">meme_or_screenshot</td><td>No provenance.</td></tr>
+    <tr><td class="m">book_or_product_cover</td><td>Someone else's packaging, and usually under copyright.</td></tr>
+    <tr><td class="m">watermark_or_text_overlay</td><td>Rights problems and visual noise.</td></tr>
+    <tr><td class="m">modern_people_or_objects</td><td>Anachronism, unless the image is deliberately of a modern excavation or museum.</td></tr>
+    <tr><td class="m">violence_or_gore · nudity_or_sexual</td><td>Not our register.</td></tr>
+    <tr><td class="m">religious_or_political_provocation</td><td>Breaks the promise to respect every tradition.</td></tr>
+    <tr><td class="m">unrelated</td><td>Decoration, not information.</td></tr>
+  </table>
+  <p>Also reject blank or near-blank scans, barcodes and catalog cards, pages of plain text, degraded or tiny files (under 400×300), and tall portraits that a 16:9 crop would destroy.</p>
+
+  <h3>Crop and display</h3>
+  <ul class="dash">
+    <li><strong>All article imagery displays at 16:9.</strong> Every approved image carries a crop note: <code>crop: [top%]-[bottom%] vertical, [left%]-[right%] horizontal: [reason]</code>, or <code>crop: full frame works at 16:9</code>.</li>
+    <li>Keep the subject's key detail in the upper half, because the brand's bottom-up scrim darkens the lower part for titles.</li>
+    <li>Do not color-grade, tint, filter, retouch or composite evidence-tier photographs. A crop and an exposure correction are the only allowed changes. Context and illustration images may sit under the brand scrim.</li>
+  </ul>
+
+  <h3>Captions</h3>
+  <p>Captions use the register of a museum label: <strong>what it is, where it comes from, and where it is held</strong>, then the license and credit.</p>
+  <div class="ex"><div class="bad"><span class="lab">Not this</span>An ancient tablet that may hold the secret of the flood.</div><div class="good"><span class="lab">This</span>Flood tablet (Tablet XI), Epic of Gilgamesh. Nineveh, 7th century BCE. British Museum.</div></div>
+  <p>Mark illustrations explicitly, for example: <em>"Illustration: Gustave Doré, The Deluge, 1866. An artist's imagining, not a record."</em></p>
+</section>
+
+<section class="content">
+  <h2>Licensing and provenance</h2>
+  <p>UnraveledTruth is a monetized publication and releases its research under CC BY 4.0. Every image must be free for commercial use, and every image keeps a provenance record: source, original URL, license, attribution, author, date, the search query that found it, and the date it was judged.</p>
+  <table>
+    <thead><tr><th style="width:26%">Source</th><th style="width:20%">License</th><th>Rule</th></tr></thead>
+    <tr><td>The Met Open Access</td><td>CC0</td><td>Approved. Credit the Met's credit line.</td></tr>
+    <tr><td>Cleveland Museum of Art</td><td>CC0</td><td>Approved. Minimum 400×300.</td></tr>
+    <tr><td>Smithsonian Open Access</td><td>CC0</td><td>Approved.</td></tr>
+    <tr><td>Library of Congress</td><td>Free to use</td><td>Approved, but watch for items marked "rights undetermined" and check them by hand.</td></tr>
+    <tr><td>Wikimedia Commons</td><td>PD · CC0 · CC BY · CC BY-SA · GFDL</td><td>Order of preference: Public Domain, then CC0, then CC BY, then CC BY-SA. <strong>Reject</strong> anything non-commercial (NC), no-derivatives (ND), "all rights reserved", "fair use" or rights-managed. Credit as: <code>Artist / Wikimedia Commons — License — "filename"</code>.</td></tr>
+    <tr><td>David Rumsey Map Collection</td><td>CC BY-NC-SA</td><td><strong>Rejected</strong> for publication: the non-commercial license conflicts with a paid membership site.</td></tr>
+    <tr><td>Stock, Google Images, social media, book scans</td><td>n/a</td><td>Never, unless licensed with a written record.</td></tr>
+  </table>
+  <h3>Sourcing priority (all media)</h3>
+  <div class="flow"><span>Primary evidence</span><i>›</i><span>Original archive</span><i>›</i><span>Public domain / CC0</span><i>›</i><span>Creative Commons</span><i>›</i><span>Institutional open access</span><i>›</i><span>Licensed stock</span><i>›</i><span>Graphics</span><i>›</i><span class="h">AI: atmosphere only</span></div>
+  <div class="quote">Their camera work. Our story.<span class="src">Media sourcing philosophy</span></div>
+  <p>When authentic evidence exists, show the authentic evidence. If an accurate image can't be found, publish with <strong>no image</strong> or a typographic card rather than a wrong one.</p>
+</section>
+
+<!-- ============================== 07 ============================== -->
+<section class="dark">
+  <div class="big-num">07</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 07</div>
+    <div class="div-title">Art direction: <em>generated imagery</em></div>
+    <div class="div-lede">AI imagery is for mood and atmosphere only. It is never evidence, never documentation and never a stand-in for a real artifact, site or person.</div>
+    <div class="div-list"><div>Where it is allowed</div><div>House style</div><div>Light &amp; palette</div><div>Composition</div><div>Tradition tones</div><div>Banned prompts</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>07 · Art Direction: Generated Imagery</div>
+  <h2>Atmosphere, never evidence</h2>
+  <div class="callout"><div class="kick">The rule</div><p>AI-generated images and video are for <strong>mood and atmosphere only</strong>. If there is any chance a viewer could mistake one for a real record, label it as AI-generated. Never present AI imagery as evidence or documentation, or as a depiction of a real artifact, site or person. On YouTube and other platforms, follow the platform's AI-disclosure rules.</p></div>
+
+  <h3>The look</h3>
+  <p class="lede">A discovered scholarly artifact: a medium-format photograph lit by a single source, emerging from near-total darkness. Quietly mysterious and intellectually seductive.</p>
+  <p>The house style is <strong>National Geographic clarity plus The Economist's precision, with a faint touch of esoteric mystery</strong>: high-end editorial, museum-exhibition quality, minimal but atmospheric, with a matte, printed-matter finish, subtle analog film grain and a hint of paper texture.</p>
+  <table>
+    <thead><tr><th style="width:22%">Attribute</th><th>Rule</th></tr></thead>
+    <tr><td><strong>Realism</strong></td><td>Photorealistic, as if shot on medium-format film. Not a 3D render, not CGI, not digital painting, not concept art.</td></tr>
+    <tr><td><strong>Darkness</strong></td><td>About 90–95% of the frame is deep shadow. The subject emerges from near-total darkness. Never generate in daylight.</td></tr>
+    <tr><td><strong>Light</strong></td><td>One light source at most: a narrow rim light, usually from the upper right. No spotlights, god rays or lens flares.</td></tr>
+    <tr><td><strong>Palette</strong></td><td>Near-black upper field (#080808–#181818) bleeding into deep teal-slate shadow (#1A3040–#2A4045). The <em>only</em> warm color is a restrained antique gold-beige (#D4B483 / #C9A66B), used as a single rim light, edge catch or distant horizon glow, never as a broad wash.</td></tr>
+    <tr><td><strong>Composition</strong></td><td>16:9 for heroes; 1:1 for social. Leave the top third empty for headline overlay. Put the subject upper-right or upper-center, with key detail in the top 40–50%, because the brand scrim covers the bottom 62%. A subject dead-center or in the lower half fails.</td></tr>
+    <tr><td><strong>Scale</strong></td><td>State real dimensions ("a skull approximately 65cm long") and keep things human-sized, not monumental.</td></tr>
+    <tr><td><strong>Surfaces</strong></td><td>Show worn, eroded, mineral-stained, chipped material. For fossils, bare mineralized bone only: no skin, soft tissue, eyes or fur.</td></tr>
+    <tr><td><strong>Text</strong></td><td>Absolutely none: no text, titles, watermarks, legible inscriptions, glyphs, runes, cuneiform or hieroglyphs. Generators always render these as obvious gibberish, which destroys credibility.</td></tr>
+  </table>
+  <div class="ex"><div class="bad"><span class="lab">Not this</span>A clay tablet with cuneiform inscriptions.</div><div class="good"><span class="lab">This</span>A worn clay tablet, heavily eroded surface, chipped edges, mineral-stained.</div></div>
+</section>
+
+<section class="content">
+  <h3 style="margin-top:0">Tradition tones</h3>
+  <p>Each tradition gets its own quiet lighting signature inside the shared palette.</p>
+  <table>
+    <thead><tr><th style="width:24%">Tradition</th><th>Tone</th></tr></thead>
+    <tr><td>Biblical</td><td>Warm amber rim light, candlelight</td></tr>
+    <tr><td>Sumerian / Mesopotamian</td><td>Cool teal haze</td></tr>
+    <tr><td>Hindu / Vedic</td><td>Dusty terracotta with incense haze</td></tr>
+    <tr><td>Greek / Roman</td><td>Blue-slate moonlight</td></tr>
+    <tr><td>Mesoamerican</td><td>Jungle mist and moss green</td></tr>
+    <tr><td>Egyptian</td><td>Sand-gold edge under a desert night sky</td></tr>
+    <tr><td>Norse</td><td>Slate-blue northern light</td></tr>
+    <tr><td>Chinese / Taoist / Buddhist</td><td>Indigo-violet dusk with a lacquer-red edge</td></tr>
+  </table>
+
+  <h3>Cultural accuracy</h3>
+  <p>Generated atmosphere still has to be culturally right. A Chinese <em>lóng</em> is not a Western fire-breathing dragon. Paleontology must match the real animal (a woolly rhino has its real horn boss). Artifacts must match their culture's materials and forms, and named monuments must look like the monument. If the subject is ambiguous, treat it as wrong.</p>
+
+  <h3>Never in a prompt or an image</h3>
+  <div class="banned">
+    <span>dramatic</span><span>epic</span><span>ethereal</span><span>glowing</span><span>god rays</span><span>lens flare</span><span>colossal</span><span>towering</span><span>monumental</span><span>mythological</span><span>titanic</span><span>enormous</span><span>giant</span><span>clear sky</span><span>harsh / direct / midday sun</span><span>morning / dawn light</span><span>bright</span><span>daylight</span><span>well-lit</span><span>"under a … sky"</span><span>HDR</span><span>vignette</span><span>cartoon</span><span>CGI / 3D render</span><span>Midjourney flags</span>
+  </div>
+  <p>Content to avoid: "ancient wisdom" aesthetics, conspiracy imagery, UFOs, glowing ley lines, multiple light sources, conceptual or symbolic instructions the model can't photograph, and water as the main environment unless the story requires it.</p>
+
+  <h3>Validation</h3>
+  <p>Every generated image passes a validator before use. Files under 8KB, images with average luminosity below 15, or a tonal range below 20 are rejected automatically. It is then checked for CGI or illustration looks, a "stock photo" or "AI art" look, any visible text or symbol, subject accuracy (first identify what is shown, then compare it with the request), lighting (90–95% shadow, a narrow rim light) and composition. It fails if any check fails. A human still approves it before publication.</p>
+</section>
+
+<!-- ============================== 08 ============================== -->
+<section class="dark">
+  <div class="big-num">08</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 08</div>
+    <div class="div-title">Social &amp; <em>share cards</em></div>
+    <div class="div-lede">Printed matter for the feed: charcoal, cream and a thin gold rule. Short editorial headlines. Never a raw score.</div>
+    <div class="div-list"><div>Card anatomy</div><div>Templates</div><div>Formats</div><div>Card rules</div><div>Open Graph</div><div>Attribution</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>08 · Social &amp; Share Cards</div>
+  <h2>Card anatomy</h2>
+  <div class="grid2" style="grid-template-columns:52mm 1fr">
+    <div class="avoid" style="background:#111;height:52mm;padding:5mm;position:relative;color:#F5F0E8;overflow:hidden">
+      <img src="file:///Users/mikeburns/unraveledtruth/unraveled/public/logos/unraveled_truth_white_circle.svg" style="height:4.5mm">
+      <div style="position:absolute;left:5mm;right:5mm;bottom:5mm">
+        <div style="font-family:var(--mono);font-size:5.5pt;letter-spacing:.16em;text-transform:uppercase;color:#C9A66B">Sumerian · Biblical · Hindu</div>
+        <div style="width:12mm;height:.8mm;background:#C9A66B;margin:3mm 0"></div>
+        <div style="font-family:var(--serif);font-weight:600;font-size:11.5pt;line-height:1.15">Twelve cultures remember the same flood.</div>
+        <div style="font-family:var(--mono);font-size:5pt;letter-spacing:.16em;color:rgba(245,240,232,.45);margin-top:4mm">UNRAVELEDTRUTH.COM</div>
+      </div>
+    </div>
+    <div>
+      <ul class="dash">
+        <li><strong>Background:</strong> charcoal #0F0F0F–#1A1A1A with an optional, very faint grid, or an approved image under the scrim <code>linear-gradient(transparent 0%, rgba(10,10,10,.97) 55%)</code>.</li>
+        <li><strong>Brand mark</strong> at the top: the white logo, 40px tall.</li>
+        <li><strong>Accent bar:</strong> 48×3px gold, separating label from headline.</li>
+        <li><strong>Labels:</strong> Plex Mono 16px, 0.14em tracking, uppercase, gold or cream at 55%.</li>
+        <li><strong>Headline:</strong> Newsreader 600, cream #F5F0E8, 8 words maximum.</li>
+        <li><strong>Attribution:</strong> UNRAVELEDTRUTH.COM in mono.</li>
+        <li><strong>Padding:</strong> 80px on every side.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Templates and formats</h3>
+  <table>
+    <thead><tr><th style="width:22%">Template</th><th>Use</th></tr></thead>
+    <tr><td class="m">score_reveal</td><td>Announces a report. Shows the band name ("Strong convergence") and the number of traditions, never the number.</td></tr>
+    <tr><td class="m">quote_card</td><td>A primary-source quotation with full citation.</td></tr>
+    <tr><td class="m">carousel_slide</td><td>Instagram carousel pages.</td></tr>
+    <tr><td class="m">debate_split</td><td>Advocate (gold) versus Skeptic (teal). Always landscape, X only. Never declares a winner.</td></tr>
+    <tr><td class="m">thread_header</td><td>The opening image for an X thread.</td></tr>
+    <tr><td class="m">announcement</td><td>Brand news, new features, membership.</td></tr>
+  </table>
+  <p class="small">Sizes: square 1080×1080 · portrait 1080×1350 · stories 1080×1920 · landscape 1200×675 · Facebook 1200×628 · YouTube 1280×720 · Open Graph 1200×630.</p>
+
+  <h3>Card rules</h3>
+  <ul class="dash">
+    <li><strong>Never put the Convergence Score number on a social card.</strong> Out of context it reads as a truth percentage. Use the band name instead.</li>
+    <li>No em or en dashes. Text is always warm cream, never cold white. Headlines are short and editorial, with no hype or question-mark bait.</li>
+    <li>No stock photography, clip art or generic AI-art look, and no water as the primary environment.</li>
+  </ul>
+  <h3>Open Graph and link previews</h3>
+  <p>Report pages use their approved featured hero image. If there isn't one, they fall back to a generated card: a near-black field with a hairline border, the wordmark and "Cross-Tradition Evidence Index" in mono, the report title in serif, "N independent traditions", and the score with its band name. A score is allowed here because the band name is shown next to it on the same card.</p>
+</section>
+
+<!-- ============================== 09 ============================== -->
+<section class="dark">
+  <div class="big-num">09</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 09</div>
+    <div class="div-title">Tone of <em>voice</em></div>
+    <div class="div-lede">A scholar who can explain why something is genuinely surprising. Not a journalist simplifying for clicks. Not an academic hiding behind jargon.</div>
+    <div class="div-list"><div>Voice in one line</div><div>Four traits</div><div>Register references</div><div>Voice spectrum</div><div>Voice by context</div><div>Before &amp; after</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>09 · Tone of Voice</div>
+  <h2>Our voice in one line</h2>
+  <div class="quote" style="font-size:16pt">National Geographic wonder, The Economist's precision, and a faint Vice smirk when something is absurd or circular. Authoritative, elegant, never stuffy, never bro-casual.</div>
+
+  <h3>Four traits</h3>
+  <div class="grid2">
+    <div class="callout avoid" style="margin:0"><div class="kick">Curious, not credulous</div><p>We are drawn to the strange detail and say so plainly when something is surprising. We never claim more than the evidence carries. "May have" is fine. "Proves" almost never is.</p></div>
+    <div class="callout avoid" style="margin:0"><div class="kick">Skeptical, not dismissive</div><p>We press on every claim, including the mainstream ones. We never sneer at a belief, a tradition or a reader. "It's just a myth" is not an argument.</p></div>
+    <div class="callout avoid" style="margin:0"><div class="kick">Precise, not academic</div><p>We use specific names, dates, places and numbers. Short sentences. Active voice. We explain jargon or cut it. Plain words carry the precision.</p></div>
+    <div class="callout avoid" style="margin:0"><div class="kick">Wry, not snarky</div><p>Dry, understated wit is allowed when something is circular or absurd. Contractions are welcome. Never mock people, never wink at conspiracy, never play for laughs.</p></div>
+  </div>
+
+  <h3>The register we aim for</h3>
+  <p>Read it aloud and ask: <strong>would this read naturally in National Geographic, The Economist, or a long-form Vice piece?</strong> For social long-form, the bar is a senior editor at <em>Aeon</em>, <em>Nautilus</em> or <em>The Atlantic</em>. For spoken work it is BBC or Smithsonian Channel energy. For writers, the touchstones are Jared Diamond's mechanisms, Carl Sagan's humility, Richard Feynman's honesty and Yuval Harari's sweep. If it sounds like an AI research summary or a TED Talk, rewrite it.</p>
+
+  <h3>Voice spectrum</h3>
+  <table>
+    <thead><tr><th style="width:30%">We are more…</th><th style="width:30%">…than…</th><th>Because</th></tr></thead>
+    <tr><td>Calm</td><td>Urgent</td><td>The evidence is interesting enough without volume. The site whispers rather than shouts.</td></tr>
+    <tr><td>Specific</td><td>Sweeping</td><td>"Twelve traditions on four continents" beats "cultures all over the world".</td></tr>
+    <tr><td>Open</td><td>Conclusive</td><td>The unresolved tension is the point. We end on a real question.</td></tr>
+    <tr><td>Respectful</td><td>Neutral</td><td>Neutrality can be cold. We let each tradition speak in its own terms.</td></tr>
+    <tr><td>Confident</td><td>Hedged</td><td>State what is known plainly. Save qualifiers for what is genuinely uncertain, and use one, not a chain.</td></tr>
+    <tr><td>Human</td><td>Institutional</td><td>"We wanted to know why" beats "this analysis seeks to examine".</td></tr>
+  </table>
+</section>
+
+<section class="content">
+  <h2>Voice by context</h2>
+  <table>
+    <thead><tr><th style="width:22%">Context</th><th style="width:34%">Register</th><th>Notes</th></tr></thead>
+    <tr><td>Report body</td><td>Scholar explaining to a smart reader</td><td>Full Economist precision. Paragraphs of 3–5 sentences. End major sections with a crisp, slightly provocative kicker.</td></tr>
+    <tr><td>Report overview</td><td>"A smart friend explaining it at a bar"</td><td>The warmest register. "We" voice. Sentences of 20 words or fewer. No hedging.</td></tr>
+    <tr><td>Feature article</td><td>Magazine feature writer</td><td>Opens on a scene. Written for a curious skeptic. The skeptic belongs in the story.</td></tr>
+    <tr><td>Advocate case</td><td>Barrister for the pattern</td><td>Steel-manned and specific, and admits what it can't yet prove. Never "therefore aliens".</td></tr>
+    <tr><td>Skeptic case</td><td>Challenger, not debunker</td><td>Specific methodological objections. Diffusion needs a documented route of transmission. No dismissive words.</td></tr>
+    <tr><td>Faith perspectives</td><td>The tradition speaking for itself</td><td>Not filtered through a secular lens and not "balanced" inside the section. Balance happens across the whole report.</td></tr>
+    <tr><td>Dossiers</td><td>Documented biography</td><td>"Not a character assassination." Always include the person's own public response.</td></tr>
+    <tr><td>Interface &amp; UI copy</td><td>Quiet, plain, brief</td><td>Mono labels, short verbs. "Read the method", not "Discover the truth".</td></tr>
+    <tr><td>Social (X)</td><td>Compressed and pointed</td><td>Sentence fragments are fine. 0–2 hashtags. Emoji only with a reason.</td></tr>
+    <tr><td>Social (IG, FB)</td><td>Magazine editor</td><td>Fuller sentences, a hook in the first line. Never preachy.</td></tr>
+    <tr><td>Newsletter</td><td>A letter from a researcher</td><td>First person plural, personal, what we found and what surprised us.</td></tr>
+    <tr><td>Podcast &amp; video</td><td>Calm confidence</td><td>No "welcome to the show". Surprised, not shocked. End on an open question.</td></tr>
+    <tr><td>Legal, billing, support</td><td>Plain and kind</td><td>Clear sentences, no wit, no jargon.</td></tr>
+  </table>
+
+  <h3>Before and after</h3>
+  <div class="ex"><div class="bad"><span class="lab">Not this</span>Our research pipeline found a convergence score of 78 out of 100, which is surprising because the traditions are structurally incompatible.</div><div class="good"><span class="lab">This</span>The pattern that keeps surfacing is hard to wave away. Twelve traditions, no contact, and the same three details.</div></div>
+  <div class="ex"><div class="bad"><span class="lab">Not this</span>Have you ever wondered what ancient civilizations knew that THEY don't want you to know?</div><div class="good"><span class="lab">This</span>Dozens of cultures that never met each other all remember a world-ending flood. We wanted to know why.</div></div>
+  <div class="ex"><div class="bad"><span class="lab">Not this</span>Skeptics dismiss this as merely primitive myth.</div><div class="good"><span class="lab">This</span>The skeptical case is strong. The anomalies are also real. That combination is the actual problem.</div></div>
+  <div class="ex"><div class="bad"><span class="lab">Not this</span>It should be noted that the evidence suggests a systematic cross-disciplinary analysis yields a conclusion.</div><div class="good"><span class="lab">This</span>That alone is strange. But the documentation makes it stranger.</div></div>
+</section>
+
+<!-- ============================== 10 ============================== -->
+<section class="dark">
+  <div class="big-num">10</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 10</div>
+    <div class="div-title">Writing <em>rules</em></div>
+    <div class="div-lede">The mechanics that make the voice repeatable, for every writer, editor and agent.</div>
+    <div class="div-list"><div>House mechanics</div><div>Banned language</div><div>Phrases to rotate</div><div>Headlines &amp; slugs</div><div>Respectful terminology</div><div>Claims &amp; certainty</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>10 · Writing Rules</div>
+  <h2>House mechanics</h2>
+  <ol>
+    <li><strong>No em dashes or en dashes. Ever.</strong> Rewrite with a comma, colon, full stop or parentheses. Write ranges as "X to Y". A sanitizer enforces this after assembly and again after the editor pass, but write it right the first time.</li>
+    <li><strong>Sentence rhythm.</strong> Vary length. Keep most sentences under 25 words, and under 20 in overviews. Use short sentences for emphasis.</li>
+    <li><strong>Paragraphs of 3–5 sentences.</strong> One idea each.</li>
+    <li><strong>Active voice</strong>, especially in hooks and openings.</li>
+    <li><strong>Lead with the surprising thing.</strong> Don't bury the lede. Open with what is genuinely surprising and close with what remains unresolved.</li>
+    <li><strong>Be specific.</strong> Name the text, the site, the date, the scholar, the number.</li>
+    <li><strong>One qualifier, not a chain.</strong> "Probably" is fine. "It may perhaps possibly suggest" is not.</li>
+    <li><strong>Never talk about the machinery.</strong> Readers see research, not a pipeline. Don't mention agents, swarms or scores out of 100 in prose.</li>
+    <li><strong>End on a real question</strong>, not a verdict, in overviews, podcasts and social. The question should not be answerable with a Google search.</li>
+    <li><strong>"In Their Own Words" sections are never edited.</strong> Primary-source quotations stay exactly as they are.</li>
+    <li><strong>Copy edits are the smallest possible change</strong> and never alter facts, sources or evidence.</li>
+  </ol>
+
+  <h2 style="margin-top:7mm">Banned language</h2>
+  <h4>Hype and clickbait</h4>
+  <div class="banned"><span>shocking</span><span>incredible</span><span>unbelievable</span><span>mind-blowing</span><span>you won't believe</span><span>what they don't want you to know</span><span>the truth they don't want you to know</span><span>ancient wisdom</span><span>let's dive in</span><span>buckle up</span><span>thread time</span><span>Have you ever wondered…</span><span>welcome to the show</span></div>
+  <h4>AI tells and filler</h4>
+  <div class="banned"><span>fascinating</span><span>delve</span><span>intriguing</span><span>captivating</span><span>groundbreaking</span><span>it should be noted</span><span>the evidence suggests</span><span>systematic analysis</span><span>yields a conclusion</span><span>cross-disciplinary</span><span>structurally incompatible</span><span>the finding is surprising because</span></div>
+  <h4>Machinery</h4>
+  <div class="banned"><span>pipeline</span><span>research pipeline</span><span>research swarm</span><span>what the pipeline found</span><span>convergence score of X out of 100</span><span>ordered by how difficult each finding is to explain away</span></div>
+  <h4>Dismissive or loaded</h4>
+  <div class="banned"><span>merely religious belief</span><span>primitive myth</span><span>"myth" meaning false</span><span>controversial (as a label for a person)</span><span>ancient aliens</span><span>therefore aliens</span><span>proves (for open questions)</span><span>debunked (unless documented)</span></div>
+
+  <h4>Rotate these instead</h4>
+  <div class="swap"><span>What emerges from the evidence…</span><span>The pattern that keeps surfacing…</span><span>Here's where the picture begins to blur…</span><span>The detail that refuses to fit is…</span><span>The contradiction worth lingering on…</span><span>What actually complicates the picture…</span><span>The loose thread that refuses to be tied…</span></div>
+  <p class="small">Use each at most once per piece. A stock phrase used every time becomes a tic.</p>
+</section>
+
+<section class="content">
+  <h2>Headlines, titles and slugs</h2>
+  <table>
+    <thead><tr><th style="width:22%">Element</th><th>Rule</th></tr></thead>
+    <tr><td>Report title</td><td>Publication-ready: punchy and scholarly. Name the subject. No question-mark bait, no "secret", no "truth about".</td></tr>
+    <tr><td>Driving question</td><td>A genuine open question, not rhetorical, in plain language, 15–35 words. It should make a curious reader lean forward.</td></tr>
+    <tr><td>Evidence hook</td><td>One sentence that would make a skeptical professor pause.</td></tr>
+    <tr><td>Social headline</td><td>8 words or fewer. Editorial, no hype.</td></tr>
+    <tr><td>URL slug</td><td>3–7 words, lowercase ASCII, hyphenated, 65 characters max. Front-load the most searchable, distinctive terms. No clickbait, no dates or years, stop words trimmed. <strong>Once published, never change a slug</strong>; if a change is unavoidable, add a 301 redirect.</td></tr>
+    <tr><td>Meta description</td><td>About 155 characters, plain and specific, written for a person rather than a crawler.</td></tr>
+  </table>
+  <div class="ex"><div class="bad"><span class="lab">Not this</span>The SHOCKING Truth About the Flood They Hid For Centuries</div><div class="good"><span class="lab">This</span>The Great Flood Across Cultures</div></div>
+
+  <h2 style="margin-top:7mm">Respectful terminology</h2>
+  <p>Words like <em>myth</em> imply falsehood. Describe a source by <strong>what kind of source it is</strong>, not by whether we think it's true.</p>
+  <table>
+    <thead><tr><th style="width:30%">Use</th><th>Instead of / meaning</th></tr></thead>
+    <tr><td>Sacred text</td><td>Scripture or canonical religious writing (Genesis, the Vedas, the Quran, the Popol Vuh)</td></tr>
+    <tr><td>Oral tradition</td><td>Knowledge passed down by speech, treated as a legitimate source</td></tr>
+    <tr><td>Epic literature</td><td>Gilgamesh, the Mahabharata, the Eddas</td></tr>
+    <tr><td>Historical chronicle</td><td>Annals, king lists, contemporary accounts</td></tr>
+    <tr><td>Archaeological / Geological / Genetic</td><td>Physical evidence, by discipline</td></tr>
+    <tr><td>Legend, narrative, account</td><td>Instead of "myth" as a synonym for "false"</td></tr>
+  </table>
+  <ul class="dash">
+    <li>Keep traditions distinct. Don't blend them into "ancient peoples believed". Name each one.</li>
+    <li>Describe a culture in its own categories first, before Western academic ones.</li>
+    <li>Treat every tradition with equal respect: no exoticizing, no condescension, no "primitive".</li>
+    <li>"Suppression is not skepticism." Don't omit a heterodox or faith perspective because it's unfashionable; examine it on its evidence.</li>
+    <li>Credibility labels describe a source's role, not our opinion of a person. Never label a person "controversial".</li>
+  </ul>
+
+  <h3>Claims and certainty</h3>
+  <p>Every sentence that makes a claim should make clear which of these it is:</p>
+  <table>
+    <thead><tr><th style="width:22%">Claim type</th><th>How to write it</th></tr></thead>
+    <tr><td><strong>Factual</strong></td><td>State it plainly and cite it. "The tablet was excavated at Nineveh in 1853."</td></tr>
+    <tr><td><strong>Interpretive</strong></td><td>Attribute it. "Lambert argues the passage describes…"</td></tr>
+    <tr><td><strong>Speculative</strong></td><td>Label it as speculation. "One possibility, not yet tested, is…"</td></tr>
+    <tr><td><strong>Oral account</strong></td><td>Attribute it to the tradition and the recorder. "According to the Ojibwe account recorded by…"</td></tr>
+  </table>
+  <p>Separate <strong>what the evidence shows</strong> from <strong>what researchers have interpreted it to mean</strong>. Never conflate correlation with causation. Social and short-form copy may leave detail out, but it may never change it.</p>
+</section>
+
+<!-- ============================== 11 ============================== -->
+<section class="dark">
+  <div class="big-num">11</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 11</div>
+    <div class="div-title">Anatomy of a <em>report</em></div>
+    <div class="div-lede">One story at four depths. Every report is built from the same parts, so readers learn where to find what they need.</div>
+    <div class="div-list"><div>The four layers</div><div>Section specification</div><div>Word counts</div><div>Jaw-drop layers</div><div>Open questions</div><div>Sources</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>11 · Anatomy of a Report</div>
+  <h2>One story, four depths</h2>
+  <table>
+    <thead><tr><th style="width:18%">Layer</th><th style="width:22%">Format</th><th>Spec</th></tr></thead>
+    <tr><td class="m">0 · Hook</td><td>~300 words</td><td>Gives the reader a reason to care. Never opens with "Have you ever wondered…". Active voice. Ends on the invitation: <em>"Here's what the evidence shows, and what it doesn't."</em></td></tr>
+    <tr><td class="m">1 · Feature</td><td>1,500–2,500 words</td><td>An opening scene of 200–300 words with a real person, place and moment; a nut graf of 2–3 sentences; a body of 900–1,500 words. The skeptic belongs in the story, because a feature that ignores the counterargument is propaganda.</td></tr>
+    <tr><td class="m">2 · Debate</td><td>Advocate + Skeptic</td><td>Both cases of 300+ words, in full and with equal prominence.</td></tr>
+    <tr><td class="m">3 · Evidence</td><td>Full report</td><td>Every section below, with citations and sources.</td></tr>
+  </table>
+
+  <h3>Section specification</h3>
+  <table>
+    <thead><tr><th style="width:26%">Section</th><th style="width:16%">Length</th><th>Rule</th></tr></thead>
+    <tr><td>Overview</td><td>3 ¶, 120–180 words</td><td>¶1 asks the question in "we" voice. ¶2 gives the surprising answer, without hedging. ¶3 opens a question and never ends on a verdict.</td></tr>
+    <tr><td>Executive summary</td><td>400–600 words</td><td>Open with what is genuinely surprising, close with what remains unresolved.</td></tr>
+    <tr><td>Key findings</td><td>8–12 findings</td><td>Each one is a specific, falsifiable claim. Connectors between findings are 15 words or fewer and escalate.</td></tr>
+    <tr><td>How cultures describe it</td><td>80–150 words each</td><td>In each culture's own categories, not Western academic ones.</td></tr>
+    <tr><td>Traditions</td><td>100–200 words each</td><td>Never blend traditions together.</td></tr>
+    <tr><td>Convergence deep-dive</td><td>200–400 words</td><td>Explain the score and its drivers. Never inflate it.</td></tr>
+    <tr><td>Debate intro</td><td>≤ 2 sentences</td><td>Sets up the tension without taking a side.</td></tr>
+    <tr><td>Advocate case</td><td>300+ words</td><td>Steel-man it, and acknowledge what it cannot yet prove.</td></tr>
+    <tr><td>Skeptic case</td><td>300+ words</td><td>Specific methodological objections, no dismissive language.</td></tr>
+    <tr><td>Jaw-drop layers</td><td>4–6 layers, 80+ words each</td><td>Ranked. Assumption, then First crack, then Deeper pattern, then Open question. Not conspiracy bait. If nothing is genuinely surprising, say so.</td></tr>
+    <tr><td>Faith perspectives</td><td>Per tradition</td><td>The tradition speaking for itself.</td></tr>
+    <tr><td>Legendary patterns</td><td>—</td><td>Describe a pattern, not a category. "Flood narrative" is a category. "A hero warned by a deity builds a vessel and releases a bird to find land" is a pattern.</td></tr>
+    <tr><td>Circumstantial convergence</td><td>5+ signals</td><td>Each rated weak, moderate or strong.</td></tr>
+    <tr><td>Institutional claims</td><td>As needed</td><td>Surface suppression claims prominently, but hold them to the same evidential standard.</td></tr>
+    <tr><td>Open questions</td><td>5–8</td><td>None should be answerable with a Google search.</td></tr>
+    <tr><td>Section transitions</td><td>1–2 sentences</td><td>A continuation, not a label.</td></tr>
+    <tr><td>Sources</td><td>15–20</td><td>Prioritize tiers 1–2, and annotate each one.</td></tr>
+  </table>
+  <div class="callout teal"><div class="kick">The MythBusters principle</div><p>The unresolved tension is the point. A report succeeds when a reader finishes it understanding the strongest version of both cases, not when it tells them which one is right.</p></div>
+</section>
+
+<!-- ============================== 12 ============================== -->
+<section class="dark">
+  <div class="big-num">12</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 12</div>
+    <div class="div-title">Research <em>standards</em></div>
+    <div class="div-lede">Credibility is the product. These are the hard constraints. Most of them are enforced in code and none of them can be traded for speed.</div>
+    <div class="div-list"><div>Hard constraints</div><div>Six lenses</div><div>Source tiers</div><div>Confidence</div><div>Citation integrity</div><div>The Convergence Score</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>12 · Research Standards</div>
+  <h2>Hard constraints</h2>
+  <table>
+    <thead><tr><th style="width:30%">Constraint</th><th>Meaning</th></tr></thead>
+    <tr><td><strong>No fabricated citations</strong></td><td>If a source can't be found, the answer is "no source found". Never invent a citation, URL, page number, DOI or quotation.</td></tr>
+    <tr><td><strong>Thesis deflation is allowed</strong></td><td>Never tune the research toward confirming the premise. A report that finds weak convergence is a successful report.</td></tr>
+    <tr><td><strong>Lineage separation</strong></td><td>Primary research, skeptical validation and fact-checking are done by different model families, so one model's blind spots don't confirm themselves. Unmapped models fail closed.</td></tr>
+    <tr><td><strong>Countable confidence</strong></td><td>Every confidence number must come from countable evidence, never from a feeling.</td></tr>
+    <tr><td><strong>Open questions are valid outputs</strong></td><td>No agent or writer is required to reach a conclusion.</td></tr>
+    <tr><td><strong>Suppression is not skepticism</strong></td><td>Omitting a perspective is not rigor. Every lens gets a fair hearing.</td></tr>
+    <tr><td><strong>Every claim attributed</strong></td><td>Anonymous assertions are not admitted.</td></tr>
+  </table>
+
+  <h3>The six mandatory lenses</h3>
+  <p>Every topic is examined through all six. A report that skips one is incomplete.</p>
+  <div class="grid3">
+    <div class="callout avoid" style="margin:0"><div class="kick">1 · Mainstream academic</div><p>The consensus view at full strength.</p></div>
+    <div class="callout avoid" style="margin:0"><div class="kick">2 · Faith &amp; theological</div><p>The tradition's own account and its theology.</p></div>
+    <div class="callout avoid" style="margin:0"><div class="kick">3 · Legendary &amp; mythological</div><p>Narrative patterns across literatures.</p></div>
+    <div class="callout avoid" style="margin:0"><div class="kick">4 · Indigenous &amp; oral</div><p>Knowledge keepers in their own terms.</p></div>
+    <div class="callout avoid" style="margin:0"><div class="kick">5 · Heterodox &amp; fringe</div><p>Examined on its evidence, not ridiculed.</p></div>
+    <div class="callout avoid" style="margin:0"><div class="kick">6 · Circumstantial convergence</div><p>Signals that are weak alone but meaningful together.</p></div>
+  </div>
+  <div class="callout teal"><div class="kick">The fairness test</div><p>Would a religious scholar, an indigenous knowledge keeper and a fringe researcher <em>all</em> feel their view got a fair hearing, while a mainstream academic still found the method sound?</p></div>
+</section>
+
+<section class="content">
+  <h2>Source tiers</h2>
+  <table>
+    <thead><tr><th style="width:10%">Tier</th><th style="width:36%">Source type</th><th>Weight in scoring</th></tr></thead>
+    <tr><td class="m">1</td><td>Primary text, peer-reviewed journal</td><td class="m">1.00</td></tr>
+    <tr><td class="m">2</td><td>University press book, excavation report</td><td class="m">0.85</td></tr>
+    <tr><td class="m">3</td><td>Mainstream journalism, respected popular science</td><td class="m">0.60</td></tr>
+    <tr><td class="m">4</td><td>Secondary commentary</td><td class="m">0.40</td></tr>
+    <tr><td class="m">5</td><td>Fringe, unverified</td><td class="m">0.20</td></tr>
+  </table>
+  <p>A primary sacred text counts as tier 1 <strong>for what the text says</strong>. That makes it a first-class source on what a tradition records, not proof that the events happened. Prefer tiers 1–2 throughout.</p>
+
+  <h3>Confidence calibration</h3>
+  <table>
+    <thead><tr><th style="width:18%">Range</th><th style="width:22%">Label</th><th>Requires</th></tr></thead>
+    <tr><td class="m">0.9+</td><td>Established</td><td>Multiple independent primary sources confirm it</td></tr>
+    <tr><td class="m">0.7–0.9</td><td>Probable</td><td>Solid secondary sources</td></tr>
+    <tr><td class="m">0.5–0.7</td><td>Plausible</td><td>Reasonable inference</td></tr>
+    <tr><td class="m">&lt; 0.5</td><td>Speculative</td><td>Must be labelled as speculative in the text</td></tr>
+    <tr><td class="m">—</td><td>Unsupported</td><td>Not published as a finding</td></tr>
+  </table>
+
+  <h3>Evidence vocabulary</h3>
+  <table>
+    <tr><td style="width:26%"><strong>Evidence type</strong></td><td>Textual · archaeological · geological · genetic · oral tradition · iconographic · statistical · comparative</td></tr>
+    <tr><td><strong>Strength</strong></td><td>Strong · moderate · contested. Contested evidence is always labelled "contested".</td></tr>
+    <tr><td><strong>Validation verdict</strong></td><td>Confirmed · plausible · insufficient evidence · contradicted</td></tr>
+    <tr><td><strong>Fact-check status</strong></td><td>Verified · contested · unverified. Unverified claims are flagged, not silently removed: <em>"This claim has not been independently verified."</em></td></tr>
+    <tr><td><strong>Dossier claims</strong></td><td>Verified · contested · debunked · unverified. "Debunked" requires a documented refutation.</td></tr>
+  </table>
+
+  <h3>Citation integrity</h3>
+  <ul class="dash">
+    <li><strong>No finding publishes at tier 1 or 2 with an unresolvable source.</strong> Every citation is checked mechanically: DOIs against Crossref, URLs by live request (with paywall detection), journals and books by title match against Crossref and Open Library, and sacred and primary texts against a canonical registry.</li>
+    <li><strong>Never use an AI model to confirm that a source exists.</strong> Anything that can't be resolved goes to "needs human" review. Nothing silently becomes "resolved".</li>
+    <li><strong>Never guess a URL.</strong> Link only to doi.org, Crossref, Open Library, Wikipedia or the verified original.</li>
+    <li>Inline citation markers <code>[n]</code> may only point to sources in the list, and adding them must not change a word of the prose.</li>
+    <li>Every source links to the original wherever one exists.</li>
+  </ul>
+</section>
+
+<section class="content">
+  <h2>The Convergence Score</h2>
+  <p class="lede">A measure of how hard a pattern is to explain by diffusion or coincidence. It is not a truth percentage.</p>
+  <ul class="dash">
+    <li><strong>Deterministic.</strong> The score is calculated from the findings by a published formula. No AI model guesses it.</li>
+    <li><strong>Independence is everything.</strong> An element counts as convergent only when it appears in <strong>three or more independent clusters</strong>. Related cultures (for example, Sumerian and Akkadian) collapse into one cluster.</li>
+    <li><strong>Components:</strong> breadth 40%, depth 25%, quality 35%.</li>
+    <li><strong>Weights:</strong> genetic and geological evidence outweigh textual; factual claims outweigh speculative; strong evidence outweighs contested; tier 1 outweighs tier 5.</li>
+    <li><strong>Exclusions:</strong> tradition-specific claims are labelled as such and left out of scoring. Single-subject topics such as a dossier have no score.</li>
+    <li><strong>Always show it with its band name</strong> and the number of independent traditions. Never put the bare number on social cards, and never write "a convergence score of X out of 100" in prose.</li>
+  </ul>
+  <div class="quote">A high score means the pattern is hard to explain by diffusion or coincidence. It does not mean the claim is true.<span class="src">The Adversarial Method</span></div>
+
+  <h3>People, institutions and entities</h3>
+  <ul class="dash">
+    <li><strong>Dossiers are documented, sourced biographies</strong>, not character assassinations. If the person has responded publicly, their response is always included. Never fabricate a public statement.</li>
+    <li><strong>Institutions:</strong> don't manufacture balance. Transparency is described by tier (open, standard, opaque, classified, defunct-classified), which is a description and not an editorial judgement.</li>
+    <li><strong>Affiliations</strong> (faith, party, membership) are labelled professed or registered, assumed, or unknown. Never present an assumption as a fact.</li>
+    <li><strong>Person credibility tiers A–E</strong> (Verified Scholar, Credentialed Researcher, Informed Commentator, Entertainer with Claims, Fabricator) are specific to a field. A fabrication rate above 30% means Tier E automatically.</li>
+    <li><strong>Entity extraction is conservative:</strong> minimum confidence 0.6, mythological figures are skipped, and every new person, group or place starts as "needs review". Duplicates are merged and the old URL is redirected.</li>
+  </ul>
+
+  <h3>Governance</h3>
+  <p>Two review voices sit above the research. An <strong>Oversight Board</strong> made of a mainstream academic skeptic, an indigenous community representative and a science journalist. And a <strong>Worldview Balance Officer</strong> who checks Science, Faith and Legend for fair treatment and flags dismissive language. Their flags are recorded and must be answered before publication, even when they are overruled.</p>
+</section>
+
+<!-- ============================== 13 ============================== -->
+<section class="dark">
+  <div class="big-num">13</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 13</div>
+    <div class="div-title">Editing &amp; <em>publishing</em></div>
+    <div class="div-lede">Agents investigate. Humans decide what gets published. Never automate the judgement.</div>
+    <div class="div-list"><div>The workflow</div><div>Editorial review</div><div>Fact-check flags</div><div>Statuses</div><div>URLs &amp; SEO</div><div>Corrections</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>13 · Editing &amp; Publishing</div>
+  <h2>From question to publication</h2>
+  <div class="flow"><span>Topic selected</span><i>›</i><span>Novelty check</span><i>›</i><span>Primary research</span><i>›</i><span>Cross-validation</span><i>›</i><span>Convergence scoring</span><i>›</i><span>Advocate / Skeptic debate</span><i>›</i><span>Synthesis</span><i>›</i><span>Assembly &amp; citation gate</span><i>›</i><span>Editor voice pass</span><i>›</i><span>Fact-check</span><i>›</i><span>Image curation</span><i>›</i><span class="h">Human editor approves</span><i>›</i><span>Publish</span></div>
+  <table>
+    <thead><tr><th style="width:24%">Stage</th><th>Standard</th></tr></thead>
+    <tr><td>Novelty check</td><td>Prevents near-duplicates of existing reports. Pick a new angle or update the existing report instead.</td></tr>
+    <tr><td>Assembly</td><td>Resolves source links, calculates the score, inserts inline citations, removes dashes, generates the slug.</td></tr>
+    <tr><td>Editor voice pass</td><td>Rewrites for house voice (Section 9) without changing any fact, number or source. It also builds the visual strategy.</td></tr>
+    <tr><td>Fact-check</td><td>Flags <em>temporal ambiguity</em> (is it still true?), <em>missing current status</em>, <em>pronoun ambiguity</em>, <em>unqualified claims</em>, <em>missing context</em> and <em>factual gaps</em>. Every flag starts as pending and needs a human decision.</td></tr>
+    <tr><td>Human approval</td><td>A named editor reads the full report, clears or answers every flag, approves the images, and publishes. No agent publishes on its own.</td></tr>
+  </table>
+
+  <h3>The editor's read-through</h3>
+  <ul class="checklist">
+    <li>Is every claim attributed, and does every tier 1–2 citation resolve?</li>
+    <li>Are the Advocate and Skeptic cases equal in strength, length and prominence?</li>
+    <li>Do all six lenses appear, and does each tradition speak in its own terms?</li>
+    <li>Is speculation labelled as speculation, and contested evidence labelled "contested"?</li>
+    <li>Does anything overstate what the evidence supports, including the images?</li>
+    <li>Is the voice right: no banned words, no dashes, no machinery, no hype?</li>
+    <li>Does the piece end on an open question rather than a verdict?</li>
+  </ul>
+
+  <h3>Statuses</h3>
+  <table>
+    <tr><td style="width:24%"><strong>Research</strong></td><td class="m">pending › researching › researched › cross_validating › converging › debating › synthesizing › complete | failed | pending_review</td></tr>
+    <tr><td><strong>Images</strong></td><td class="m">suggested › approved | rejected · pending_review if unjudged (never auto-suggested)</td></tr>
+    <tr><td><strong>Social</strong></td><td class="m">draft › approved › scheduled › published | rejected</td></tr>
+    <tr><td><strong>Entities</strong></td><td class="m">needs_review › approved</td></tr>
+  </table>
+</section>
+
+<section class="content">
+  <h2>URLs, SEO and permanence</h2>
+  <ul class="dash">
+    <li><strong>Reports live at</strong> <code>/topics/[slug]</code>, dossiers at <code>/people/[slug]</code>.</li>
+    <li><strong>Published URLs are permanent.</strong> Never overwrite a slug. When records merge or a transliteration is fixed, add a permanent (301) redirect from every old URL.</li>
+    <li><strong>Page titles:</strong> <code>[Report title] | UnraveledTruth</code>. Meta descriptions are about 155 characters.</li>
+    <li><strong>Structured data:</strong> ScholarlyArticle, BreadcrumbList (Home › Research › Title), and FAQPage built from the report's open questions.</li>
+    <li><strong>Canonical tags</strong> point to <code>https://www.unraveledtruth.com/topics/[slug]</code>. Admin and API routes are never indexed.</li>
+    <li>Write for people first. Never stuff keywords or chase trends at the expense of sourcing.</li>
+  </ul>
+
+  <h3>Updates and corrections</h3>
+  <ul class="dash">
+    <li>Research is re-run when significant new evidence emerges. Updated reports show the date of the last update.</li>
+    <li>Factual errors are corrected openly, with a dated correction note saying what changed. Never quietly rewrite history.</li>
+    <li>Reader flags ("rate and flag research quality") and Community Signal submissions are reviewed by a human, and accepted corrections are credited.</li>
+    <li>Approved and published social posts are never silently regenerated. Only drafts and rejected posts are replaced.</li>
+  </ul>
+
+  <h3>Business integrity</h3>
+  <ul class="dash">
+    <li>No advertising, ever. No sponsored content. Any future sponsor or patron is acknowledged only on a separate page and has no influence on coverage.</li>
+    <li>We never sell reader data, publish unverified claims for traffic, take sides, or compromise sourcing for speed.</li>
+    <li>Research is published under <strong>Creative Commons Attribution 4.0</strong>.</li>
+  </ul>
+</section>
+
+<!-- ============================== 14 ============================== -->
+<section class="dark">
+  <div class="big-num">14</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 14</div>
+    <div class="div-title">Channels &amp; <em>attribution</em></div>
+    <div class="div-lede">The same voice, compressed or expanded to fit each platform. The facts never change between formats.</div>
+    <div class="div-list"><div>X</div><div>Instagram</div><div>Facebook</div><div>TikTok &amp; video</div><div>Newsletter</div><div>Creator credits</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>14 · Channels &amp; Attribution</div>
+  <h2>Channel guide</h2>
+  <table>
+    <thead><tr><th style="width:15%">Channel</th><th style="width:38%">Format</th><th>Voice and rules</th></tr></thead>
+    <tr><td><strong>X</strong></td><td>Launch thread of about 10 posts, then surprise, tradition, debate and open-question posts across the week. 280 characters maximum, enforced.</td><td>Compressed and pointed. Fragments are fine. 0–2 hashtags. Close threads with: <em>"The full investigation is at unraveledtruth.com. We publish both sides."</em> Never dunk on skeptics or believers.</td></tr>
+    <tr><td><strong>Instagram</strong></td><td>7-slide carousels. Captions of 150–300 words, with a first line under about 125 characters. 3–5 hashtags.</td><td>Magazine-editor register. Never preachy. Always end with <em>"Full research with sources: [link]"</em>.</td></tr>
+    <tr><td><strong>Facebook</strong></td><td>Longer posts with a link preview.</td><td>Magazine register. No hashtags.</td></tr>
+    <tr><td><strong>TikTok / Reels</strong></td><td>60-second scripts.</td><td>Surprised, not shocked. A specific detail in the first two seconds.</td></tr>
+    <tr><td><strong>YouTube</strong></td><td>"The [Topic] Unraveled" long-form; Shorts.</td><td>BBC / Smithsonian Channel energy. No "THEY DON'T WANT YOU TO KNOW" thumbnails, red arrows, shocked faces or all-caps.</td></tr>
+    <tr><td><strong>Newsletter</strong></td><td>Monthly, with each new report.</td><td>A letter from a researcher. "No spam. Just research. Unsubscribe anytime."</td></tr>
+  </table>
+
+  <h3>Hook hierarchy for social</h3>
+  <p>Choose the strongest of these, in this order of preference:</p>
+  <ol>
+    <li><strong>Number:</strong> "Twelve cultures. No contact. One flood."</li>
+    <li><strong>Reversal:</strong> the expected explanation turns out not to fit.</li>
+    <li><strong>Specific detail:</strong> the raven, the mountain, the seventh day.</li>
+    <li><strong>Scale problem:</strong> the gap in time or distance that makes diffusion hard.</li>
+    <li><strong>Open question:</strong> a real one that a search engine can't answer.</li>
+  </ol>
+  <div class="callout"><div class="kick">Social non-negotiables</div><p>Never frame anything as "ancient aliens". Never treat the Advocate as the right answer, because the brand's power is in holding the tension. Debate posts never declare a winner. No raw score numbers. Every post passes the QA gate, which checks banned phrases, platform limits, visual style and equal respect for every tradition.</p></div>
+</section>
+
+<section class="content">
+  <h2>Attribution for creators</h2>
+  <p>Our research is published under <strong>CC BY 4.0</strong>: <em>use our research, just credit us.</em> Give creators these exact formats:</p>
+  <table>
+    <thead><tr><th style="width:18%">Where</th><th>Credit format</th></tr></thead>
+    <tr><td>YouTube description</td><td class="m">Research from UnraveledTruth — "[Article Title]"<br>https://www.unraveledtruth.com/topics/[slug]</td></tr>
+    <tr><td>Podcast notes</td><td class="m">Sources &amp; Research:<br>UnraveledTruth — "[Article Title]"<br>https://www.unraveledtruth.com/topics/[slug]</td></tr>
+    <tr><td>X</td><td class="m">Source: @unraveledtruth<br>unraveledtruth.com</td></tr>
+    <tr><td>Instagram</td><td class="m">Research: UnraveledTruth (unraveledtruth.com)</td></tr>
+    <tr><td>Video lower third</td><td class="m">Research: UnraveledTruth.com</td></tr>
+    <tr><td>Blog</td><td class="m">This article draws on research from UnraveledTruth. Read the full analysis: [Article Title](https://www.unraveledtruth.com/topics/[slug])</td></tr>
+  </table>
+  <p class="small">The live credit templates use dashes inside creator-facing formats. Those are the creator's text, not ours. Our own published copy follows the no-dash rule. Recommended: change the separator in these templates to a colon to match the house style.</p>
+  <div class="dodont">
+    <div class="do"><div class="h">Creators should</div><ul>
+      <li>Credit UnraveledTruth by name, with a link</li>
+      <li>Present both sides of the debate</li>
+      <li>Use the score in context, as a measure of convergence and not a truth percentage</li>
+    </ul></div>
+    <div class="dont"><div class="h">Creators shouldn't</div><ul>
+      <li>Present open questions as proven</li>
+      <li>Strip out nuance. "Scientists prove ancient civilizations had contact" is not what our research says.</li>
+      <li>Modify the logo</li>
+    </ul></div>
+  </div>
+
+  <h3>Share buttons</h3>
+  <p>Every report offers X (with <code>via=unraveledtruth</code>), Facebook, LinkedIn, and copy-link for Instagram. Shared text is the report title only, with no added hype.</p>
+</section>
+
+<!-- ============================== 15 ============================== -->
+<section class="dark">
+  <div class="big-num">15</div>
+  <div class="divider-inner">
+    <div class="div-num">SECTION 15</div>
+    <div class="div-title">Audio &amp; <em>documentary</em></div>
+    <div class="div-lede">A premium documentary institution, not an automated YouTube content factory. Sound and picture should reinforce credibility, not turn the research into a movie trailer.</div>
+    <div class="div-list"><div>Podcast voices</div><div>Hosts</div><div>Sonic identity</div><div>Visual integrity</div><div>Provenance</div><div>Integrity gate</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>15 · Audio &amp; Documentary</div>
+  <h2>Voices</h2>
+  <table>
+    <thead><tr><th style="width:24%">Role</th><th>Character</th></tr></thead>
+    <tr><td><strong>Host / Investigator</strong></td><td>Calm confidence with National Geographic energy. Leads the story and asks the questions the audience is thinking.</td></tr>
+    <tr><td><strong>Co-host / Analyst</strong></td><td>The Economist's precision. Tests claims, supplies the numbers and the objections.</td></tr>
+  </table>
+  <p>The hosts are explicitly <strong>not</strong> "Believer vs Debunker". Both follow the evidence wherever it leads, without needing either the conventional or the extraordinary explanation to win. Episodes run about 4 minutes (16–24 turns) for audio summaries. They open on substance, never with "welcome to the show", and end on a genuine open question.</p>
+  <p>Spoken writing is <em>conversational, intelligent, precise, visual, concise, curious, skeptical without being dismissive, open without being credulous, comfortable admitting uncertainty, and resistant to sensationalist phrasing.</em></p>
+
+  <h3>Sonic identity</h3>
+  <table>
+    <thead><tr><th style="width:26%">Moment</th><th>Sound</th></tr></thead>
+    <tr><td>Palette</td><td>Sparse analog synthesis, low strings, restrained percussion.</td></tr>
+    <tr><td>Skeptical challenge</td><td>The music thins out rather than turning ominous.</td></tr>
+    <tr><td>Major convergence</td><td>A controlled lift, not a blockbuster triumph.</td></tr>
+    <tr><td>Ending</td><td>An open harmonic resolution, never a "mystery solved" cadence.</td></tr>
+    <tr><td>Never</td><td>Ominous music used to imply guilt or truth; trailer booms; horror stingers.</td></tr>
+  </table>
+
+  <h3>Visual integrity on screen</h3>
+  <p>Every shot is tagged with a visual category, and the category controls how it may be presented: <strong>Primary Evidence · Historical Context · Contextual B-roll · Explanatory Graphic · Reconstruction · Speculative Reconstruction · Generated Atmosphere · Host</strong>.</p>
+  <ul class="dash">
+    <li>Never present an illustration, reconstruction or stock footage as if it were evidence, even by accident.</li>
+    <li>Quality checks flag the wrong person, place, era or artifact; anachronisms; misleading maps; and any <em>visual implication stronger than the evidence supports</em>.</li>
+    <li>AI reconstruction must be grounded in evidence, not just plausible-looking invention, and is disclosed on screen and to the platform.</li>
+    <li>Provenance is the visual equivalent of citation lineage. Every clip records its source and license and must pass rights review before export.</li>
+    <li>Convergence on screen uses the language <strong>CONVERGES · CONFLICTS · REMAINS WEAK · IS UNRESOLVED</strong>. The number itself does not need to appear.</li>
+    <li>Studio footage should look like premium modern documentary or podcast cinematography. Multi-camera edits should feel like coverage of one real conversation.</li>
+  </ul>
+</section>
+
+<!-- ============================== APPENDICES ============================== -->
+<section class="dark">
+  <div class="big-num">A–C</div>
+  <div class="divider-inner">
+    <div class="div-num">APPENDICES</div>
+    <div class="div-title"><em>Reference</em></div>
+    <div class="div-lede">Checklists to run before anything ships, and the open decisions that still need an owner.</div>
+    <div class="div-list"><div>A · Pre-publish checklists</div><div>B · Agent prompt block</div><div>C · Open decisions</div></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="sec-kick"><span class="hair"></span>Appendix A</div>
+  <h2>Pre-publish checklists</h2>
+  <div class="grid2">
+    <div class="avoid"><h4>Report</h4><ul class="checklist">
+      <li>All six lenses present</li>
+      <li>Advocate and Skeptic both 300+ words, equal prominence</li>
+      <li>Every tier 1–2 citation resolves; none fabricated</li>
+      <li>Speculative and contested claims labelled</li>
+      <li>Score shown with its band and tradition count</li>
+      <li>Overview ends on a question, not a verdict</li>
+      <li>No dashes, banned words or machinery language</li>
+      <li>"In Their Own Words" quotations untouched</li>
+      <li>All fact-check flags cleared by a human</li>
+      <li>Slug 3–7 words, ASCII, unique, never reused</li>
+    </ul></div>
+    <div class="avoid"><h4>Image</h4><ul class="checklist">
+      <li>Tier identified: evidence, context or illustration</li>
+      <li>Culture and period match the article</li>
+      <li>No rejection flags</li>
+      <li>Free for commercial use; provenance recorded</li>
+      <li>Illustration labelled as such and not the hero</li>
+      <li>16:9 crop planned, subject in the upper half</li>
+      <li>Museum-label caption with credit</li>
+      <li>AI imagery: atmosphere only, validated, disclosed</li>
+    </ul></div>
+    <div class="avoid"><h4>Social post</h4><ul class="checklist">
+      <li>Within the platform limit (X: 280 characters)</li>
+      <li>Hook is a fact, not hype</li>
+      <li>No raw score number; no winner declared</li>
+      <li>Nothing changed from the report, only omitted</li>
+      <li>Card text in cream, headline of 8 words or fewer</li>
+      <li>Hashtags: X 0–2, IG 3–5, FB none</li>
+      <li>Passed the QA gate</li>
+    </ul></div>
+    <div class="avoid"><h4>Any design</h4><ul class="checklist">
+      <li>Only Newsreader, Plex Sans and Plex Mono</li>
+      <li>Gold used as an accent, never a wash</li>
+      <li>Square corners, hairline rules, no shadows</li>
+      <li>Body text at least 55% white on dark</li>
+      <li>Logo unmodified, with clear space</li>
+      <li>Works in both dark and light themes</li>
+      <li>Nothing that looks like conspiracy media</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="content">
+  <div class="avoid"><div class="sec-kick"><span class="hair"></span>Appendix B</div>
+  <h2>Voice block for agent prompts</h2>
+  <p>Paste this block, unchanged, into any new prompt that writes public copy for the brand.</p>
+  <div class="callout" style="font-family:var(--mono);font-size:7.4pt;line-height:1.7;color:var(--ink)">
+    You write for UnraveledTruth, a cross-tradition evidence index. Your readers include rigorous academics AND curious general readers. You are not a journalist simplifying for clicks. You are not an academic hiding behind jargon. You are a scholar who can explain why something is genuinely surprising.<br><br>
+    Voice: National Geographic wonder, The Economist's precision, a faint dry wit when something is absurd or circular. Authoritative, elegant, never stuffy, never bro-casual. Calm. Specific. Respectful of every tradition.<br><br>
+    Rules: Never use em dashes or en dashes; write ranges as "X to Y". Active voice. Paragraphs of 3 to 5 sentences. Lead with what is genuinely surprising. Never claim more than the evidence supports: "may have" is allowed, "proves" is not. Label speculation. Present skeptical and affirmative cases with equal strength, and never declare a winner. Do not describe the research process ("pipeline", "agents", "score of X out of 100"). Never use: shocking, incredible, mind-blowing, fascinating, delve, intriguing, captivating, groundbreaking, "what they don't want you to know", "ancient wisdom", "ancient aliens", "let's dive in", "it should be noted", "the evidence suggests". Never use "myth" to mean "false". End on a genuine open question, not a verdict. Never invent a source, quotation or number. If you can't source it, say "no source found".
+  </div></div>
+
+  <div class="sec-kick" style="margin-top:9mm"><span class="hair"></span>Appendix C</div>
+  <h2>Open decisions</h2>
+  <p>The live product doesn't yet match this guide in these places. Each one has a recommended resolution, and each needs an owner.</p>
+  <table>
+    <thead><tr><th style="width:4%">#</th><th style="width:34%">Issue</th><th>Recommendation</th></tr></thead>
+    <tr><td class="m">1</td><td>Seven name variants are in use (Unraveled, Unraveled Truth, UNRAVELED, Unraveled.ai…)</td><td>Standardize on <strong>UnraveledTruth</strong> in metadata, topic titles, the OG image, the podcast script and agent prompts. Remove "Unraveled.ai" from all prompts.</td></tr>
+    <tr><td class="m">2</td><td>Three golds (#C8956C site, #C9A66B/#D4B483 social, #C09772 logo)</td><td>Keep the split by medium for now, as set out in Section 03. Later, align the social gold and the logo to a single print gold.</td></tr>
+    <tr><td class="m">3</td><td>Several near-blacks and two creams</td><td>Interface #08090A; social/print #111111; cream #F5F0E8. Retire #0a0a0b and #f5f4f2 on the OG route.</td></tr>
+    <tr><td class="m">4</td><td>Score ring colors are reversed from the OG and Method colors</td><td>Use the Method/OG bands everywhere: 80+ teal, 60+ gold. Update the ring component.</td></tr>
+    <tr><td class="m">5</td><td>Credibility dots fill to the tier number, so a fringe source shows five dots</td><td>Invert them so that more dots means a stronger source (tier 1 = five dots).</td></tr>
+    <tr><td class="m">6</td><td>Source tiers in the design doc conflict with the code</td><td>The code wins (Section 12). Update the design document.</td></tr>
+    <tr><td class="m">7</td><td>The site paywalls sources and dossiers; the business doc says "never paywall research"</td><td>A founder decision. If the paywall stays, change the public language to "all reports are free; members get the full evidence chain".</td></tr>
+    <tr><td class="m">8</td><td><code>og-default.png</code> and <code>logo.png</code> are missing; the favicon is the Next.js default</td><td>Create all three from the wordmark and the U-in-circle icon.</td></tr>
+    <tr><td class="m">9</td><td><code>…black_no_ball.svg</code> is actually the white file</td><td>Export a real dark-ink wordmark-only file.</td></tr>
+    <tr><td class="m">10</td><td>"Illustration can never be featured" isn't enforced in code</td><td>Block featuring illustration-tier images in the image approval handler.</td></tr>
+    <tr><td class="m">11</td><td>The hero-image prompt allows a luminous glow, while the Flux rules and validator ban god rays</td><td>Follow Section 07 (a single narrow rim light) and update the hero prompt's tail.</td></tr>
+    <tr><td class="m">12</td><td>The homepage is set to noindex</td><td>Confirm this is intentional before launch.</td></tr>
+    <tr><td class="m">13</td><td>"65 agents" in copy vs about 70 definitions</td><td>Update the number, or drop the count from public copy in line with the "don't describe the machinery" rule.</td></tr>
+    <tr><td class="m">14</td><td>Ownership of @unraveledtruth on X is unconfirmed</td><td>Verify it or claim it before driving more traffic to the handle.</td></tr>
+  </table>
+</section>
+
+<section class="dark">
+  <div class="cover-inner" style="justify-content:center;align-items:center;text-align:center">
+    <img src="file:///Users/mikeburns/unraveledtruth/unraveled/public/logos/unraveled_truth_gold_circle.svg" style="width:110mm">
+    <div class="kick" style="margin-top:14mm">No ads. No sponsors. Just evidence.</div>
+    <div style="font-family:var(--mono);font-size:7pt;letter-spacing:.2em;color:rgba(255,255,255,.3);margin-top:4mm">UNRAVELEDTRUTH.COM · TEAM@UNRAVELEDTRUTH.COM</div>
+  </div>
+</section>
+
+</body>
+</html>

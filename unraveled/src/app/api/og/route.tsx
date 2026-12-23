@@ -6,20 +6,9 @@ export const runtime = 'edge';
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const title = searchParams.get('title') ?? 'Unraveled';
-  const scoreRaw = parseInt(searchParams.get('score') ?? '0', 10);
   const traditions = parseInt(searchParams.get('traditions') ?? '0', 10);
-
-  const scoreColor =
-    scoreRaw >= 80 ? '#5DBCB0'
-    : scoreRaw >= 60 ? '#C8956C'
-    : scoreRaw >= 40 ? '#A8A49A'
-    : '#6B6660';
-
-  const scoreLabel =
-    scoreRaw >= 80 ? 'Extraordinary convergence'
-    : scoreRaw >= 60 ? 'Strong convergence'
-    : scoreRaw >= 40 ? 'Moderate convergence'
-    : 'Weak convergence';
+  // Phase 1: no convergence score on share images. Kept 'traditions' (a plain
+  // count of cultures) and the Advocate-vs-Skeptic signature instead.
 
   const response = new ImageResponse(
     (
@@ -93,39 +82,31 @@ export async function GET(req: NextRequest) {
           )}
         </div>
 
-        {/* Bottom: score + label */}
+        {/* Bottom: the Advocate-vs-Skeptic signature (no score) */}
         <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <span
-              style={{
-                fontFamily: 'monospace',
-                fontSize: 10,
-                letterSpacing: '0.22em',
-                textTransform: 'uppercase',
-                color: '#4a4745',
-              }}
-            >
-              Convergence Score
-            </span>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-              <span style={{ fontSize: 80, fontWeight: 400, color: scoreColor, lineHeight: 1, fontFamily: 'monospace' }}>
-                {scoreRaw}
-              </span>
-              <span style={{ fontSize: 28, color: '#4a4745', fontFamily: 'monospace' }}>/100</span>
-            </div>
-          </div>
+          <span
+            style={{
+              fontFamily: 'monospace',
+              fontSize: 13,
+              letterSpacing: '0.2em',
+              textTransform: 'uppercase',
+              color: '#5DBCB0',
+            }}
+          >
+            Advocate vs. Skeptic
+          </span>
           <span
             style={{
               fontFamily: 'monospace',
               fontSize: 12,
               letterSpacing: '0.18em',
               textTransform: 'uppercase',
-              color: scoreColor,
+              color: '#6b6660',
               alignSelf: 'flex-end',
-              paddingBottom: '8px',
+              paddingBottom: '2px',
             }}
           >
-            {scoreLabel}
+            You decide
           </span>
         </div>
       </div>
