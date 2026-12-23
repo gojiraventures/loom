@@ -1362,29 +1362,23 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
               </div>
             )}
             {steps && (
-              <section aria-label="Article preparation" className="mb-4">
-                <div className="ut-tools mb-2">
-                  <h2 className="mr-auto font-semibold">Article preparation</h2>
-                  {nextStep && nextStep !== activeTab && (
-                    <button onClick={() => setActiveTab(nextStep)}>
-                      {steps[nextStep].state === 'optional' ? 'Optional' : 'Next'} · {STEPS.find(s => s.id === nextStep)?.label} →
-                    </button>
-                  )}
-                </div>
-                <div className="ut-grid">
-                  {STEPS.filter(s => s.group === 'Before publishing').map(s => {
-                    const { state, note } = steps[s.id];
-                    return (
-                      <button key={s.id} className="ut-kpi text-left text-sm" aria-pressed={activeTab === s.id}
-                        onClick={() => setActiveTab(s.id)}>
-                        <b>{s.label}</b>
-                        <span className="block mt-1">{state === 'todo' ? 'Needs attention' : state === 'done' ? 'Complete' : state === 'loading' ? 'Checking…' : state === 'optional' ? 'Optional' : 'Unavailable'}</span>
-                        {note && <span className="block ut-small">{note}</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+              <div className="ut-tools mb-4">
+                <label className="ut-step-picker">Article step
+                  <select value={activeTab} onChange={e => setActiveTab(e.target.value as WorkshopTab)}>
+                    {STEPS.map(s => <option key={s.id} value={s.id}>
+                      {s.label} · {steps[s.id].state === 'todo' ? 'Needs attention' : steps[s.id].state}
+                    </option>)}
+                  </select>
+                </label>
+                {steps.entities.state === 'done' && steps.entities.note && (
+                  <span className="ut-small">Profile review finished · {steps.entities.note}</span>
+                )}
+                {nextStep && nextStep !== activeTab && nextStep !== 'publish' && (
+                  <button onClick={() => setActiveTab(nextStep)}>
+                    {steps[nextStep].state === 'optional' ? 'Optional' : 'Next'} · {STEPS.find(s => s.id === nextStep)?.label} →
+                  </button>
+                )}
+              </div>
             )}
             <VersionHistory key={topic+dossier.revision+(dossier.editorial_review?.decisions?.length??0)} topic={topic} current={{...dossier,revision:undefined}} decisions={dossier.editorial_review?.decisions} revision={dossier.revision} />
 

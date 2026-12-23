@@ -486,7 +486,7 @@ function GlobalEntitiesView() {
     <div className="space-y-5">
       {failed&&<div role="alert" className="ut-error">Profiles unavailable. <button onClick={load}>Retry</button></div>}
       <a href="/admin/library/relationships">Inspect relationships and possible duplicates →</a>
-      <div className="flex gap-6 border border-border bg-ground-light/20 px-4 py-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 ut-panel">
         <div>
           <div className="font-serif text-xl text-gold">{counts.people}</div>
           <div className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary">People</div>
@@ -515,29 +515,21 @@ function GlobalEntitiesView() {
         <input
           value={nameQuery}
           onChange={e => setNameQuery(e.target.value)}
-          placeholder="Search by name..."
+          aria-label="Search profiles by name" placeholder="Search by name…"
           className="bg-ground-light border border-border px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:border-gold/40 w-48"
         />
 
-        {/* Type filter */}
-        <div className="flex gap-0 border border-border">
-          {(['all', 'people', 'institutions'] as TypeFilter[]).map(t => (
-            <button key={t} onClick={() => setTypeFilter(t)}
-              className={`font-mono text-[var(--admin-label-sm)] uppercase tracking-widest px-3 py-1.5 border-r border-border last:border-r-0 transition-colors ${typeFilter === t ? 'text-gold bg-gold/5' : 'text-text-tertiary hover:text-text-secondary'}`}>
-              {t === 'all' ? 'All' : t}
-            </button>
-          ))}
-        </div>
-
-        {/* Status filter */}
-        <div className="flex gap-0 border border-border">
-          {(['all', 'draft', 'published', 'needs_review', 'stale'] as StatusFilter[]).map(s => (
-            <button key={s} onClick={() => setStatusFilter(s)}
-              className={`font-mono text-[var(--admin-label-sm)] uppercase tracking-widest px-3 py-1.5 border-r border-border last:border-r-0 transition-colors ${statusFilter === s ? 'text-gold bg-gold/5' : 'text-text-tertiary hover:text-text-secondary'}`}>
-              {s === 'needs_review' ? 'Review' : s}
-            </button>
-          ))}
-        </div>
+        <label className="text-sm">Type
+          <select className="ml-2 ut-btn" value={typeFilter} onChange={e => setTypeFilter(e.target.value as TypeFilter)}>
+            <option value="all">All profiles</option><option value="people">People</option><option value="institutions">Institutions</option>
+          </select>
+        </label>
+        <label className="text-sm">Status
+          <select className="ml-2 ut-btn" value={statusFilter} onChange={e => setStatusFilter(e.target.value as StatusFilter)}>
+            <option value="all">All states</option><option value="draft">Draft</option><option value="published">Published</option>
+            <option value="needs_review">Needs review</option><option value="stale">Stale</option>
+          </select>
+        </label>
 
         {/* Batch enrich */}
         <div className="flex items-center gap-2 ml-auto">
@@ -572,7 +564,7 @@ function GlobalEntitiesView() {
               const missing = missingPersonFields(p);
               const stale = isStale(p.last_researched_at);
               return (
-                <div className="border-b border-border/40 py-3 px-1 flex items-start gap-3 hover:bg-ground-light/10 transition-colors">
+                <div className="ut-profile-listing">
                   {/* Type badge */}
                   <span className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest border px-1.5 py-0.5 shrink-0 mt-0.5 text-gold border-gold/30 bg-gold/5">
                     Person
@@ -612,11 +604,11 @@ function GlobalEntitiesView() {
                   </div>
 
                   {/* Right: stats + enrich + link */}
-                  <div className="shrink-0 flex items-center gap-3 text-right">
+                  <div className="flex flex-wrap items-center gap-3 text-right">
                     {(p.topic_count ?? 0) > 0 && (
                       <div>
                         <div className="font-serif text-sm text-text-primary">{p.topic_count}</div>
-                        <div className="font-mono text-[var(--admin-label-xs)] text-text-tertiary">dossiers</div>
+                        <div className="font-mono text-[var(--admin-label-xs)] text-text-tertiary">articles</div>
                       </div>
                     )}
                     {(p.relationship_count ?? 0) > 0 && (
@@ -651,7 +643,7 @@ function GlobalEntitiesView() {
               const inst = e.data as InstitutionRow;
               const missing = missingInstitutionFields(inst);
               return (
-                <div className="border-b border-border/40 py-3 px-1 flex items-start gap-3 hover:bg-ground-light/10 transition-colors">
+                <div className="ut-profile-listing">
                   {/* Type badge */}
                   <span className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest border px-1.5 py-0.5 shrink-0 mt-0.5 text-sky-400 border-sky-400/30 bg-sky-400/5">
                     Inst
@@ -702,7 +694,7 @@ function GlobalEntitiesView() {
                   </div>
 
                   {/* Right: stats + enrich + link */}
-                  <div className="shrink-0 flex items-center gap-3 text-right">
+                  <div className="flex flex-wrap items-center gap-3 text-right">
                     {(inst.people_count ?? 0) > 0 && (
                       <div>
                         <div className="font-serif text-sm text-text-primary">{inst.people_count}</div>
@@ -1316,7 +1308,7 @@ function EnrichmentReviewView() {
   return (
     <div className="space-y-5">
       {/* Stats */}
-      <div className="flex gap-6 border border-border bg-ground-light/20 px-4 py-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 ut-panel">
         <div>
           <div className="font-serif text-xl text-amber-400">{staleCount}</div>
           <div className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary">Stale</div>
@@ -1358,7 +1350,7 @@ function EnrichmentReviewView() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-[280px_1fr] gap-4">
+        <div className="grid lg:grid-cols-[280px_minmax(0,1fr)] gap-4">
           {/* Queue list */}
           <div className="space-y-1 border-r border-border pr-4 overflow-y-auto max-h-[600px]">
             <p className="font-mono text-[var(--admin-label-xs)] uppercase tracking-widest text-text-tertiary mb-2">
@@ -1513,12 +1505,12 @@ function KnowledgeContent(){
         />
       }
     >
-      <div className="px-6 py-8 max-w-5xl">
+      <div className="ut-profiles px-4 sm:px-6 py-6 max-w-5xl">
         <div className="mb-6">
           <h1 className="font-serif text-2xl text-text-primary">Profiles</h1>
-          <div className="flex gap-4 my-3 text-sm">{(['entities','review','add'] as const).map(k=><button key={k} className={view===k?'underline':''} onClick={()=>setView(k)}>{{entities:'People and institutions',review:'Enrichment review',add:'Add profile'}[k]}</button>)}</div>
+          <div className="ut-tools my-3">{(['entities','review','add'] as const).map(k=><button key={k} aria-pressed={view===k} onClick={()=>setView(k)}>{{entities:'People and institutions',review:'Enrichment review',add:'Add profile'}[k]}</button>)}</div>
           <p className="font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-text-tertiary mt-1">
-            {view === 'entities' && 'Global Entities — merged people + institutions'}
+            {view === 'entities' && 'People and institutions across articles'}
             {view === 'add'      && 'Add Entities — create people, institutions & wishlist'}
             {view === 'review'   && 'Enrichment Review — approve AI-proposed updates'}
           </p>

@@ -8,11 +8,12 @@ export async function GET() {
   if (authError) return authError;
 
   const admin = createServerSupabaseClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from('promo_codes')
     .select('*')
     .order('created_at', { ascending: false });
 
+  if (error) return NextResponse.json({error:'Codes unavailable'}, {status:503});
   return NextResponse.json({ codes: data ?? [] });
 }
 
@@ -59,6 +60,8 @@ export async function PATCH(req: NextRequest) {
   const { id, active } = await req.json() as { id: string; active: boolean };
   const admin = createServerSupabaseClient();
 
-  await admin.from('promo_codes').update({ active }).eq('id', id);
+  if (!id || typeof active !== 'boolean') return NextResponse.json({error:'Invalid change'}, {status:400});
+  const {data,error} = await admin.from('promo_codes').update({active}).eq('id',id).eq('active',!active).select('id').maybeSingle();
+  if (error || !data) return NextResponse.json({error:'Code changed or unavailable'}, {status:409});
   return NextResponse.json({ ok: true });
 }

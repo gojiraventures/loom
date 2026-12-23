@@ -22,6 +22,7 @@ import {
 } from '@/lib/research/storage/jobs';
 import { dispatch } from '@/lib/research/jobs/dispatcher';
 import crypto from 'crypto';
+import { runEditorialBatch } from '../../admin/editorial/batch/store';
 
 // 300s (Pro max): the after() block runs up to 10 jobs to completion inside this
 // invocation. At 30s the function was killed mid-run, stranding jobs in 'running'
@@ -34,6 +35,8 @@ export async function POST(req: NextRequest) {
   if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+
+  after(runEditorialBatch);
 
   const staleReset = await resetStaleJobLocks().catch((err: unknown) => {
     console.error('[tick] resetStaleJobLocks failed:', err);

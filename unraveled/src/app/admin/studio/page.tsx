@@ -972,6 +972,7 @@ function SessionDetailPanel({
 // ── Kanban Column ─────────────────────────────────────────────────────────────
 
 function KanbanColumn({
+  selected,
   title,
   count,
   accent,
@@ -980,10 +981,11 @@ function KanbanColumn({
   title: string;
   count: number;
   accent?: string;
+  selected: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-w-[240px] w-60 flex-shrink-0">
+    <div className={`min-w-0 w-full lg:w-60 flex-shrink-0 ${selected ? "" : "hidden lg:block"}`}>
       <div className="flex items-center justify-between mb-2 px-0.5">
         <span className={`font-mono text-[var(--admin-label-sm)] uppercase tracking-widest ${accent ?? 'text-text-tertiary'}`}>
           {title}
@@ -1077,6 +1079,8 @@ function TickControl() {
 export default function StudioPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   type PendingProfile = {id:string; type:string; name:string};
+  const [lane, setLane] = useState("Backlog");
+  const [decisionPage, setDecisionPage] = useState(0);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionResult, setDecisionResult] = useState('');
   const [pendingEntities, setPendingEntities] = useState<{ profiles:PendingProfile[]; session_id: string; topic: string; title: string | null; count: number; since: string }[]>([]);
@@ -1299,6 +1303,8 @@ export default function StudioPage() {
       since: p.since,
     });
   }
+  const pageIndex = Math.min(decisionPage, Math.max(0, Math.ceil(needsYou.length / 8) - 1));
+  const offset = pageIndex * 8;
   needsYou.sort((a, b) => new Date(a.since).getTime() - new Date(b.since).getTime());
 
   // Auto-refresh while anything is in flight; pauses when the tab is hidden
@@ -1368,8 +1374,13 @@ export default function StudioPage() {
             <div className="px-4 py-2 border-b border-gold/20 font-mono text-[var(--admin-label-sm)] uppercase tracking-widest text-gold">
               Needs you · {needsYou.length}
             </div>
+            {needsYou.length > 8 && <div className="ut-tools p-3">
+              <button disabled={!pageIndex || decisionBusy} onClick={() => setDecisionPage(pageIndex - 1)}>Previous</button>
+              <span aria-live="polite">{offset + 1}–{Math.min(offset + 8, needsYou.length)} of {needsYou.length}</span>
+              <button disabled={offset + 8 >= needsYou.length || decisionBusy} onClick={() => setDecisionPage(pageIndex + 1)}>Next</button>
+            </div>}
             <ul>
-              {needsYou.map((n) => (
+              {needsYou.slice(offset, offset + 8).map((n) => (
                 <li key={n.key} className="p-4 border-t border-border flex flex-wrap items-center gap-3">
                   <div className="flex-1 min-w-[min(100%,16rem)]">
                     <p className="font-semibold text-sm">{n.title}</p>
@@ -1413,11 +1424,21 @@ export default function StudioPage() {
         {/* Launch Form */}
         <LaunchForm onRefresh={() => void refresh()} />
 
-        {/* Kanban Board */}
+        <label className="block lg:hidden mb-3">
+          Investigation status
+          <select className="block w-full" value={lane} onChange={e => setLane(e.target.value)}>
+            <option value="Backlog">Backlog ({backlogCol.length})</option>
+            <option value="Queued">Queued ({queuedCol.length + queuedSessions.length})</option>
+            <option value="Running">Running ({runningSessionItems.length + runningQueueItems.length})</option>
+            <option value="Needs approval">Needs approval ({approvalCol.length})</option>
+            <option value="Complete">Complete ({completeSessions.length})</option>
+            <option value="Failed">Failed ({failedItems.length})</option>
+          </select>
+        </label>
         <div className="flex gap-4 overflow-x-auto pb-6 -mx-1 px-1">
 
           {/* ── Backlog ── */}
-          <KanbanColumn title="Backlog" count={backlogCol.length}>
+          <KanbanColumn selected={lane === "Backlog"} title="Backlog" count={backlogCol.length}>
             {backlogCol.length === 0 ? <EmptySlot /> : backlogCol.map((item) => (
               <div id={"lead-"+item.id} key={item.id} className="border border-border bg-ground-light/60 rounded px-3 py-2.5">
                 <div className="text-sm text-text-primary font-medium leading-snug mb-0.5">
@@ -1455,7 +1476,7 @@ export default function StudioPage() {
           </KanbanColumn>
 
           {/* ── Queued ── */}
-          <KanbanColumn title="Queued" count={queuedCol.length + queuedSessions.length} accent="text-amber-400">
+          <KanbanColumn selected={lane === "Queued"} title="Queued" count={queuedCol.length + queuedSessions.length} accent="text-amber-400">
             {queuedCol.length === 0 && queuedSessions.length === 0 ? <EmptySlot /> : null}
             {queuedSessions.map((s) => {
               const pendingJobs = jobs.filter((j) => j.session_id === s.id && j.status === 'pending');
@@ -1499,7 +1520,7 @@ export default function StudioPage() {
           </KanbanColumn>
 
           {/* ── Running ── */}
-          <KanbanColumn
+          <KanbanColumn selected={lane === "Running"}
             title="Running"
             count={runningSessionItems.length + runningQueueItems.length}
             accent="text-sky-400"
@@ -1560,7 +1581,7 @@ export default function StudioPage() {
           </KanbanColumn>
 
           {/* ── Needs Approval ── */}
-          <KanbanColumn title="Needs Approval" count={approvalCol.length} accent="text-gold">
+          <KanbanColumn selected={lane === "Needs approval"} title="Needs Approval" count={approvalCol.length} accent="text-gold">
             {approvalCol.length === 0 ? <EmptySlot /> : approvalCol.map((session) => {
               const approvalJobs = jobs.filter(
                 (j) => j.session_id === session.id && j.status === 'awaiting_approval',
@@ -1588,7 +1609,7 @@ export default function StudioPage() {
           </KanbanColumn>
 
           {/* ── Complete (capped) ── */}
-          <KanbanColumn
+          <KanbanColumn selected={lane === "Complete"}
             title={completeSessions.length > ARCHIVE_CAP ? `Complete (${ARCHIVE_CAP}/${completeSessions.length})` : 'Complete'}
             count={completeSessions.length}
             accent="text-emerald-400"
@@ -1629,7 +1650,7 @@ export default function StudioPage() {
           </KanbanColumn>
 
           {/* ── Failed (capped) ── */}
-          <KanbanColumn
+          <KanbanColumn selected={lane === "Failed"}
             title={failedItems.length > ARCHIVE_CAP ? `Failed (${ARCHIVE_CAP}/${failedItems.length})` : 'Failed'}
             count={failedItems.length}
             accent="text-red-400"

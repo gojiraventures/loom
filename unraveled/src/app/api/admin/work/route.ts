@@ -125,7 +125,7 @@ export async function GET(req: Request) {
   const page = Number(params.get('page') ?? 1);
   if (!isQueue(key) || !Number.isSafeInteger(page) || page < 1 || page > 1000000)
     return Response.json({ error: 'Invalid queue or page' }, { status: 400 });
-  const size = params.has('preview') ? 2 : 50;
+  const size = params.has('preview') ? 1 : 50;
   const reference = params.get('reference');
   if (key === 'citations' && reference) {
     if (!/^[a-f0-9]{64}$/.test(reference)) return Response.json({ error: 'Invalid group' }, { status: 400 });

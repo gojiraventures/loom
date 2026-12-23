@@ -1,6 +1,6 @@
 'use client';
 import { EditorialTab } from '../EditorialTab';
-import { QuickDecision } from './QuickDecision';
+import { QuickDecision, requestDecision } from './QuickDecision';
 import { References } from './References';
 import { Priorities } from './Priorities';
 import { useEffect, useState } from 'react';
@@ -63,7 +63,7 @@ function Citation({ row, refresh }: { row: Row; refresh: (action: string) => voi
           Inspect DOI ↗
         </a>
       )}
-      <p className="max-h-32 overflow-y-auto">{row.claim_text}</p>
+      <p className="max-h-32 overflow-y-auto" tabIndex={0}>{row.claim_text}</p>
       <p>
         {row.resolved_title} ·{' '}
         {/^https?:\/\//i.test(row.citation_raw) ? (
@@ -80,7 +80,7 @@ function Citation({ row, refresh }: { row: Row; refresh: (action: string) => voi
       {row.reviewer_note && <p className="whitespace-pre-wrap">{row.reviewer_note}</p>}
       {!row.reviewed && (
         <textarea
-          aria-label="Evidence or reason"
+          rows={2} aria-label="Evidence or reason"
           className="border border-border rounded p-2 w-full"
           value={note}
           placeholder="Enter evidence or a reason to ignore"
@@ -102,7 +102,7 @@ function Citation({ row, refresh }: { row: Row; refresh: (action: string) => voi
             disabled={busy || (!row.reviewed && !note.trim())}
             onClick={() => save(action)}
           >
-            {action}
+            {action === 'Save evidence' ? 'Save note · keep open' : action}
           </button>
         ))}
       </div>
@@ -127,6 +127,8 @@ function List({
   filters?: string;
 }) {
   const [result, setResult] = useState<{ rows: Row[]; total: number } | null>();
+  const [cardPage, setCardPage] = useState(1);
+  const currentPage = preview ? cardPage : page;
   const [version, setVersion] = useState(0);
   const [section, title, defaultScope, action] = queues[id];
   const scope = new URLSearchParams(filters).get('range') === 'all' ? 'All reviewed citations' : defaultScope;
@@ -135,6 +137,25 @@ function List({
   const [batchNote, setBatchNote] = useState('');
   const [outcome, setOutcome] = useState('');
   const [saving, setSaving] = useState(false);
+  const profiles = !preview && (id === 'people' || id === 'institutions');
+  const eligible = (result?.rows ?? []).filter(r => r.status === 'needs_review' && r.research_state !== 'running');
+  async function draftSelected() {
+    const targets = eligible.filter(r => selected.includes(r.id));
+    if (saving || !targets.length || !confirm('Save ' + targets.length + ' selected profiles as private drafts?')) return;
+    setSaving(true);
+    const failed: string[] = [];
+    for (const r of targets) {
+      try {
+        await requestDecision('/api/admin/dossier/entities', {
+          id:r.id, expected:'needs_review', action:'draft', type:id === 'people' ? 'person' : 'institution',
+        });
+      } catch { failed.push(r.id); }
+    }
+    setSelected(failed);
+    setOutcome((targets.length - failed.length) + ' private drafts saved · ' + failed.length + ' unconfirmed.');
+    setSaving(false);
+    refresh();
+  }
   async function annotate() {
     const targets = result?.rows.filter((r) => selected.includes(r.id)) ?? [];
     if (!targets.length || !batchNote.trim() || saving) return;
@@ -172,7 +193,7 @@ function List({
   };
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/admin/work?queue=' + id + '&page=' + page + (preview ? '&preview=1' : '&' + filters), {
+    fetch('/api/admin/work?queue=' + id + '&page=' + currentPage + (preview ? '&preview=1' : '&' + filters), {
       signal: controller.signal,
       cache: 'no-store',
     })
@@ -180,14 +201,19 @@ function List({
         if (!r.ok) throw Error();
         const data = await r.json();
         if (!Array.isArray(data.rows) || !Number.isInteger(data.total)) throw Error();
-        if (!controller.signal.aborted) setResult(data);
+        if (controller.signal.aborted) return;
+        if (preview && cardPage > Math.max(1,data.total)) {
+          setCardPage(Math.max(1,data.total));
+          return;
+        }
+        setResult(data);
       })
       .catch(() => {
         if (!controller.signal.aborted) setResult(null);
       });
     return () => controller.abort();
-  }, [id, page, preview, version, filters]);
-  const offset = (page - 1) * 50;
+  }, [id, currentPage, cardPage, preview, version, filters]);
+  const offset = (currentPage - 1) * (preview ? 1 : 50);
   return (
     <section className="ut-tile rounded-xl bg-white border border-border p-5 min-w-0 space-y-3">
       <div className="flex flex-wrap gap-2 justify-between items-start">
@@ -199,8 +225,8 @@ function List({
         </div>
         {result && (
           <a href={link()} className="text-xs font-medium rounded-full bg-ground-light px-3 py-1">
-            {['Open', 'Active', 'Matching', 'Completed'][section]} {result.total.toLocaleString()} · showing{' '}
-            {result.rows.length ? offset + 1 + '–' + (offset + result.rows.length) : 0}
+            {['Open', 'Active', 'Matching', 'Completed'][section]} {result.total.toLocaleString()}
+            {!preview && result.rows.length > 0 && ' · showing ' + (offset + 1) + '–' + (offset + result.rows.length)}
           </a>
         )}
       </div>
@@ -238,6 +264,11 @@ function List({
             const date = r.reviewed_at || r.published_at || r.updated_at || r.created_at;
             return (
               <article key={r.id || r.topic} className="border-t border-border pt-3 text-sm break-words">
+                {profiles && eligible.includes(r) && <label className="ut-small flex gap-2 mb-1">
+                  <input type="checkbox" checked={selected.includes(r.id)} disabled={saving}
+                    onChange={e => setSelected(e.target.checked ? [...selected,r.id] : selected.filter(k => k !== r.id))}/>
+                  Select for draft
+                </label>}
                 {preview && id === 'citations' ? (
                   <Citation row={r} refresh={action => {
                     setOutcome(action === 'Save evidence' ? 'Evidence saved. Issue remains open.' : 'Decision saved. Issue closed.');
@@ -287,10 +318,10 @@ function List({
                         .join(' · ')}
                     </p>
                     {section === 0 ? (
-                      <QuickDecision kind={id} row={r} href={destination(r)} done={message => {
+                      <fieldset className="min-w-0" disabled={saving || selected.length > 0}><QuickDecision kind={id} row={r} href={destination(r)} done={message => {
                         setOutcome(message);
                         refresh();
-                      }} />
+                      }} /></fieldset>
                     ) : !preview && (
                       <div className="my-3 space-y-2">
                         <p>
@@ -319,6 +350,13 @@ function List({
               </article>
             );
           })}
+          {preview && result.total > 1 && (
+            <nav className="ut-tools" aria-label={title + ' records'}>
+              <button disabled={cardPage === 1} onClick={() => {setResult(undefined); setCardPage(cardPage - 1)}}>Previous</button>
+              <span className="ut-small">{cardPage} of {result.total.toLocaleString()}</span>
+              <button disabled={cardPage >= result.total} onClick={() => {setResult(undefined); setCardPage(cardPage + 1)}}>Next</button>
+            </nav>
+          )}
           {!preview && (
             <nav className="flex gap-3">
               {page > 1 && (
@@ -411,9 +449,7 @@ export function WorkPage() {
       }
     >
       <div className="max-w-4xl mx-auto py-8 px-5 space-y-5">
-        <a className="text-sm" href="/admin/command-center">
-          Today / {sections[queues[key][0]]}
-        </a>
+        {path === '/admin/work' && <a className="text-sm" href="/admin/command-center">← Today</a>}
         <h1 className="font-semibold text-2xl">
           {graph ? 'Entity and relationship review' : queues[key][1]}
         </h1>
