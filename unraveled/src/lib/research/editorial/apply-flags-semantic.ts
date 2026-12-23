@@ -81,35 +81,45 @@ async function openaiEdit(system: string, user: string): Promise<string> {
 }
 
 /**
- * Detects UNAMBIGUOUS editor meta-commentary at the START of a field (anchored,
- * so it never matches a phrase buried in legitimate prose). These openings do not
- * occur in real article text, so they are safe to treat as a leak.
+ * Detects editor meta-commentary the model leaks instead of returning only the
+ * field. These signals ("the correction", "no change is needed", "in the current
+ * text", "corrected text:", "looking at the correction…") do not occur in the
+ * OPENING of real article prose (cultural/religious perspectives, findings,
+ * jaw-drop layers), so finding one in the first ~280 chars marks a leak. Tested
+ * against the real forms seen in production (prefix, suffix-after-blank-line, and
+ * triple-quote–wrapped, incl. multi-paragraph commentary).
  */
-export const COMMENTARY_RE = /^\s*("{3}\s*)?(the correction (is already|asks me|has been|does not)|here'?s?( is)? the (corrected|field|updated|revised)|the (corrected|revised|updated) (field|text|version)|the field (unchanged|is already|already contains|already reads|already says)|the (text|sentence) already (says|reads|contains)|i have (left|kept|not changed|made no|corrected|revised)|i've (left|kept|corrected|revised)|no changes? (are|is|were) needed)/i;
+export const COMMENTARY_RE = /(\bno changes?\s+(is|are|were)\s+(needed|necessary|required)\b|\bthe (requested )?correction\b|\bin the current text\b|\bthe field already (reads|contains|says)\b|\bthe (text|sentence) already (says|reads|begins|contains)\b|\blooking at (the|this|these|my|your)?\s*(correction|corrections|field|text|edit)\b|\bcorrected text\s*:|here'?s?( is)? the (corrected|field|updated|revised)\b|\bi have (left|kept|not changed|made no) )/i;
 
 /**
- * Remove leaked editor commentary from a field. The commentary always sits at the
- * very start; the real content follows after the first blank line (sometimes with
- * a triple-quote wrapper the model echoed) or after a "…unchanged:" style marker.
+ * Remove leaked editor commentary from a field. The commentary sits at the start;
+ * the real content is either wrapped in a triple-quote block the model echoed, or
+ * follows the first blank line, or (single-line) follows a "lead-in:" colon.
  * Returns null if nothing but commentary is left (so it is never written).
  */
 export function sanitizeEdit(raw: string | null): string | null {
   if (!raw) return null;
   let t = raw.trim().replace(/^```[a-z]*\s*/i, '').replace(/\s*```$/i, '').trim();
-  if (COMMENTARY_RE.test(t)) {
-    const nl = t.indexOf('\n\n');
-    if (nl !== -1 && nl < 1400) {
-      t = t.slice(nl + 2).trim(); // real content starts after the blank line
+  // Only treat it as a leak when the signal is in the OPENING, so a stray later
+  // mention can never truncate real content.
+  if (COMMENTARY_RE.test(t.slice(0, 280))) {
+    const q = t.match(/"{3}\s*([\s\S]*?)\s*"{3}/); // model echoed the field in triple quotes
+    if (q && q[1].trim().length > 20) {
+      t = q[1].trim();
     } else {
-      // No blank line: the commentary is a single lead-in clause ending in a colon.
-      const m = t.match(/^[^:\n]{0,200}:\s+/);
-      if (m) t = t.slice(m[0].length).trim();
+      const nl = t.indexOf('\n\n');
+      if (nl !== -1) {
+        t = t.slice(nl + 2).trim(); // real content starts after the commentary paragraph
+      } else {
+        const m = t.match(/^[^:\n]{0,200}:\s+/); // single-line "lead-in: content"
+        if (m) t = t.slice(m[0].length).trim();
+      }
     }
   }
   // Strip a wrapping triple-quote block and stray edge quotes.
   t = t.replace(/^\s*"{3}\s*/, '').replace(/\s*"{3}\s*$/, '').trim().replace(/^["']+|["']+$/g, '').trim();
   if (!t) return null;
-  if (COMMENTARY_RE.test(t)) return null; // still commentary after stripping -> reject
+  if (COMMENTARY_RE.test(t.slice(0, 280))) return null; // still commentary after stripping -> reject
   return t;
 }
 
@@ -212,7 +222,7 @@ function repairNode(node: unknown): number {
   if (Array.isArray(node)) {
     for (let i = 0; i < node.length; i++) {
       if (typeof node[i] === 'string') {
-        if (COMMENTARY_RE.test((node[i] as string).slice(0, 600))) {
+        if (COMMENTARY_RE.test((node[i] as string).slice(0, 280))) {
           const s = sanitizeEdit(node[i] as string);
           if (s && s !== node[i]) { node[i] = s; fixed++; }
         }
@@ -222,7 +232,7 @@ function repairNode(node: unknown): number {
     const obj = node as Record<string, unknown>;
     for (const k of Object.keys(obj)) {
       if (typeof obj[k] === 'string') {
-        if (COMMENTARY_RE.test((obj[k] as string).slice(0, 600))) {
+        if (COMMENTARY_RE.test((obj[k] as string).slice(0, 280))) {
           const s = sanitizeEdit(obj[k] as string);
           if (s && s !== obj[k]) { obj[k] = s; fixed++; }
         }
