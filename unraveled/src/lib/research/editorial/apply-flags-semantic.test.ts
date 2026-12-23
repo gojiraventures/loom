@@ -31,15 +31,24 @@ describe('resolvePath — matches the flag section paths', () => {
 });
 
 describe('acceptable — size guard against runaway rewrites', () => {
-  const orig = 'x'.repeat(200);
-  it('accepts a similar-length edit', () => {
-    expect(acceptable(orig, 'y'.repeat(190))).toBe(true);
-    expect(acceptable(orig, 'y'.repeat(300))).toBe(true);
+  const longField = 'x'.repeat(400); // >= 300 -> ratio band
+  it('accepts a similar-length edit on a long field', () => {
+    expect(acceptable(longField, 'y'.repeat(380))).toBe(true);
+    expect(acceptable(longField, 'y'.repeat(600))).toBe(true);
   });
-  it('rejects empty, truncated, or ballooned output', () => {
-    expect(acceptable(orig, null)).toBe(false);
-    expect(acceptable(orig, '')).toBe(false);
-    expect(acceptable(orig, 'y'.repeat(50))).toBe(false);   // < 0.5x
-    expect(acceptable(orig, 'y'.repeat(400))).toBe(false);  // > 1.8x
+  it('rejects empty, truncated, or ballooned long-field output', () => {
+    expect(acceptable(longField, null)).toBe(false);
+    expect(acceptable(longField, '')).toBe(false);
+    expect(acceptable(longField, 'y'.repeat(100))).toBe(false); // < 0.5x
+    expect(acceptable(longField, 'y'.repeat(800))).toBe(false); // > 1.8x
+  });
+
+  const shortField = 'A short cultural perspective.'; // < 300 -> absolute delta
+  it('allows a proportionally large but absolutely small change on a short field', () => {
+    expect(acceptable(shortField, shortField + ' One corrected clause added here.')).toBe(true);
+  });
+  it('still rejects empty or a runaway balloon on a short field', () => {
+    expect(acceptable(shortField, '')).toBe(false);
+    expect(acceptable(shortField, 'y'.repeat(400))).toBe(false); // way over orig+240
   });
 });

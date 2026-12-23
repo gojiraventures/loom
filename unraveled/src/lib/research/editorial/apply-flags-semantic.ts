@@ -98,6 +98,10 @@ async function editField(fieldText: string, flags: Flag[]): Promise<string | nul
  *  runaway rewrite or truncation). */
 export function acceptable(orig: string, edited: string | null): edited is string {
   if (!edited || !edited.trim()) return false;
+  // Short fields (cultural perspectives, findings) legitimately change length a
+  // lot proportionally, so guard them on an ABSOLUTE delta; long prose fields use
+  // a ratio band to catch runaway rewrites/truncation.
+  if (orig.length < 300) return edited.length >= 10 && edited.length <= orig.length + 240;
   const ratio = edited.length / Math.max(1, orig.length);
   return ratio >= 0.5 && ratio <= 1.8;
 }
@@ -126,14 +130,17 @@ export async function applyFlagsSemantic(supabase: SupabaseClient, topic: string
   // keeps an article to a single round-trip instead of N sequential model calls,
   // so a run stays well under the 300s function cap.
   const resolvedIds = new Set<string>();
+  const dismissedIds = new Set<string>(); // flags whose field no longer exists
   const edits = await Promise.all([...bySection.entries()].map(async ([section, sectionFlags]) => {
     const pk = resolvePath(synth, section);
     const cur = pk ? pk.parent[pk.key] : undefined;
-    if (typeof cur !== 'string') return { section, sectionFlags, ok: false as const, reason: 'field missing/not text' };
+    // Field is gone (stale section path) — the issue can't exist in text that
+    // doesn't exist, so dismiss rather than leave it pending forever.
+    if (typeof cur !== 'string') return { section, sectionFlags, ok: false as const, dismiss: true, reason: 'field missing/not text' };
     let edited: string | null;
     try { edited = await editField(cur, sectionFlags); }
-    catch (err) { return { section, sectionFlags, ok: false as const, reason: err instanceof Error ? err.message : String(err) }; }
-    if (!acceptable(cur, edited)) return { section, sectionFlags, ok: false as const, reason: 'edit rejected by size guard' };
+    catch (err) { return { section, sectionFlags, ok: false as const, dismiss: false, reason: err instanceof Error ? err.message : String(err) }; }
+    if (!acceptable(cur, edited)) return { section, sectionFlags, ok: false as const, dismiss: false, reason: 'edit rejected by size guard' };
     return { section, sectionFlags, ok: true as const, pk: pk!, edited };
   }));
 
@@ -145,14 +152,16 @@ export async function applyFlagsSemantic(supabase: SupabaseClient, topic: string
     } else {
       out.skipped += e.sectionFlags.length;
       out.errors.push(`${e.section}: ${e.reason}`);
+      if (e.dismiss) for (const f of e.sectionFlags) dismissedIds.add(f.id);
     }
   }
 
-  if (resolvedIds.size === 0) return out;
+  if (resolvedIds.size === 0 && dismissedIds.size === 0) return out;
 
   const now = new Date().toISOString();
   for (const f of flags) {
     if (resolvedIds.has(f.id)) { f.status = 'resolved'; f.resolved_at = now; f.resolved_by = 'semantic-apply'; }
+    else if (dismissedIds.has(f.id)) { f.status = 'dismissed'; f.resolved_at = now; f.resolved_by = 'semantic-apply-nofield'; }
   }
   out.applied = resolvedIds.size;
 
