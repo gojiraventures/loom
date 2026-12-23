@@ -1,18 +1,20 @@
 /**
  * OpenAI image generation — hero/social fallback.
  *
- * Default model is dall-e-3 because it works on any OpenAI account; the newer
- * gpt-image-1 / GPT-Image-2.6 models require OpenAI ORG VERIFICATION and return
- * "model does not exist" otherwise. Set OPENAI_IMAGE_MODEL to a gpt-image id once
- * the org is verified for higher fidelity; if that model is rejected we fall back
- * to dall-e-3 automatically so generation never dies on a model-access error.
+ * Default model is gpt-image-2.5-sunburst (the high-fidelity GPT Image model per
+ * the OpenAI docs). GPT Image models require OpenAI API ORGANIZATION VERIFICATION
+ * (developer console) and return "model does not exist" until the org is verified
+ * — so if the configured model is rejected we automatically fall back to dall-e-3,
+ * which works on any account. Override with OPENAI_IMAGE_MODEL (e.g. a
+ * gpt-image-2.6 variant, or dall-e-3 to force the unverified-safe path).
  *
- * Auth: OPENAI_API_KEY. Param shape differs by family: gpt-image-* returns base64
- * natively (no response_format), dall-e-* needs response_format: b64_json.
+ * Auth: OPENAI_API_KEY. The /v1/images/generations endpoint returns base64 in
+ * data[0].b64_json (gpt-image) or a URL we download (dall-e); no response_format
+ * is sent (gpt-image rejects it).
  */
 
 const API_KEY = process.env.OPENAI_API_KEY;
-const MODEL = process.env.OPENAI_IMAGE_MODEL ?? 'dall-e-3';
+const MODEL = process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-2.5-sunburst';
 const FALLBACK_MODEL = 'dall-e-3';
 
 export interface OpenAIImageResult {

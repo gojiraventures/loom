@@ -51,7 +51,7 @@ export async function generateHeroImage(
 
 export const BACKEND_META: Record<ImageBackend, { source: string; vendor: string; author: string }> = {
   gemini: { source: 'gemini_generated', vendor: 'Google Gemini', author: 'Gemini 3 Pro Image / Google' },
-  openai: { source: 'openai_generated', vendor: 'OpenAI', author: `OpenAI ${process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-1'}` },
+  openai: { source: 'openai_generated', vendor: 'OpenAI', author: `OpenAI ${process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-2.5-sunburst'}` },
   grok: { source: 'grok_generated', vendor: 'xAI Grok Imagine', author: 'Grok Imagine / xAI' },
 };
 
