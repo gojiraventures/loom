@@ -76,6 +76,31 @@ type EntityType = 'person' | 'institution';
 // Matches the server: a run older than this was killed mid-flight.
 const RESEARCH_STALE_MS = 6 * 60 * 1000;
 
+/** Downscale a reference image in the browser so its base64 payload stays well
+ *  under the serverless request-body limit (a pasted/screenshot image is often
+ *  several MB -> 413 "Request Entity Too Large"). It only guides composition, so
+ *  1024px JPEG is plenty. Falls back to the original on any failure. */
+function downscaleReferenceImage(dataUrl: string, maxDim = 1024, quality = 0.85): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(dataUrl); return; }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      } catch { resolve(dataUrl); }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 function researchPhase(e: EntityRecord, now: number): 'running' | 'failed' | null {
   if (e.research_state === 'failed') return 'failed';
   if (e.research_state !== 'running') return null;
@@ -1056,7 +1081,15 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
           referenceImage: heroReference?.dataUrl,
         }),
       });
-      const data = await res.json() as { generated?: number; errors?: string[]; error?: string };
+      const raw = await res.text();
+      let data: { generated?: number; errors?: string[]; error?: string };
+      try { data = JSON.parse(raw) as typeof data; }
+      catch {
+        // Non-JSON body (e.g. a 413 "Request Entity Too Large" or a gateway page).
+        throw new Error(res.status === 413
+          ? 'Reference image too large for the request. Try a smaller image.'
+          : `Server returned ${res.status}: ${raw.slice(0, 120)}`);
+      }
       if (!res.ok) throw new Error(data.error ?? 'Unknown error');
       setGenerateMsg(data.errors?.length ? `Generated ${data.generated}/4 — errors: ${data.errors.join(' | ')}` : `Generated ${data.generated}/4 AI hero images`);
       reloadImages();
@@ -1884,7 +1917,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                         if (!f) return; // no image on the clipboard → let the normal text paste happen
                         e.preventDefault();
                         const r = new FileReader();
-                        r.onload = () => setHeroReference({ dataUrl: String(r.result), name: f.name || 'pasted image' });
+                        r.onload = async () => setHeroReference({ dataUrl: await downscaleReferenceImage(String(r.result)), name: f.name || 'pasted image' });
                         r.readAsDataURL(f);
                       }}
                       placeholder="Keywords to influence subject/mood — or paste an image here as a reference"
@@ -1902,7 +1935,7 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
                           const f = e.target.files?.[0];
                           if (!f) return;
                           const r = new FileReader();
-                          r.onload = () => setHeroReference({ dataUrl: String(r.result), name: f.name });
+                          r.onload = async () => setHeroReference({ dataUrl: await downscaleReferenceImage(String(r.result)), name: f.name });
                           r.readAsDataURL(f);
                         }}
                       />
