@@ -80,24 +80,36 @@ async function openaiEdit(system: string, user: string): Promise<string> {
   return (d.choices?.[0]?.message?.content ?? '').trim();
 }
 
-/** Detects editor meta-commentary that must never be written into content. */
-export const COMMENTARY_RE = /(here is the (corrected|field|updated|revised)|here'?s the (corrected|field|updated|revised)|the correction is already|the field (unchanged|is already)|i have (corrected|revised|left|kept|made)|i've (corrected|revised|left|kept)|no changes? (were )?(needed|necessary|required)|as requested,|corrected field text|below is the)/i;
+/**
+ * Detects UNAMBIGUOUS editor meta-commentary at the START of a field (anchored,
+ * so it never matches a phrase buried in legitimate prose). These openings do not
+ * occur in real article text, so they are safe to treat as a leak.
+ */
+export const COMMENTARY_RE = /^\s*("{3}\s*)?(the correction (is already|asks me|has been|does not)|here'?s?( is)? the (corrected|field|updated|revised)|the (corrected|revised|updated) (field|text|version)|the field (unchanged|is already|already contains|already reads|already says)|the (text|sentence) already (says|reads|contains)|i have (left|kept|not changed|made no|corrected|revised)|i've (left|kept|corrected|revised)|no changes? (are|is|were) needed)/i;
 
 /**
- * Strip any leading editor preamble (e.g. "Here is the field unchanged:") so the
- * model's commentary never lands in the published field. Returns null if, after
- * stripping, the text still looks like commentary rather than content.
+ * Remove leaked editor commentary from a field. The commentary always sits at the
+ * very start; the real content follows after the first blank line (sometimes with
+ * a triple-quote wrapper the model echoed) or after a "…unchanged:" style marker.
+ * Returns null if nothing but commentary is left (so it is never written).
  */
 export function sanitizeEdit(raw: string | null): string | null {
   if (!raw) return null;
   let t = raw.trim().replace(/^```[a-z]*\s*/i, '').replace(/\s*```$/i, '').trim();
-  // Drop a lead-in sentence/clause ending in a colon where the real text follows.
-  const lead = /^[\s\S]{0,600}?\b(here is|here'?s|the corrected|corrected field|the field (unchanged|is already)|i have (left|kept|corrected|revised|made)|i've (left|kept|corrected|revised)|no changes? (were )?(needed|necessary|required)|as requested|below is)[^:]{0,80}:\s*/i;
-  const m = t.match(lead);
-  if (m) t = t.slice(m[0].length).trim();
-  t = t.replace(/^["']+|["']+$/g, '').trim();
+  if (COMMENTARY_RE.test(t)) {
+    const nl = t.indexOf('\n\n');
+    if (nl !== -1 && nl < 1400) {
+      t = t.slice(nl + 2).trim(); // real content starts after the blank line
+    } else {
+      // No blank line: the commentary is a single lead-in clause ending in a colon.
+      const m = t.match(/^[^:\n]{0,200}:\s+/);
+      if (m) t = t.slice(m[0].length).trim();
+    }
+  }
+  // Strip a wrapping triple-quote block and stray edge quotes.
+  t = t.replace(/^\s*"{3}\s*/, '').replace(/\s*"{3}\s*$/, '').trim().replace(/^["']+|["']+$/g, '').trim();
   if (!t) return null;
-  if (COMMENTARY_RE.test(t.slice(0, 160))) return null; // still commentary -> reject
+  if (COMMENTARY_RE.test(t)) return null; // still commentary after stripping -> reject
   return t;
 }
 
