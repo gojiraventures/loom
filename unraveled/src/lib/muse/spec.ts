@@ -6,7 +6,7 @@
  * Contains the auth SCHEME but never the secret value.
  */
 
-export const MUSE_SPEC_VERSION = 'muse-v5.2';
+export const MUSE_SPEC_VERSION = 'muse-v5.3';
 const BASE_URL = 'https://www.unraveledtruth.com/api/muse';
 
 export const MUSE_SPEC_MARKDOWN = `# UnraveledTruth Connector — API spec for Muse

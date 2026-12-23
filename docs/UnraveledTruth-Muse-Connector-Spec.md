@@ -54,7 +54,7 @@ Muse already posted (never content, approval, schedule, or publish state).**
 ## Endpoints
 
 ### GET /health
-Returns `{ "ok": true, "version": "muse-v5.2" }`.
+Returns `{ "ok": true, "version": "muse-v5.3" }`.
 
 ### GET /ideas?limit=20
 Ranked content ideas tied to our articles.
