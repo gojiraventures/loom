@@ -24,8 +24,8 @@ export type Engagement = {
 
 export async function recordPublishedPost(
   supabase: SupabaseClient,
-  opts: { topic: string; platform: string; contentPieceId: string; platformPostId: string; publishedAt?: string },
-): Promise<void> {
+  opts: { topic: string; platform: string; contentPieceId: string; platformPostId: string; publishedAt?: string; postUrl?: string },
+): Promise<{ inserted: boolean; error?: string }> {
   try {
     const { data: existing } = await supabase
       .from('social_published_posts')
@@ -33,19 +33,27 @@ export async function recordPublishedPost(
       .eq('platform', opts.platform)
       .eq('platform_post_id', opts.platformPostId)
       .limit(1);
-    if (existing && existing.length > 0) return;
+    if (existing && existing.length > 0) return { inserted: false };
 
+    // post_url rides along in metrics (no dedicated column); engagementScore and
+    // the generator's past-performance loop ignore non-metric keys, so it never
+    // skews learning.
     const { error } = await supabase.from('social_published_posts').insert({
       topic: opts.topic,
       platform: opts.platform,
       platform_post_id: opts.platformPostId,
       content_piece_id: opts.contentPieceId,
       published_at: opts.publishedAt ?? new Date().toISOString(),
-      metrics: {},
+      metrics: opts.postUrl ? { post_url: opts.postUrl } : {},
     });
-    if (error) console.error(`[published-posts] insert failed for ${opts.platform} ${opts.platformPostId}:`, error.message);
+    if (error) {
+      console.error(`[published-posts] insert failed for ${opts.platform} ${opts.platformPostId}:`, error.message);
+      return { inserted: false, error: error.message };
+    }
+    return { inserted: true };
   } catch (err) {
     console.error('[published-posts] record failed:', String(err));
+    return { inserted: false, error: String(err) };
   }
 }
 

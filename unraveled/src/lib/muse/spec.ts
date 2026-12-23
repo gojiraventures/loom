@@ -6,7 +6,7 @@
  * Contains the auth SCHEME but never the secret value.
  */
 
-export const MUSE_SPEC_VERSION = 'muse-v1';
+export const MUSE_SPEC_VERSION = 'muse-v2';
 const BASE_URL = 'https://www.unraveledtruth.com/api/muse';
 
 export const MUSE_SPEC_MARKDOWN = `# UnraveledTruth Connector — API spec for Muse
@@ -30,41 +30,66 @@ publish, or edit content inside UnraveledTruth.**
 ## Workflow
 1. \`GET /health\` — confirm the connection.
 2. \`GET /ideas\` — choose an idea (or bring your own topic).
-3. \`POST /generate\` { topic } — UnraveledTruth writes the content.
-4. \`GET /content?topic=...\` — pull copy, exact on-screen text, and source images.
-5. Render the design/video — use the source image, use ONLY the provided
+3. \`POST /generate\` { topic } — UnraveledTruth writes the content (drafts).
+4. \`GET /content?topic=...\` — pull copy, exact on-screen text, structured
+   fields, and any pre-rendered source images.
+5. Get the visual direction:
+   - still/static or carousel → \`POST /visual-brief\` { piece_id } for our exact
+     house-style image prompt + layout (when source_assets is empty);
+   - reel/short/video → \`POST /motion-brief\` { piece_id } for the storyboard;
+   - visual_treatment=type_only → NO photo; render our words as type on the house
+     background. Never invent a photo for it.
+6. Render. Use the source image / our image_prompt, use ONLY the provided
    on-screen text, invent nothing.
-6. \`POST /visual-qa\` { piece_id, asset_url } — post ONLY if it returns
-   \`pass: true\`. On fail, fix per the reasons and re-check, or skip.
-7. Schedule, post, and track analytics on your side.
+7. \`POST /visual-qa\` { piece_id, asset_url, assets?[] } — post ONLY if it
+   returns \`pass: true\`. On fail, fix per the reasons and re-check, or skip.
+8. Schedule and post on your side, then \`POST /posted\` to tell us what went out.
 
 ## Endpoints
 - \`GET /health\` → { ok, version }
 - \`GET /ideas?limit=20\` → { count, ideas:[{ topic, title, angle, article_url,
   rationale, score, suggested_channels, source }] }
-- \`POST /generate\` { topic } → { ok, topic, pieces_generated, by_platform, piece_ids }.
-  Drafts only; never touches approved/posted content. May return 429 (cooldown/cap).
+- \`POST /generate\` { topic } → { ok, topic, pieces_generated, by_platform,
+  piece_ids, facts, repetition_report }. Drafts only; never touches
+  approved/posted content. Targets ~15 pieces. On 429 (per-topic cooldown or
+  daily cap) read the \`Retry-After\` header / \`retry_after_seconds\` and wait.
 - \`GET /content?topic=&platform=&status=draft&limit=100\` → { topic, article_url,
-  count, pieces:[{ id, platform, content_type, day_offset, status, copy,
-  on_screen_text, source_assets, article_url }] }. \`on_screen_text.kind\` is
-  slides | thread | pullquote | caption — render ONLY these words. \`source_assets\`
-  are our approved images — build the visual FROM them, don't invent a subject.
+  count, pieces:[{ id, platform, content_type, format, day_offset, status, copy,
+  on_screen_text, visual_treatment, link_rule, hashtags, alt_text, fact_ids,
+  hook_fact_id, entities, data_points, source_assets, article_url }] }.
+  \`on_screen_text.kind\` is slides | thread | pullquote | caption — render ONLY
+  these words. \`visual_treatment\` is photo | type_only | chart | timeline | map
+  | split_advocate_skeptic; type_only means do NOT generate a photo.
+  \`source_assets\` (when present) are our approved rendered images — build FROM
+  them. \`link_rule\` is article_url | link_in_bio | none. \`hashtags\` is [] for
+  Facebook. Facts carry stable ids for repetition/performance tracking.
+- \`POST /visual-brief\` { piece_id } → { piece_id, visual_treatment, visual_brief }.
+  House-style art direction for a still/carousel: image_prompt, layout, palette,
+  dimensions, visual_note. Render to this. The score is never included.
 - \`POST /motion-brief\` { piece_id } → { piece_id, motion_brief }. On-demand
   shot-by-shot storyboard for a reel / motion graphic: on-screen text locked to
-  our copy, animating our source image, calm editorial motion. Use when making
-  video. The rendered video still must pass /visual-qa before posting.
-- \`POST /visual-qa\` { piece_id, asset_url | asset_base64, asset_mime? } →
-  { pass, reasons }. The gate. Post only when pass=true. Fails fabricated/wrong
-  subjects, invented or altered on-screen text, off-brand treatments, garbled AI
-  text. "When in doubt, it fails."
+  our copy, animating our source image, calm editorial motion. The rendered video
+  still must pass /visual-qa before posting.
+- \`POST /visual-qa\` { piece_id, asset_url | asset_base64, asset_mime?,
+  assets?:[{ url | base64, mime? }], revision? } → { pass, reasons, piece_id,
+  revision, asset_hash, assets_reviewed }. The gate. Pass \`assets[]\` for the
+  other slides of a carousel or keyframes of a video — any one failing fails the
+  set. Post only when pass=true. \`asset_hash\` binds the verdict to the exact
+  asset+revision; re-render and re-check if either changes. "When in doubt, it fails."
+- \`POST /posted\` { piece_id, platform, platform_post_id, url?, posted_at? } →
+  { ok, recorded, duplicate }. Record-only callback AFTER you post. Idempotent
+  (deduped on platform + post id). Feeds performance back into /ideas. This is the
+  ONLY write you make, and it records only an analytics row — never content,
+  approval, schedule, or publish state.
 
 ## Brand rules when rendering
 - Editorial, restrained, photographic, quietly mysterious (National Geographic ×
   The Economist). Not flashy, meme-like, clickbait, or cartoonish.
 - On-screen words come ONLY from \`on_screen_text\`. Never add claims, stats,
-  quotes, names, or dates.
-- Depict only what the source image / article supports. No invented artifacts,
-  people, documents, or scenes. No em/en dashes in any text.
+  quotes, names, dates, or any score / number-out-of-100 / internal process term.
+- Depict only what the source image / article / image_prompt supports. No invented
+  artifacts, people, documents, or scenes. No em/en dashes in any text.
+- visual_treatment=type_only → typographic card only, never a generated photo.
 `;
 
 export function museOpenApi(): Record<string, unknown> {
@@ -94,7 +119,14 @@ export function museOpenApi(): Record<string, unknown> {
         },
         VisualQaResult: {
           type: 'object',
-          properties: { pass: { type: 'boolean' }, reasons: { type: 'array', items: { type: 'string' } } },
+          properties: {
+            pass: { type: 'boolean' },
+            reasons: { type: 'array', items: { type: 'string' } },
+            piece_id: { type: 'string' },
+            revision: { type: 'string', nullable: true },
+            asset_hash: { type: 'string', description: 'Binds the verdict to the exact asset(s)+revision' },
+            assets_reviewed: { type: 'integer' },
+          },
           required: ['pass', 'reasons'],
         },
       },
@@ -133,6 +165,13 @@ export function museOpenApi(): Record<string, unknown> {
           responses: { '200': { description: 'content', content: { 'application/json': { schema: { type: 'object', properties: { topic: { type: 'string' }, article_url: { type: 'string', nullable: true }, count: { type: 'integer' }, pieces: { type: 'array', items: { type: 'object' } } } } } } } },
         },
       },
+      '/visual-brief': {
+        post: {
+          summary: 'On-demand house-style visual brief for a still/carousel', security: bearer,
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['piece_id'], properties: { piece_id: { type: 'string' } } } } } },
+          responses: { '200': { description: 'brief', content: { 'application/json': { schema: { type: 'object', properties: { piece_id: { type: 'string' }, visual_treatment: { type: 'string', nullable: true }, visual_brief: { type: 'object' } } } } } } },
+        },
+      },
       '/motion-brief': {
         post: {
           summary: 'On-demand reel/motion storyboard for a piece', security: bearer,
@@ -142,9 +181,23 @@ export function museOpenApi(): Record<string, unknown> {
       },
       '/visual-qa': {
         post: {
-          summary: 'Check a rendered asset before posting (post only on pass)', security: bearer,
-          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['piece_id'], properties: { piece_id: { type: 'string' }, asset_url: { type: 'string' }, asset_base64: { type: 'string' }, asset_mime: { type: 'string' } } } } } },
+          summary: 'Check a rendered asset (or carousel/video set) before posting; post only on pass', security: bearer,
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['piece_id'], properties: {
+            piece_id: { type: 'string' }, asset_url: { type: 'string' }, asset_base64: { type: 'string' }, asset_mime: { type: 'string' },
+            assets: { type: 'array', items: { type: 'object', properties: { url: { type: 'string' }, base64: { type: 'string' }, mime: { type: 'string' } } }, description: 'Additional carousel slides / video keyframes' },
+            revision: { oneOf: [{ type: 'string' }, { type: 'number' }] },
+          } } } } },
           responses: { '200': { description: 'verdict', content: { 'application/json': { schema: { $ref: '#/components/schemas/VisualQaResult' } } } } },
+        },
+      },
+      '/posted': {
+        post: {
+          summary: 'Record-only callback after you post (idempotent)', security: bearer,
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['piece_id', 'platform', 'platform_post_id'], properties: {
+            piece_id: { type: 'string' }, platform: { type: 'string', enum: ['x', 'instagram', 'facebook', 'youtube', 'tiktok'] },
+            platform_post_id: { type: 'string' }, url: { type: 'string' }, posted_at: { type: 'string', format: 'date-time' },
+          } } } } },
+          responses: { '200': { description: 'recorded', content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean' }, recorded: { type: 'boolean' }, duplicate: { type: 'boolean' } } } } } }, '404': { description: 'Piece not found' } },
         },
       },
       '/spec': {

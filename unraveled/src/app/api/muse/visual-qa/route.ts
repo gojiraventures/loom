@@ -6,13 +6,16 @@
  * approved source image, and return { pass, reasons }. Muse may only post on a
  * pass. Fail-closed throughout. Read + judge only.
  */
+import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { museAuthError } from '@/lib/muse/auth';
-import { visualQa } from '@/lib/social/visual-qa';
+import { visualQa, type RenderedAsset } from '@/lib/social/visual-qa';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
+
+const MAX_ASSETS = 10;
 
 /** Flat on-screen-text string from a piece, mirroring /content's structured version. */
 function onScreenString(contentType: string, text: string, supp: Record<string, unknown> | null): string {
@@ -42,16 +45,39 @@ export async function POST(req: NextRequest) {
   const denied = museAuthError(req);
   if (denied) return denied;
 
-  let body: { piece_id?: string; asset_url?: string; asset_base64?: string; asset_mime?: string };
+  interface AssetRef { url?: string; base64?: string; mime?: string }
+  let body: {
+    piece_id?: string;
+    asset_url?: string; asset_base64?: string; asset_mime?: string;
+    assets?: AssetRef[]; // extra slides/frames of the same set
+    revision?: string | number;
+  };
   try { body = await req.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
   const pieceId = typeof body.piece_id === 'string' ? body.piece_id : '';
   if (!pieceId) return NextResponse.json({ error: 'piece_id required' }, { status: 400 });
 
-  // Resolve the rendered asset.
-  let rendered: { base64: string; mime: string } | null = null;
-  if (body.asset_base64) rendered = { base64: body.asset_base64, mime: body.asset_mime ?? 'image/png' };
-  else if (body.asset_url) rendered = await fetchImage(body.asset_url);
+  // Resolve the primary rendered asset.
+  const resolve = async (ref: AssetRef): Promise<RenderedAsset | null> =>
+    ref.base64 ? { base64: ref.base64, mime: ref.mime ?? 'image/png' } : ref.url ? await fetchImage(ref.url) : null;
+
+  const rendered = await resolve({ url: body.asset_url, base64: body.asset_base64, mime: body.asset_mime });
   if (!rendered) return NextResponse.json({ error: 'Provide a readable asset_url or asset_base64 (+asset_mime)' }, { status: 400 });
+
+  // Resolve any additional slides/frames (carousel sets, video keyframes).
+  const extra = (body.assets ?? []).slice(0, MAX_ASSETS - 1);
+  const frames: RenderedAsset[] = [];
+  for (const ref of extra) {
+    const a = await resolve(ref);
+    if (!a) return NextResponse.json({ error: 'One of assets[] was not a readable image (url or base64 + mime)' }, { status: 400 });
+    frames.push(a);
+  }
+
+  // Bind a verdict to the exact asset set + revision, so a stale asset can't
+  // reuse an old pass (Muse feedback: pass tied to piece, revision, asset hash).
+  const hash = createHash('sha256');
+  for (const a of [rendered, ...frames]) hash.update(a.base64);
+  const assetHash = hash.digest('hex').slice(0, 32);
+  const revision = body.revision != null ? String(body.revision) : null;
 
   const supabase = createServerSupabaseClient();
 
@@ -83,8 +109,15 @@ export async function POST(req: NextRequest) {
     content_type: piece.content_type as string,
     article_title: title,
     rendered,
+    frames: frames.length ? frames : undefined,
     source: source ?? undefined,
   });
 
-  return NextResponse.json(result);
+  return NextResponse.json({
+    ...result,
+    piece_id: pieceId,
+    revision,
+    asset_hash: assetHash,
+    assets_reviewed: 1 + frames.length,
+  });
 }

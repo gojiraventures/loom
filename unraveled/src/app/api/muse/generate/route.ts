@@ -29,7 +29,13 @@ export async function POST(req: NextRequest) {
   const supabase = createServerSupabaseClient();
 
   const guard = await checkGenerationGuard(supabase, topic);
-  if (!guard.allowed) return NextResponse.json({ error: guard.reason }, { status: 429 });
+  if (!guard.allowed) {
+    const headers = guard.retryAfterSeconds ? { 'Retry-After': String(guard.retryAfterSeconds) } : undefined;
+    return NextResponse.json(
+      { error: guard.reason, retry_after_seconds: guard.retryAfterSeconds },
+      { status: 429, ...(headers ? { headers } : {}) },
+    );
+  }
 
   const result = await generateSocialForTopic(supabase, topic);
   if (!result.ok) {

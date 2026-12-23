@@ -15,14 +15,22 @@ export interface VisualQaResult {
   reasons: string[];
 }
 
+export interface RenderedAsset {
+  base64: string;
+  mime: string;
+}
+
 export interface VisualQaInput {
   copy: string;
   on_screen_text: string;
   content_type: string;
   article_title: string;
-  rendered: { base64: string; mime: string };
+  rendered: RenderedAsset;
+  /** Additional frames/slides of the SAME asset set (carousel slides, video
+   *  keyframes). All are judged together; any one failing fails the set. */
+  frames?: RenderedAsset[];
   /** Our approved source image the render must stay faithful to, if we have one. */
-  source?: { base64: string; mime: string };
+  source?: RenderedAsset;
 }
 
 const SYSTEM = `You are an independent accuracy-and-brand reviewer for UnraveledTruth, a serious research publication on mythology, archaeology and ancient history. You are shown a social image/frame produced by an EXTERNAL tool from our brief. Your only job: decide if it is safe to publish.
@@ -69,6 +77,14 @@ export async function visualQa(input: VisualQaInput): Promise<VisualQaResult> {
     } as unknown as Record<string, unknown>,
   });
 
+  const renderedAssets = [input.rendered, ...(input.frames ?? [])];
+  const multi = renderedAssets.length > 1;
+  const reviewLine = input.source
+    ? `The FIRST image is our approved SOURCE (stay faithful to its subject). The ${multi ? `remaining ${renderedAssets.length} images are the rendered slides/frames` : 'SECOND image is the rendered asset'} to review.`
+    : multi
+      ? `The ${renderedAssets.length} images are the rendered slides/frames to review as one set.`
+      : 'The image is the rendered asset to review.';
+
   const prompt = `CONTENT TYPE: ${input.content_type}
 ARTICLE: ${input.article_title}
 
@@ -78,12 +94,12 @@ VETTED COPY (the only approved words; on-screen text must come from here):
 EXACT ON-SCREEN TEXT the visual should carry (verbatim; nothing added):
 """${input.on_screen_text}"""
 
-${input.source ? 'The FIRST image is our approved SOURCE (stay faithful to its subject). The SECOND image is the rendered asset to review.' : 'The image is the rendered asset to review.'}
+${reviewLine}${multi ? ' If ANY slide/frame is fabricated, wrong, off-brand, or carries text not in the copy, FAIL the whole set.' : ''}
 Judge strictly per your rules and return the JSON verdict.`;
 
   const parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] = [];
   if (input.source) parts.push({ inlineData: { mimeType: input.source.mime, data: input.source.base64 } });
-  parts.push({ inlineData: { mimeType: input.rendered.mime, data: input.rendered.base64 } });
+  for (const a of renderedAssets) parts.push({ inlineData: { mimeType: a.mime, data: a.base64 } });
   parts.push({ text: prompt });
 
   try {

@@ -19,6 +19,8 @@ export interface GuardConfig {
 export interface GuardResult {
   allowed: boolean;
   reason?: string;
+  /** Seconds to wait before retrying, for a Retry-After header on the 429. */
+  retryAfterSeconds?: number;
 }
 
 export async function checkGenerationGuard(
@@ -37,8 +39,16 @@ export async function checkGenerationGuard(
     .order('created_at', { ascending: false })
     .limit(1);
   const last = latest?.[0]?.created_at as string | undefined;
-  if (last && Date.now() - Date.parse(last) < cooldownMinutes * 60_000) {
-    return { allowed: false, reason: `This topic was generated less than ${cooldownMinutes} minutes ago; cooldown active.` };
+  if (last) {
+    const elapsedMs = Date.now() - Date.parse(last);
+    const cooldownMs = cooldownMinutes * 60_000;
+    if (elapsedMs < cooldownMs) {
+      return {
+        allowed: false,
+        reason: `This topic was generated less than ${cooldownMinutes} minutes ago; cooldown active.`,
+        retryAfterSeconds: Math.ceil((cooldownMs - elapsedMs) / 1000),
+      };
+    }
   }
 
   // Daily cap — distinct topics with pieces created since UTC midnight.
@@ -50,7 +60,14 @@ export async function checkGenerationGuard(
     .gte('created_at', startOfDay.toISOString());
   const topics = new Set((today ?? []).map((r) => r.topic as string));
   if (!topics.has(topic) && topics.size >= dailyCap) {
-    return { allowed: false, reason: `Daily generation cap reached (${dailyCap} topics today).` };
+    // Retry after UTC midnight when the daily window resets.
+    const tomorrow = new Date();
+    tomorrow.setUTCHours(24, 0, 0, 0);
+    return {
+      allowed: false,
+      reason: `Daily generation cap reached (${dailyCap} topics today).`,
+      retryAfterSeconds: Math.ceil((tomorrow.getTime() - Date.now()) / 1000),
+    };
   }
 
   return { allowed: true };
