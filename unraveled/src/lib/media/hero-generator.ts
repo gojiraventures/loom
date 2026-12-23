@@ -27,7 +27,7 @@ export async function generateHeroImage(
   };
   const gen: Record<ImageBackend, () => Promise<{ buffer: Buffer; mimeType: string }>> = {
     gemini: () => generateGeminiImage(prompt, reference),
-    openai: () => generateOpenAIImage(prompt),
+    openai: () => generateOpenAIImage(prompt, reference),
     grok: async () => ({ buffer: (await generateGrokImage(prompt)).buffer, mimeType: 'image/png' }),
   };
   const order = (process.env.HERO_IMAGE_BACKENDS ?? 'gemini,openai,grok')
@@ -117,7 +117,7 @@ export async function generateHeroesForTopic(
           topic,
           source: BACKEND_META[img.backend].source,
           search_query: heroPrompt.type,
-          title: `${heroPrompt.label} — AI Hero${reference && img.backend === 'gemini' ? ' (ref)' : ''}`,
+          title: `${heroPrompt.label} — AI Hero${reference && (img.backend === 'gemini' || img.backend === 'openai') ? ' (ref)' : ''}`,
           description: heroPrompt.prompt,
           image_url: publicUrl, thumbnail_url: publicUrl, source_page_url: null,
           license: 'AI Generated', license_url: null,
