@@ -7,6 +7,16 @@
  * untouched). Extracted from the admin route so the admin route AND the Muse
  * connector's /generate call the exact same vetted path — neither duplicates it.
  *
+ * Structural rules (from Muse's operator feedback on the first pack):
+ *   - target 14-16 pieces, not 22 — fewer, more varied, no filler;
+ *   - carousels capped at 7 slides;
+ *   - NO score / machinery language in public copy (the old `score_reveal`
+ *     piece is gone);
+ *   - a fact budget + hook-uniqueness brief, enforced after generation by a
+ *     deterministic near-duplicate drop + a repetition report;
+ *   - every piece carries format, fact_ids, hook_fact_id, hashtags, link_rule,
+ *     alt_text and visual_treatment so Muse can render, dedupe and learn.
+ *
  * Returns a structured outcome; callers map it to their own HTTP response.
  */
 import Anthropic from '@anthropic-ai/sdk';
@@ -14,6 +24,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { SOCIAL_MODEL, responseText } from '@/lib/social/claude';
 import type { SynthesizedOutput } from '@/lib/research/types';
 import { engagementScore, type Engagement } from '@/lib/social/published-posts';
+import { dedupePieces, repetitionReport, type Fact, type RepetitionReport } from '@/lib/social/repetition';
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -24,6 +35,8 @@ export type GenerateOutcome =
       pieces_generated: number;
       by_platform: { x: number; instagram: number; facebook: number };
       piece_ids: string[];
+      facts: number;
+      repetition_report: RepetitionReport;
     }
   | { ok: false; status: number; error: string; raw?: string };
 
@@ -36,6 +49,7 @@ Brand voice rules that apply to ALL content:
 - Always: maintain advocate/skeptic balance; uncertainty where the research shows uncertainty
 - Treat every cultural tradition with genuine respect and analytical distance
 - PUNCTUATION: NO en dashes (–) or em dashes (—) anywhere. Use hyphens (-) sparingly or rewrite the sentence.
+- NO MACHINERY LANGUAGE in public copy, EVER: never mention a score, a number out of 100, "agents", "pipeline", "swarm", "convergence score", or any internal process. These are invisible to the audience and off-brand. Write the finding, never the machinery.
 
 MAGAZINE WRITER voice (Instagram captions, Facebook posts):
 - Senior editor register: Aeon, Nautilus, The Atlantic longform
@@ -49,6 +63,13 @@ SOCIAL WRITER voice (X/Twitter threads, short hooks):
 - Comfortable with sentence fragments for emphasis
 - Each thread post independently interesting if seen alone
 - 1–2 relevant hashtags max, often zero; emoji only when strategic
+
+REPETITION DISCIPLINE (this is a WEEK seen by overlapping followers across channels):
+- First extract the article's key facts as a numbered list (facts: f1..fn). Every piece must declare which fact ids it uses and which single fact it OPENS on.
+- A fact may appear in at most TWO pieces across the whole pack. The launch set (thread + carousel + summary on day 0) counts.
+- No two pieces may open on the same fact or the same sentence structure.
+- No named person, place, or institution may be the subject of more than three pieces.
+- Do not recycle the same phrasing across platforms. Say it once well.
 
 Return ONLY valid JSON — no markdown fences, no commentary.`;
 
@@ -103,8 +124,9 @@ function buildPrompt(output: SynthesizedOutput, url: string, pastPerformance = '
 
   const urlLen = url.length;
   const xBodyBudget = 280 - urlLen - 2;
+  const close = `The full investigation is at ${url}. We publish both sides.`;
 
-  return `Generate a full week of social media content for this UnraveledTruth research article.
+  return `Generate a focused week of social media content for this UnraveledTruth research article.
 
 ARTICLE:
 Title: ${output.title}
@@ -115,7 +137,7 @@ URL: ${url} (${urlLen} characters)
 EXECUTIVE SUMMARY:
 ${summary}
 
-TOP FINDINGS (jaw-drop layers, level = importance, 1 = highest):
+TOP FINDINGS (level = importance, 1 = highest):
 ${surprises.map((s, i) => `[${i + 1}] ${s.title}: ${s.content?.slice(0, 300) ?? ''}\nPullquote: "${s.evidence_hook ?? ''}"`).join('\n\n')}
 
 ADVOCATE CASE (strongest argument FOR convergence):
@@ -132,158 +154,106 @@ ${openQs.map((q, i) => `${i + 1}. ${q}`).join('\n')}
 
 ---
 
-⚠️  X CHARACTER LIMIT — READ CAREFULLY:
-X has a HARD 280-character limit. The article URL (${urlLen} chars) is appended with \n\n before it.
-That leaves exactly ${xBodyBudget} characters for the body text of each standalone X post.
-Count your characters. Do NOT exceed ${xBodyBudget} chars for body text. The full text_content
-(body + \n\n + URL) must be ≤ 280 chars. Violations will cause the post to be rejected.
-Thread posts (posts array): each individual post ≤ 280 chars. Only the final post includes the URL.
+STEP 1 — FACT LIST. Extract 6 to 10 key facts from the material as { "id": "f1", "text": "one canonical sentence" }. Everything below must be built from these facts and must cite the fact ids it uses.
 
-Return a JSON object with this exact structure:
+STEP 2 — THE PACK. Target 15 pieces total (never more than 16). Fewer, more varied, no filler. If the article lacks the material for a slot, omit that slot rather than padding it.
+
+Per-piece FIELDS (every piece):
+- "fact_ids": array of the fact ids this piece uses (budget: a fact may appear in at most 2 pieces across the whole pack)
+- "hook_fact_id": the single fact id the opening line is built on (no two pieces may share this)
+- "hashtags": array of 0-5 platform-appropriate hashtags. ALWAYS [] for Facebook. 0-2 for X. 3-5 for Instagram.
+- "alt_text": one plain sentence describing the intended image for accessibility (no claims, just what is depicted)
+
+⚠️  X CHARACTER LIMIT: HARD 280 chars. The URL (${urlLen} chars) is appended with \\n\\n. That leaves ${xBodyBudget} chars for body. Count characters. The full text_content (body + \\n\\n + URL) must be ≤ 280.
+
+Return a JSON object with this EXACT structure:
 
 {
+  "facts": [ { "id": "f1", "text": "..." } ],
   "x": {
     "launch_thread": {
-      "voice_profile": "social_writer",
-      "day_offset": 0,
-      "sort_order": 0,
-      "text_content": "First post of thread (max 270 chars, NO URL here — URL only in final thread post)",
+      "voice_profile": "social_writer", "day_offset": 0, "sort_order": 0,
+      "fact_ids": ["..."], "hook_fact_id": "f1", "hashtags": [], "alt_text": "...",
+      "text_content": "First post of the thread (max 260 chars, NO URL here)",
       "supplementary": {
-        "posts": ["post 1 (max 270 chars)", "post 2", "...", "final post body (max ${xBodyBudget} chars) then \\n\\n${url}"]
+        "posts": ["post 1 (≤260 chars)", "...8 to 10 posts total...", "second-to-last post holds Advocate in one line and Skeptic in one line", "FINAL post: ${close}"]
       }
     },
     "surprise_posts": [
-      {
-        "voice_profile": "social_writer",
-        "day_offset": 1,
-        "sort_order": 1,
-        "text_content": "Body text only — max ${xBodyBudget} chars — then \\n\\n${url}"
-      }
-    ],
-    "tradition_voice_posts": [
-      {
-        "voice_profile": "social_writer",
-        "day_offset": 2,
-        "sort_order": 2,
-        "text_content": "Body text only — max ${xBodyBudget} chars — then \\n\\n${url}"
-      }
+      { "voice_profile": "social_writer", "day_offset": 1, "sort_order": 1, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
+        "text_content": "One documented surprise — body ≤ ${xBodyBudget} chars — then \\n\\n${url}" }
     ],
     "debate_posts": [
-      {
-        "voice_profile": "social_writer",
-        "day_offset": 3,
-        "sort_order": 3,
-        "text_content": "Body text only — max ${xBodyBudget} chars — then \\n\\n${url}"
-      }
+      { "voice_profile": "social_writer", "day_offset": 3, "sort_order": 3, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
+        "text_content": "Advocate line. Skeptic line. Open question. Body ≤ ${xBodyBudget} chars — then \\n\\n${url}" }
     ],
     "open_question_posts": [
-      {
-        "voice_profile": "social_writer",
-        "day_offset": 4,
-        "sort_order": 4,
-        "text_content": "Body text only — max ${xBodyBudget} chars — then \\n\\n${url}"
-      }
-    ],
-    "score_reveal": {
-      "voice_profile": "social_writer",
-      "day_offset": 5,
-      "sort_order": 5,
-      "text_content": "Discuss why the convergence is or isn't higher — no raw score number — max ${xBodyBudget} chars — then \\n\\n${url}"
-    }
+      { "voice_profile": "social_writer", "day_offset": 6, "sort_order": 6, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
+        "text_content": "One genuine unresolved question — body ≤ ${xBodyBudget} chars — then \\n\\n${url}" }
+    ]
   },
   "instagram": {
     "primary_findings_carousel": {
-      "voice_profile": "magazine_writer",
-      "day_offset": 0,
-      "sort_order": 0,
-      "text_content": "Caption for the carousel (150-300 words). First line must hook — truncated at ~125 chars. End with 3-5 relevant hashtags on their own line.",
+      "voice_profile": "magazine_writer", "day_offset": 0, "sort_order": 0, "fact_ids": ["..."], "hook_fact_id": "f1", "hashtags": ["#..."], "alt_text": "...",
+      "text_content": "Caption 150-300 words. First line under 125 chars. End with 3-5 hashtags on their own line, then 'Link in bio.'",
       "supplementary": {
         "slides": [
-          { "header": "SLIDE TITLE (max 8 words)", "body": "Slide body (max 30 words)" }
+          { "header": "HOOK FACT (max 8 words)", "body": "Slide body (max 30 words)", "alt": "what this slide depicts" }
         ]
       }
     },
     "tradition_voices_carousel": {
-      "voice_profile": "magazine_writer",
-      "day_offset": 2,
-      "sort_order": 1,
-      "text_content": "Caption (150-250 words + hashtags)",
-      "supplementary": {
-        "slides": [
-          { "header": "TRADITION NAME", "body": "Key quote or perspective from that tradition (max 30 words)" }
-        ]
-      }
+      "voice_profile": "magazine_writer", "day_offset": 2, "sort_order": 1, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": ["#..."], "alt_text": "...",
+      "text_content": "Caption 150-250 words + hashtags + 'Link in bio.' Make the connection between each tradition and the topic EXPLICIT.",
+      "supplementary": { "slides": [ { "header": "TRADITION NAME", "body": "Its perspective, tied to the topic (max 30 words)", "alt": "..." } ] }
     },
     "advocate_skeptic_carousel": {
-      "voice_profile": "magazine_writer",
-      "day_offset": 3,
-      "sort_order": 2,
-      "text_content": "Caption framing the debate without declaring a winner (150-250 words + hashtags)",
-      "supplementary": {
-        "slides": [
-          { "header": "SLIDE TITLE", "body": "Slide body (max 30 words)" }
-        ]
-      }
+      "voice_profile": "magazine_writer", "day_offset": 3, "sort_order": 2, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": ["#..."], "alt_text": "...",
+      "text_content": "Caption framing the debate without a winner (150-250 words + hashtags + 'Link in bio.')",
+      "supplementary": { "slides": [ { "header": "SLIDE TITLE", "body": "Slide body (max 30 words)", "alt": "..." } ] }
     },
     "quote_cards": [
-      {
-        "voice_profile": "magazine_writer",
-        "day_offset": 1,
-        "sort_order": 3,
+      { "voice_profile": "magazine_writer", "day_offset": 1, "sort_order": 3, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": ["#..."], "alt_text": "...",
         "text_content": "The pullquote itself (max 30 words — this is what appears on the image)",
-        "supplementary": { "caption": "Short caption for this quote card post (50-100 words + hashtags)" }
-      }
+        "supplementary": { "caption": "Full caption: first line under 125 chars, 80-150 words, 3-5 hashtags, ends with 'Link in bio.'" } }
     ]
   },
   "facebook": {
     "summary_post": {
-      "voice_profile": "magazine_writer",
-      "day_offset": 0,
-      "sort_order": 0,
-      "text_content": "300-500 word summary post adapted from research summary. Include article URL. No hashtags. Invite discussion at end."
+      "voice_profile": "magazine_writer", "day_offset": 0, "sort_order": 0, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
+      "text_content": "300-450 word summary. Article URL at the end: ${url}. No hashtags. Final line is an open question."
     },
     "discussion_prompts": [
-      {
-        "voice_profile": "magazine_writer",
-        "day_offset": 1,
-        "sort_order": 1,
-        "text_content": "100-200 word discussion prompt from open questions or tension. Framed as genuine question. No hashtags."
-      }
+      { "voice_profile": "magazine_writer", "day_offset": 2, "sort_order": 1, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
+        "text_content": "150-250 word discussion prompt. One tension, one direct question to readers. No hashtags." }
     ],
     "tradition_spotlights": [
-      {
-        "voice_profile": "magazine_writer",
-        "day_offset": 2,
-        "sort_order": 2,
-        "text_content": "200-300 word deep dive into one tradition's perspective. No hashtags."
-      }
+      { "voice_profile": "magazine_writer", "day_offset": 3, "sort_order": 2, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
+        "text_content": "200-300 word spotlight on one tradition, respectful framing, named sources. No hashtags." }
     ],
     "link_shares": [
-      {
-        "voice_profile": "magazine_writer",
-        "day_offset": 4,
-        "sort_order": 3,
-        "text_content": "50-100 word post sharing article from a different angle than the summary. Include URL. No hashtags."
-      }
+      { "voice_profile": "magazine_writer", "day_offset": 6, "sort_order": 3, "fact_ids": ["..."], "hook_fact_id": "...", "hashtags": [], "alt_text": "...",
+        "text_content": "60-100 words on one quiet fact the headline coverage misses. Article URL: ${url}. No hashtags." }
     ]
   }
 }
 
-Generate ALL items. For arrays (surprise_posts, quote_cards, etc.) generate the full recommended count per the specs:
-- x.surprise_posts: 4 items, day_offsets 1,2,4,5
-- x.tradition_voice_posts: 2 items, day_offsets 2,5
-- x.debate_posts: 1 item, day_offset 3
-- x.open_question_posts: 2 items, day_offsets 4,6
-- instagram.quote_cards: 2 items, day_offsets 1,4
-- facebook.discussion_prompts: 2 items, day_offsets 1,3
-- facebook.tradition_spotlights: 1 item, day_offset 2
-- facebook.link_shares: 2 items, day_offsets 4,6
+COUNTS (omit a slot only if the article lacks material for it):
+- x.surprise_posts: 2 items (day_offsets 1, 4), a DIFFERENT fact each
+- x.debate_posts: 1 item (day 3)
+- x.open_question_posts: 1 item (day 6)
+- instagram.quote_cards: 2 items (day_offsets 1, 5)
+- facebook.discussion_prompts: 2 items (day_offsets 2, 5)
+- facebook.tradition_spotlights: 1 item (day 2)
+- facebook.link_shares: 1 item (day 6)
 
-The instagram.advocate_skeptic_carousel slides must NOT declare a winner. Present both positions with equal weight.
-The launch thread must be 10 posts. Final post must contain the URL: ${url}
-ALL standalone X posts (surprise_posts, tradition_voice_posts, debate_posts, open_question_posts, score_reveal) must end with \n\n${url}
-HARD RULE: Every X text_content (body + \n\n + URL) must be ≤ 280 characters. The URL alone is ${urlLen} chars.
-HARD RULE: No raw convergence score numbers (e.g. "42/100") in X post text.${pastPerformance}
+HARD RULES:
+- The launch thread must be 8 to 10 posts. The FINAL post must be exactly: ${close}
+- Carousels: 7 slides MAXIMUM. Slide 1 is the hook fact, middle slides are evidence beats, the last slide is the open question.
+- advocate_skeptic_carousel must NOT declare a winner; present both with equal weight.
+- Tradition voices appear ONLY in the tradition_voices_carousel, with the connection to the topic made explicit. Do NOT emit standalone tradition posts.
+- Every X text_content (body + \\n\\n + URL) must be ≤ 280 characters.
+- NO score numbers, NO "/100", NO machinery language in any copy.${pastPerformance}
 Return ONLY the JSON object.`;
 }
 
@@ -293,6 +263,12 @@ interface RawPiece {
   sort_order: number;
   text_content: string;
   supplementary?: Record<string, unknown>;
+  fact_ids?: string[];
+  hook_fact_id?: string;
+  hashtags?: string[];
+  alt_text?: string;
+  entities?: { name?: string; role?: string; significance?: string }[];
+  data_points?: Record<string, unknown>[];
 }
 
 interface DbPiece {
@@ -305,6 +281,10 @@ interface DbPiece {
   day_offset: number;
   sort_order: number;
   status: string;
+  // carried through dedupe/report; folded back into supplementary before insert
+  fact_ids?: string[];
+  hook_fact_id?: string;
+  entities?: { name?: string }[];
 }
 
 // Claude sometimes still exceeds 280. Hard-trim to fit, preserving the URL.
@@ -321,19 +301,68 @@ function enforceXLimit(text: string, limit = 280): string {
   return text.slice(0, limit).replace(/\s+\S*$/, '');
 }
 
+const MAX_SLIDES = 7;
+
+/** Deterministic format for a content type — more reliable than trusting the model. */
+export function formatFor(contentType: string): string {
+  switch (contentType) {
+    case 'launch_thread': return 'thread';
+    case 'quote_card': return 'static';
+    case 'primary_findings_carousel':
+    case 'tradition_voices_carousel':
+    case 'advocate_skeptic_carousel': return 'carousel';
+    default: return 'text_post';
+  }
+}
+
+/** How Muse should treat the visual. type_only = do NOT generate a photo. */
+export function visualTreatmentFor(platform: string, contentType: string): string {
+  if (contentType === 'debate_post') return 'split_advocate_skeptic';
+  if (contentType.endsWith('carousel') || contentType === 'launch_thread') return 'photo';
+  // Pullquotes and all plain text posts are typographic — never invent a photo.
+  return 'type_only';
+}
+
+/** Where the link goes, so Muse never guesses and never edits approved copy. */
+export function linkRuleFor(platform: string, contentType: string): string {
+  if (platform === 'instagram') return 'link_in_bio';
+  if (platform === 'facebook') {
+    return contentType === 'summary_post' || contentType === 'link_share' ? 'article_url' : 'none';
+  }
+  return 'article_url'; // x posts embed the URL
+}
+
 function normalizePieces(topic: string, generated: Record<string, unknown>): DbPiece[] {
   const pieces: DbPiece[] = [];
 
   function add(platform: string, content_type: string, raw: RawPiece) {
     let text = raw.text_content;
     if (platform === 'x') text = enforceXLimit(text);
-    let supplementary = raw.supplementary ?? null;
-    if (platform === 'x' && supplementary?.posts && Array.isArray(supplementary.posts)) {
-      supplementary = {
-        ...supplementary,
-        posts: (supplementary.posts as string[]).map((p) => enforceXLimit(p)),
-      };
+
+    let supplementary: Record<string, unknown> = { ...(raw.supplementary ?? {}) };
+    if (platform === 'x' && Array.isArray(supplementary.posts)) {
+      supplementary.posts = (supplementary.posts as string[]).map((p) => enforceXLimit(p));
     }
+    // Cap carousels at 7 slides.
+    if (Array.isArray(supplementary.slides)) {
+      supplementary.slides = (supplementary.slides as unknown[]).slice(0, MAX_SLIDES);
+    }
+
+    const hashtags = platform === 'facebook' ? [] : (raw.hashtags ?? []).slice(0, 5);
+
+    supplementary = {
+      ...supplementary,
+      format: formatFor(content_type),
+      visual_treatment: visualTreatmentFor(platform, content_type),
+      link_rule: linkRuleFor(platform, content_type),
+      hashtags,
+      alt_text: raw.alt_text ?? '',
+      fact_ids: raw.fact_ids ?? [],
+      hook_fact_id: raw.hook_fact_id ?? '',
+      ...(raw.entities ? { entities: raw.entities } : {}),
+      ...(raw.data_points ? { data_points: raw.data_points } : {}),
+    };
+
     pieces.push({
       topic,
       platform,
@@ -344,15 +373,16 @@ function normalizePieces(topic: string, generated: Record<string, unknown>): DbP
       day_offset: raw.day_offset ?? 0,
       sort_order: raw.sort_order ?? 0,
       status: 'draft',
+      fact_ids: raw.fact_ids ?? [],
+      hook_fact_id: raw.hook_fact_id ?? '',
+      entities: raw.entities,
     });
   }
 
   const x = generated.x as Record<string, unknown> | undefined;
   if (x) {
     if (x.launch_thread) add('x', 'launch_thread', x.launch_thread as RawPiece);
-    if (x.score_reveal) add('x', 'score_reveal', x.score_reveal as RawPiece);
     for (const p of (x.surprise_posts as RawPiece[] | undefined) ?? []) add('x', 'standalone_surprise', p);
-    for (const p of (x.tradition_voice_posts as RawPiece[] | undefined) ?? []) add('x', 'tradition_voice', p);
     for (const p of (x.debate_posts as RawPiece[] | undefined) ?? []) add('x', 'debate_post', p);
     for (const p of (x.open_question_posts as RawPiece[] | undefined) ?? []) add('x', 'open_question', p);
   }
@@ -374,6 +404,21 @@ function normalizePieces(topic: string, generated: Record<string, unknown>): DbP
   }
 
   return pieces;
+}
+
+/** Strip the transient dedupe/report fields; only the DB columns get inserted. */
+function toDbRow(p: DbPiece) {
+  return {
+    topic: p.topic,
+    platform: p.platform,
+    content_type: p.content_type,
+    voice_profile: p.voice_profile,
+    text_content: p.text_content,
+    supplementary: p.supplementary,
+    day_offset: p.day_offset,
+    sort_order: p.sort_order,
+    status: p.status,
+  };
 }
 
 /**
@@ -420,7 +465,14 @@ export async function generateSocialForTopic(
     return { ok: false, status: 500, error: 'Claude returned invalid JSON', raw: raw.slice(0, 500) };
   }
 
-  const pieces = normalizePieces(topic, generated);
+  const facts = (Array.isArray(generated.facts) ? generated.facts : []) as Fact[];
+  const normalized = normalizePieces(topic, generated);
+
+  // Deterministic repetition controls: drop same-platform near-duplicates, then
+  // report fact-budget / hook / entity / machinery drift for the operator.
+  const sorted = [...normalized].sort((a, b) => a.day_offset - b.day_offset || a.sort_order - b.sort_order);
+  const { kept, dropped } = dedupePieces(sorted);
+  const report = repetitionReport(kept, dropped.length);
 
   // Replace old drafts only now that new content parsed — a failed generation
   // used to leave the topic with no drafts at all.
@@ -432,7 +484,7 @@ export async function generateSocialForTopic(
 
   const { data: inserted, error: insertErr } = await supabase
     .from('social_content_pieces')
-    .insert(pieces)
+    .insert(kept.map(toDbRow))
     .select('id, platform, content_type, status');
 
   if (insertErr) return { ok: false, status: 500, error: insertErr.message };
@@ -448,5 +500,7 @@ export async function generateSocialForTopic(
       facebook: rows.filter((p) => p.platform === 'facebook').length,
     },
     piece_ids: rows.map((p) => p.id as string),
+    facts: facts.length,
+    repetition_report: report,
   };
 }

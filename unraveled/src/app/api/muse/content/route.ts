@@ -78,17 +78,30 @@ export async function GET(req: NextRequest) {
   }
 
   const shaped = (pieces ?? []).map((p) => {
-    const supp = (p.supplementary ?? null) as Record<string, unknown> | null;
+    const supp = (p.supplementary ?? {}) as Record<string, unknown>;
     const assets = (assetsByPiece.get(p.id as string) ?? []).sort((a, b) => Number(b.selected) - Number(a.selected));
+    const visualTreatment = (supp.visual_treatment as string) ?? 'type_only';
     return {
       id: p.id,
       platform: p.platform,
       content_type: p.content_type,
+      format: (supp.format as string) ?? null,
       day_offset: p.day_offset,
       status: p.status,
       copy: p.text_content,
       on_screen_text: onScreenText(p.content_type as string, (p.text_content as string) ?? '', supp),
-      source_assets: assets, // real rendered images to compose/animate FROM
+      // Structured fields so Muse can render, dedupe and learn (Muse feedback).
+      visual_treatment: visualTreatment,
+      link_rule: (supp.link_rule as string) ?? 'none',
+      hashtags: (supp.hashtags as string[]) ?? [],
+      alt_text: (supp.alt_text as string) ?? '',
+      fact_ids: (supp.fact_ids as string[]) ?? [],
+      hook_fact_id: (supp.hook_fact_id as string) ?? '',
+      entities: (supp.entities as unknown[]) ?? [],
+      data_points: (supp.data_points as unknown[]) ?? [],
+      // Real rendered images to compose/animate FROM. Empty is only legitimate
+      // when visual_treatment is type_only (do NOT invent a photo in that case).
+      source_assets: assets,
       article_url: articleUrl,
     };
   });

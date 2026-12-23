@@ -44,5 +44,7 @@ export async function POST(req: NextRequest) {
     pieces_generated: result.pieces_generated,
     by_platform: result.by_platform,
     piece_ids: result.piece_ids,
+    facts: result.facts,
+    repetition_report: result.repetition_report,
   });
 }
