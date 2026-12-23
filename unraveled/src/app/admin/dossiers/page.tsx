@@ -23,6 +23,7 @@ interface Dossier {
   slug: string | null;
   published: boolean;
   featured: boolean;
+  hero_thumb?: string | null;
   updated_at: string;
   stage?:string;
   key_traditions: string[];
@@ -207,7 +208,16 @@ export default function DossiersListPage() {
 
                 return (
                   <article key={d.topic} className="ut-panel flex flex-wrap items-center gap-3">
-                    <div className="flex-1 min-w-[min(100%,16rem)]">
+                    {d.hero_thumb ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={d.hero_thumb} alt="" width={44} height={44}
+                        style={{ width: 44, height: 44, flex: '0 0 auto', objectFit: 'cover', borderRadius: 3, background: 'var(--color-ground-light)' }}
+                      />
+                    ) : (
+                      <div style={{ width: 44, height: 44, flex: '0 0 auto', borderRadius: 3, background: 'var(--color-ground-light)' }} aria-hidden />
+                    )}
+                    <div className="flex-1 min-w-[min(100%,12rem)]">
                       <Link className="font-semibold" href={`/admin/editorial/articles/${encodeURIComponent(d.topic)}`}>
                         {d.title}
                       </Link>

@@ -35,6 +35,10 @@
     {
       "path": "/api/cron/content-audit",
       "schedule": "30 3 * * *"
+    },
+    {
+      "path": "/api/cron/citation-health",
+      "schedule": "0 5 * * *"
     }
   ]
 }
