@@ -25,13 +25,10 @@ export function isOpenAIImageAvailable(): boolean {
 }
 
 function buildBody(model: string, prompt: string): Record<string, unknown> {
-  const isGptImage = model.startsWith('gpt-image');
-  return {
-    model, prompt, n: 1, size: '1024x1024',
-    // gpt-image-* returns b64_json by default and ERRORS if response_format is sent;
-    // dall-e-* must be asked for b64_json explicitly.
-    ...(isGptImage ? {} : { response_format: 'b64_json' }),
-  };
+  // No response_format: gpt-image-* rejects it, and the current images endpoint
+  // rejects it for dall-e too. We handle BOTH a returned URL and base64 below, so
+  // it's unnecessary either way.
+  return { model, prompt, n: 1, size: '1024x1024' };
 }
 
 async function callOnce(model: string, prompt: string): Promise<OpenAIImageResult> {
