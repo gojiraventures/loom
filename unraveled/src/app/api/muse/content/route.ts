@@ -107,6 +107,10 @@ export async function GET(req: NextRequest) {
       // Real rendered images to compose/animate FROM. Empty is only legitimate
       // when visual_treatment is type_only (do NOT invent a photo in that case).
       source_assets: assets,
+      // When a piece wants a photo/chart but we have no pre-rendered asset yet,
+      // Muse should call POST /visual-brief for our house-style prompt and render
+      // to it (then pass /visual-qa). type_only pieces never need this.
+      needs_visual_brief: assets.length === 0 && (visualTreatment === 'photo' || visualTreatment === 'chart'),
       article_url: articleUrl,
     };
   });

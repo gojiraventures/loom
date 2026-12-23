@@ -56,21 +56,22 @@ describe('cleanHashtags — myth-framing hygiene', () => {
 });
 
 describe('toSentenceCase — house voice, preserves proper nouns', () => {
-  const proper = new Set(['enoch', 'azazel', 'esther', 'qumran', 'tertullian']);
+  const proper = new Set(['enoch', 'azazel', 'esther', 'qumran', 'tertullian', 'ethiopia', 'watchers']);
   it('lowercases Title Case common words but keeps proper nouns and the first word', () => {
     expect(toSentenceCase('In 1 Enoch, an Angel Named Azazel Teaches Humanity to Forge Weapons', proper))
       .toBe('In 1 Enoch, an angel named Azazel teaches humanity to forge weapons');
   });
-  it('keeps numbers and proper nouns, lowercases the rest', () => {
+  it('re-capitalizes after a sentence break', () => {
     expect(toSentenceCase('Eleven Copies of Enoch at Qumran. Not One of Esther.', proper))
       .toBe('Eleven copies of Enoch at Qumran. Not one of Esther.');
   });
-  it('leaves already-sentence-case headlines untouched', () => {
+  it('fixes a stray mid-sentence capital even when the headline is mostly lowercase', () => {
+    expect(toSentenceCase('1 Enoch names the Watchers who Taught humans metalwork and enchantments', proper))
+      .toBe('1 Enoch names the Watchers who taught humans metalwork and enchantments');
+  });
+  it('leaves a clean sentence-case headline untouched (proper nouns preserved)', () => {
     const s = 'In Ethiopia, 1 Enoch was never a lost book.';
     expect(toSentenceCase(s, proper)).toBe(s);
-  });
-  it('does not touch short labels', () => {
-    expect(toSentenceCase('Given or Taken', proper)).toBe('Given or Taken');
   });
 });
 
@@ -80,9 +81,14 @@ describe('ensureHeadlineFirst', () => {
     expect(r.startsWith('Eleven copies of Enoch at Qumran. Not one of Esther.')).toBe(true);
     expect(r).toContain('Count the scrolls');
   });
-  it('leaves copy alone when it already opens with the headline', () => {
+  it('leaves copy alone when it already opens with the headline in the right case', () => {
     const copy = 'Eleven copies of Enoch at Qumran. Not one of Esther. The rest follows.';
     expect(ensureHeadlineFirst(copy, 'Eleven copies of Enoch at Qumran. Not one of Esther.')).toBe(copy);
+  });
+  it('rewrites a Title Case leading line to the sentence-cased headline', () => {
+    const copy = 'Eleven Copies Of Enoch At Qumran. The rest follows.';
+    expect(ensureHeadlineFirst(copy, 'Eleven copies of Enoch at Qumran.'))
+      .toBe('Eleven copies of Enoch at Qumran. The rest follows.');
   });
   it('is a no-op with an empty headline', () => {
     expect(ensureHeadlineFirst('body text', '')).toBe('body text');

@@ -54,7 +54,7 @@ Muse already posted (never content, approval, schedule, or publish state).**
 ## Endpoints
 
 ### GET /health
-Returns `{ "ok": true, "version": "muse-v5" }`.
+Returns `{ "ok": true, "version": "muse-v5.2" }`.
 
 ### GET /ideas?limit=20
 Ranked content ideas tied to our articles.
@@ -134,8 +134,11 @@ The generated pieces, ready to design.
 - `visual_treatment`: `photo | type_only | chart | timeline | map | split_advocate_skeptic`.
   **`type_only` means render our words as type — do NOT generate a photo.**
 - `source_assets` (when present) are our approved rendered images — **build the
-  visual from these; do not generate a different subject.** When empty and
-  `visual_treatment` is `photo`, call `POST /visual-brief` for our image prompt.
+  visual from these; do not generate a different subject.** When empty and the
+  piece carries `needs_visual_brief: true` (visual_treatment `photo`/`chart`),
+  **this is the intended path: call `POST /visual-brief` for our house-style
+  image prompt and render to it**, then pass `/visual-qa`. We do not ship stock
+  photos, so an empty `source_assets` on a photo piece is expected, not a gap.
 - `link_rule`: `article_url | link_in_bio | none`. `hashtags` is `[]` for Facebook.
 - `headline_kit`: `{ headline, supporting_line, share_trigger, click_promise }` —
   a scroll-stopper headline (true, specific, no hype) plus the sharing and

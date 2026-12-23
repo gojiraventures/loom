@@ -175,22 +175,29 @@ interface PlatformCtx {
   xBodyBudget: number;
   factsJson: string;
   doorFactId: string;
+  /** Facts assigned to each platform so the per-leg legs don't all spend the same
+   *  facts (the parallel legs can't see each other's usage). Door fact is shared
+   *  for Day 0 only. */
+  factAllocation: Record<'x' | 'instagram' | 'facebook', string[]>;
   numericFactIds: string[]; // facts tagged number / date_collision — data_viz is required when non-empty
   pastPerformance: string;
 }
 
-const COMMON_FIELDS = `Every piece object MUST include: "content_type", "voice_profile", "day_offset", "sort_order", "text_content", "fact_ids" (ids used; a fact may appear in at most 2 pieces across the whole week), "hook_fact_id" (the one fact the opening line is built on; unique per piece), "hashtags" (platform-appropriate; NEVER myth tags), "alt_text" (one plain sentence describing the intended image, no claims), "headline", "supporting_line", "share_trigger", "click_promise", and "entities" (named people/institutions it mentions, as {name, role, significance}; [] if none).`;
+const COMMON_FIELDS = `Every piece object MUST include: "content_type", "voice_profile", "day_offset", "sort_order", "text_content", "fact_ids" (ids used), "hook_fact_id" (the one fact the opening line is built on; unique per piece), "hashtags" (platform-appropriate; NEVER myth tags), "alt_text" (one plain sentence describing the intended image, no claims), "headline" (SENTENCE CASE, not Title Case), "supporting_line", "share_trigger", "click_promise", and "entities" (named people/institutions it mentions, as {name, role, significance}; [] if none).
+NESTING: put multi-part on-screen content in a "supplementary" object on the piece, NEVER crammed into text_content — carousels: "supplementary":{"slides":[{header, body, alt}]}; threads: "supplementary":{"posts":[...]}; quote cards: "supplementary":{"caption":"..."}.`;
 
 function buildPlatformPrompt(platform: 'x' | 'instagram' | 'facebook', ctx: PlatformCtx): string {
+  const leg = ctx.factAllocation[platform] ?? [];
   const head = `${articleContext(ctx.output)}
 
-KEY FACTS (use these; cite fact ids):
+KEY FACTS (full list for reference):
 ${ctx.factsJson}
-DOOR FACT id: ${ctx.doorFactId} — Day 0 pieces MUST open on the door fact.
+DOOR FACT id: ${ctx.doorFactId} — Day 0 pieces MUST open on the door fact (the ONE shared fact across platforms).
+YOUR FACTS for every NON-Day-0 piece on this platform: ${leg.length ? leg.join(', ') : '(none reserved; use any non-door fact sparingly)'}. Build your non-launch pieces from THESE fact ids only; do not lean on facts reserved to other platforms, and use each at most twice.
 ARTICLE URL: ${ctx.url}
 
 ${COMMON_FIELDS}
-Headlines: the headline is the cover and the opener. ${ctx.pastPerformance}`;
+Headlines: SENTENCE CASE always (capitalize only the first word and proper nouns; never Title Case). The headline is the cover slide 1 header and the literal first line of the caption/post. ${ctx.pastPerformance}`;
 
   if (platform === 'x') {
     return `${head}
@@ -206,13 +213,13 @@ Return ONLY the JSON.`;
   if (platform === 'instagram') {
     return `${head}
 
-Produce Instagram pieces as JSON { "pieces": [ ... ] }. Carousels: 7 slides MAX; slide 1 header = the headline (verbatim/tightened); slides are {header, body (<=30 words), alt}; slide 1 is the hook fact, last slide is the open question. Every caption (text_content) OPENS with the headline as its literal first line, is 150-300 words, ends with 3-5 hashtags then "Link in bio.". Produce EXACTLY these (omit data_viz only if there are no numeric facts):
+Produce Instagram pieces as JSON { "pieces": [ ... ] }. Carousels MUST include "supplementary":{"slides":[...]} with 7 slides MAX; each slide is {header, body (<=30 words), alt}; slide 1 header = the headline (sentence case), slide 1 is the hook fact, the last slide is the open question. The caption is "text_content": it OPENS with the headline as its literal first line, is 150-300 words, ends with 3-5 hashtags then "Link in bio.". Produce EXACTLY these (omit data_viz only if there are no numeric facts):
 1. "primary_findings_carousel", day 0, sort 0, "magazine_writer". Opens on the DOOR fact.
 2. "reel_script", day 1, sort 1, "social_writer". A 30-60s vertical reel. Include "video_beats": 6-10 beats, each { "on_screen_text": "<=140 chars, verbatim from your copy", "voiceover": "optional mood line, no new claims" }; beat 1 is the hook. text_content = the caption (100-200 words + 3-5 hashtags + "Link in bio.").
 3. "tradition_voices_carousel", day 2, sort 2, "magazine_writer". Make each tradition's connection to the topic explicit.
 4. "advocate_skeptic_carousel", day 3, sort 3, "magazine_writer". Present both at full strength, no winner.
 5. "data_viz", day 4, sort 4, "magazine_writer" — ${ctx.numericFactIds.length ? `REQUIRED: numeric/date facts exist (${ctx.numericFactIds.join(', ')}); you MUST produce this piece.` : 'ONLY if numeric/date facts exist.'} Include "data_points": [{ "label", "value", "unit", "date", "source_note" }] (numbers Muse may print, nothing else). text_content = caption explaining what the chart shows and what it does NOT prove.
-6. "quote_card", day 5, sort 5, "magazine_writer". text_content = the pullquote (<=30 words, this is the on-screen text; make it the headline). supplementary.caption = a FULL caption, 80-150 words, opening with the headline, ending with 3-5 hashtags and "Link in bio.".
+6. "quote_card", day 5, sort 5, "magazine_writer". text_content = the pullquote (<=30 words, the on-screen words; make it the headline). "supplementary":{"caption": "<FULL caption, 80-150 words, opening with the headline, ending with 3-5 hashtags and \\"Link in bio.\\">"}. The caption is REQUIRED and must be full length, not just the headline.
 Return ONLY the JSON.`;
   }
 
@@ -244,6 +251,11 @@ interface RawPiece {
   entities?: { name?: string; role?: string; significance?: string }[];
   data_points?: Record<string, unknown>[];
   video_beats?: { on_screen_text?: string; voiceover?: string }[];
+  // Defensive: the model sometimes puts these at top level instead of under
+  // supplementary; normalize lifts them in either case.
+  slides?: { header?: string; body?: string; alt?: string }[];
+  posts?: string[];
+  caption?: string;
 }
 
 /** Instagram is the heaviest leg (3 carousels + reel + data_viz + quote) and must
@@ -306,18 +318,13 @@ function collectProperNouns(output: SynthesizedOutput): Set<string> {
   return set;
 }
 
-function isTitleCase(s: string): boolean {
-  const words = s.split(/\s+/).filter((w) => /[a-zA-Z]/.test(w));
-  if (words.length < 4) return false;
-  const capped = words.filter((w) => /^[A-Z]/.test(w)).length;
-  return capped / words.length > 0.6;
-}
-
 /** Convert a Title Case headline to sentence case, preserving proper nouns and
  *  acronyms and re-capitalizing after sentence breaks. No-op if already sentence
  *  case. */
 export function toSentenceCase(headline: string, proper: Set<string>): string {
-  if (!headline || !isTitleCase(headline)) return headline;
+  if (!headline) return headline;
+  // Runs on every headline (not just obvious Title Case) so stray mid-sentence
+  // caps like "who Taught humans" get fixed; proper nouns and acronyms are kept.
   let atSentenceStart = true;
   return headline.split(/(\s+)/).map((tok) => {
     if (!/\S/.test(tok)) return tok; // whitespace: does not change sentence state
@@ -326,6 +333,7 @@ export function toSentenceCase(headline: string, proper: Set<string>): string {
     const start = atSentenceStart;
     atSentenceStart = endsSentence;
     if (!/[a-zA-Z]/.test(tok)) return tok; // number / punctuation-only token
+    if (bare === 'I') return tok;                           // standalone pronoun
     const isAcronym = /^[A-Z0-9]{2,}$/.test(bare);
     const isProper = proper.has(bare.toLowerCase());
     if (isAcronym || isProper) return tok;
@@ -405,13 +413,18 @@ export function cleanHashtags(platform: string, tags: string[] | undefined): str
   return out;
 }
 
-/** Ensure a block of copy opens with the headline as its literal first line. */
+/** Ensure a block of copy opens with the headline as its literal first line. If
+ *  it already opens with the same words (possibly in Title Case), rewrite that
+ *  leading run to the exact (sentence-cased) headline; otherwise prepend it. */
 export function ensureHeadlineFirst(copy: string, headline: string): string {
   const h = headline.trim();
   if (!h) return copy;
-  const probe = h.slice(0, 24).toLowerCase();
-  if (copy.trim().toLowerCase().startsWith(probe)) return copy;
-  return `${h}\n\n${copy.trim()}`;
+  const c = copy.trim();
+  if (c.toLowerCase().startsWith(h.toLowerCase())) {
+    // Same words, same length (case-only difference) — normalize their casing.
+    return h + c.slice(h.length);
+  }
+  return `${h}\n\n${c}`;
 }
 
 function enforceXLimit(text: string, limit = 280): string {
@@ -437,7 +450,12 @@ function normalizePlatform(
     const ct = raw.content_type;
     const headline = toSentenceCase((raw.headline ?? '').trim(), proper);
 
+    // The model sometimes nests under supplementary, sometimes puts slides/posts/
+    // caption at the top level. Accept both so carousels never lose their slides.
     let supplementary: Record<string, unknown> = { ...(raw.supplementary ?? {}) };
+    if (!supplementary.slides && Array.isArray(raw.slides)) supplementary.slides = raw.slides;
+    if (!supplementary.posts && Array.isArray(raw.posts)) supplementary.posts = raw.posts;
+    if (typeof supplementary.caption !== 'string' && typeof raw.caption === 'string') supplementary.caption = raw.caption;
 
     if (platform === 'x' && Array.isArray(supplementary.posts)) {
       supplementary.posts = (supplementary.posts as string[]).map((p) => enforceXLimit(p));
@@ -447,6 +465,11 @@ function normalizePlatform(
       // The cover slide carries the headline verbatim, never a weaker label.
       if (headline && slides[0]) slides[0] = { ...slides[0], header: headline };
       supplementary.slides = slides;
+    }
+    // Quote card: text_content is the pullquote we set to the headline, so the
+    // model's longer body must survive as the caption (don't lose it).
+    if (ct === 'quote_card' && typeof supplementary.caption !== 'string' && raw.text_content.trim().split(/\s+/).length > 12) {
+      supplementary.caption = raw.text_content;
     }
     if (typeof supplementary.caption === 'string' && headline) {
       supplementary.caption = ensureHeadlineFirst(supplementary.caption as string, headline);
@@ -571,9 +594,17 @@ export async function generateSocialForTopic(
 
   const proper = collectProperNouns(output);
   const numericFactIds = facts.filter((f) => f.pull === 'number' || f.pull === 'date_collision').map((f) => f.id);
+
+  // Allocate facts across legs so the parallel calls don't all spend the same
+  // ones (each leg is blind to the others). The door fact is shared for Day 0;
+  // the rest are dealt out, weighting Instagram (it has the most pieces).
+  const factAllocation: Record<'x' | 'instagram' | 'facebook', string[]> = { x: [], instagram: [], facebook: [] };
+  const dealOrder: ('x' | 'instagram' | 'facebook')[] = ['instagram', 'x', 'instagram', 'facebook'];
+  facts.filter((f) => f.id !== doorFactId).forEach((f, i) => factAllocation[dealOrder[i % dealOrder.length]].push(f.id));
+
   const ctx: PlatformCtx = {
     output, url, close, xBodyBudget: 280 - url.length - 2,
-    factsJson: JSON.stringify(facts), doorFactId, numericFactIds, pastPerformance,
+    factsJson: JSON.stringify(facts), doorFactId, factAllocation, numericFactIds, pastPerformance,
   };
 
   // Per-platform generation in parallel, then one retry (with a bigger token

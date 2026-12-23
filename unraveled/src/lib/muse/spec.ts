@@ -6,7 +6,7 @@
  * Contains the auth SCHEME but never the secret value.
  */
 
-export const MUSE_SPEC_VERSION = 'muse-v5.1';
+export const MUSE_SPEC_VERSION = 'muse-v5.2';
 const BASE_URL = 'https://www.unraveledtruth.com/api/muse';
 
 export const MUSE_SPEC_MARKDOWN = `# UnraveledTruth Connector — API spec for Muse
@@ -82,7 +82,10 @@ publish, or edit content inside UnraveledTruth.**
   headline. \`visual_treatment\` is photo | type_only | chart | timeline | map |
   split_advocate_skeptic; type_only means do NOT generate a photo.
   \`source_assets\` (when present) are our approved rendered images — build FROM
-  them. \`link_rule\` is article_url | link_in_bio | none. \`hashtags\` is [] for
+  them. When it is EMPTY and the piece needs a visual (\`needs_visual_brief\` is
+  true, i.e. visual_treatment photo/chart), call POST /visual-brief for our
+  house-style prompt and render to it — that is the intended path; we do not ship
+  stock photos. \`link_rule\` is article_url | link_in_bio | none. \`hashtags\` is [] for
   Facebook. \`headline_kit\` is { headline, supporting_line, share_trigger,
   click_promise } — a scroll-stopper headline (true, no hype) plus sharing/CTR
   framing. Facts carry stable ids for repetition/performance tracking.
