@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { acceptable, resolvePath } from './apply-flags-semantic';
+import { acceptable, resolvePath, sanitizeEdit } from './apply-flags-semantic';
+
+describe('sanitizeEdit — never let editor commentary into content', () => {
+  it('strips the exact "Here is the field unchanged:" leak that hit Göbekli Tepe', () => {
+    const polluted = "The correction is already present in the current text. Here is the field unchanged:\n\nSometime around 9600 BCE, hunter-gatherers quarried limestone pillars.";
+    expect(sanitizeEdit(polluted)).toBe('Sometime around 9600 BCE, hunter-gatherers quarried limestone pillars.');
+  });
+  it('strips "Here is the corrected field:" and code fences', () => {
+    expect(sanitizeEdit('```\nHere is the corrected field: The real prose stands here.\n```'))
+      .toBe('The real prose stands here.');
+  });
+  it('returns clean prose unchanged', () => {
+    const clean = 'Layer III is generally placed in the 10th millennium BCE, although radiocarbon results vary.';
+    expect(sanitizeEdit(clean)).toBe(clean);
+  });
+  it('rejects output that is pure commentary (no real content)', () => {
+    expect(sanitizeEdit('No changes were needed.')).toBeNull();
+    expect(sanitizeEdit('I have left the field unchanged as it is already correct.')).toBeNull();
+  });
+  it('returns null for empty/null', () => {
+    expect(sanitizeEdit('')).toBeNull();
+    expect(sanitizeEdit(null)).toBeNull();
+  });
+});
 
 describe('resolvePath — matches the flag section paths', () => {
   const synth = {

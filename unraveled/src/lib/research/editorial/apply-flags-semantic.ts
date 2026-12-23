@@ -80,6 +80,27 @@ async function openaiEdit(system: string, user: string): Promise<string> {
   return (d.choices?.[0]?.message?.content ?? '').trim();
 }
 
+/** Detects editor meta-commentary that must never be written into content. */
+export const COMMENTARY_RE = /(here is the (corrected|field|updated|revised)|here'?s the (corrected|field|updated|revised)|the correction is already|the field (unchanged|is already)|i have (corrected|revised|left|kept|made)|i've (corrected|revised|left|kept)|no changes? (were )?(needed|necessary|required)|as requested,|corrected field text|below is the)/i;
+
+/**
+ * Strip any leading editor preamble (e.g. "Here is the field unchanged:") so the
+ * model's commentary never lands in the published field. Returns null if, after
+ * stripping, the text still looks like commentary rather than content.
+ */
+export function sanitizeEdit(raw: string | null): string | null {
+  if (!raw) return null;
+  let t = raw.trim().replace(/^```[a-z]*\s*/i, '').replace(/\s*```$/i, '').trim();
+  // Drop a lead-in sentence/clause ending in a colon where the real text follows.
+  const lead = /^[\s\S]{0,600}?\b(here is|here'?s|the corrected|corrected field|the field (unchanged|is already)|i have (left|kept|corrected|revised|made)|i've (left|kept|corrected|revised)|no changes? (were )?(needed|necessary|required)|as requested|below is)[^:]{0,80}:\s*/i;
+  const m = t.match(lead);
+  if (m) t = t.slice(m[0].length).trim();
+  t = t.replace(/^["']+|["']+$/g, '').trim();
+  if (!t) return null;
+  if (COMMENTARY_RE.test(t.slice(0, 160))) return null; // still commentary -> reject
+  return t;
+}
+
 async function editField(fieldText: string, flags: Flag[]): Promise<string | null> {
   const user = buildUser(fieldText, flags);
   // Claude first.
@@ -89,9 +110,10 @@ async function editField(fieldText: string, flags: Flag[]): Promise<string | nul
       system: EDITOR_SYSTEM, messages: [{ role: 'user', content: user }],
     });
     const text = msg.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('').trim();
-    if (text) return text;
+    const clean = sanitizeEdit(text);
+    if (clean) return clean;
   } catch { /* fall through to OpenAI */ }
-  try { return await openaiEdit(EDITOR_SYSTEM, user); } catch { return null; }
+  try { return sanitizeEdit(await openaiEdit(EDITOR_SYSTEM, user)); } catch { return null; }
 }
 
 /** A valid edit is non-empty and within a sane size band of the original (no
@@ -170,4 +192,43 @@ export async function applyFlagsSemantic(supabase: SupabaseClient, topic: string
     .eq('topic', topic);
   if (saveErr) { out.errors.push(`save failed: ${saveErr.message}`); out.applied = 0; out.sections = 0; }
   return out;
+}
+
+/** Recursively strip leaked editor preamble from every string field in a tree. */
+function repairNode(node: unknown): number {
+  let fixed = 0;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      if (typeof node[i] === 'string') {
+        if (COMMENTARY_RE.test((node[i] as string).slice(0, 600))) {
+          const s = sanitizeEdit(node[i] as string);
+          if (s && s !== node[i]) { node[i] = s; fixed++; }
+        }
+      } else fixed += repairNode(node[i]);
+    }
+  } else if (node && typeof node === 'object') {
+    const obj = node as Record<string, unknown>;
+    for (const k of Object.keys(obj)) {
+      if (typeof obj[k] === 'string') {
+        if (COMMENTARY_RE.test((obj[k] as string).slice(0, 600))) {
+          const s = sanitizeEdit(obj[k] as string);
+          if (s && s !== obj[k]) { obj[k] = s; fixed++; }
+        }
+      } else fixed += repairNode(obj[k]);
+    }
+  }
+  return fixed;
+}
+
+/** Clean any editor-commentary pollution that an earlier applier run wrote into a
+ *  topic's synthesized_output. Returns how many fields were repaired. */
+export async function repairPollutedFields(supabase: SupabaseClient, topic: string): Promise<{ topic: string; fixed: number }> {
+  const { data: d } = await supabase.from('topic_dossiers').select('synthesized_output').eq('topic', topic).single();
+  if (!d?.synthesized_output) return { topic, fixed: 0 };
+  const synth = d.synthesized_output as Record<string, unknown>;
+  const fixed = repairNode(synth);
+  if (fixed > 0) {
+    await supabase.from('topic_dossiers').update({ synthesized_output: synth, updated_at: new Date().toISOString() }).eq('topic', topic);
+  }
+  return { topic, fixed };
 }

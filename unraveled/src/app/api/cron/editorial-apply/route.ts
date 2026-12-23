@@ -9,7 +9,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { applyFlagsSemantic } from '@/lib/research/editorial/apply-flags-semantic';
+import { applyFlagsSemantic, repairPollutedFields } from '@/lib/research/editorial/apply-flags-semantic';
 
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
@@ -55,9 +55,23 @@ async function run(limit: number, onlyTopic: string | null) {
   return { ok: true, articles_processed: results.length, flags_applied: applied, articles_with_pending_remaining: remainingArticles, results };
 }
 
+async function repairAll() {
+  const supabase = createServerSupabaseClient();
+  const { data } = await supabase.from('topic_dossiers').select('topic').eq('published', true);
+  const results = [];
+  let total = 0;
+  for (const a of data ?? []) {
+    const r = await repairPollutedFields(supabase, a.topic as string);
+    if (r.fixed > 0) { results.push(r); total += r.fixed; }
+  }
+  return { ok: true, repaired_fields: total, articles: results };
+}
+
 async function handle(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const sp = new URL(req.url).searchParams;
+  // ?repair=1 strips leaked editor commentary from content (pure regex, no model calls).
+  if (sp.get('repair') === '1') return NextResponse.json(await repairAll());
   const limit = Math.min(Math.max(Number(sp.get('limit')) || DEFAULT_PER_RUN, 1), 10);
   return NextResponse.json(await run(limit, sp.get('topic')));
 }
