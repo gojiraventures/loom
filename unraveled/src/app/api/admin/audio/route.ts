@@ -63,15 +63,15 @@ export async function POST(req: NextRequest) {
   const drivingQuestion = (dossier.driving_question as string | null) ?? null;
 
   // Generate script + audio
-  const { script, wavBuffer } = await generatePodcast(output, drivingQuestion);
+  const { script, audioBuffer, mime, ext } = await generatePodcast(output, drivingQuestion);
 
-  // Upload WAV to Supabase Storage
-  const fileName = `${topic.replace(/[^a-z0-9-]/gi, '_')}_${Date.now()}.wav`;
+  // Upload audio to Supabase Storage (wav from Gemini, mp3 from the OpenAI fallback)
+  const fileName = `${topic.replace(/[^a-z0-9-]/gi, '_')}_${Date.now()}.${ext}`;
   const storagePath = `${topic.replace(/[^a-z0-9-]/gi, '_')}/${fileName}`;
 
   const { error: uploadErr } = await supabase.storage
     .from('topic-audio')
-    .upload(storagePath, wavBuffer, { contentType: 'audio/wav', upsert: true });
+    .upload(storagePath, audioBuffer, { contentType: mime, upsert: true });
 
   if (uploadErr) {
     return NextResponse.json({ error: `Storage upload failed: ${uploadErr.message}` }, { status: 500 });
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
     ok: true,
     audio_url: publicUrl,
     script_length: script.length,
-    wav_size_mb: (wavBuffer.length / 1024 / 1024).toFixed(2),
+    audio_size_mb: (audioBuffer.length / 1024 / 1024).toFixed(2),
   });
 }
 

@@ -18,6 +18,7 @@
 
 import { queryClaude } from '@/lib/research/llm/claude';
 import type { SynthesizedOutput } from '@/lib/research/types';
+import { generateOpenAITTS, isOpenAITTSAvailable } from '@/lib/external/openai-tts';
 
 // ── Script prompt ─────────────────────────────────────────────────────────────
 
@@ -152,7 +153,20 @@ async function callGeminiTTS(script: string): Promise<Buffer> {
 
 export interface PodcastResult {
   script: string;
-  wavBuffer: Buffer;
+  audioBuffer: Buffer;
+  mime: string;   // audio/wav (Gemini) or audio/mpeg (OpenAI fallback)
+  ext: string;    // wav | mp3
+  voice: 'gemini-multi' | 'openai-single';
+}
+
+/** Strip the Host/Co-Host dialogue labels so a single-voice fallback narrator
+ *  doesn't read them aloud. */
+function stripSpeakerLabels(script: string): string {
+  return script
+    .split('\n')
+    .map((line) => line.replace(/^\s*(Host|Co-?Host|Speaker\s*\d+)\s*:\s*/i, '').trim())
+    .filter(Boolean)
+    .join('\n');
 }
 
 export async function generatePodcast(output: SynthesizedOutput, drivingQuestion?: string | null): Promise<PodcastResult> {
@@ -169,8 +183,16 @@ export async function generatePodcast(output: SynthesizedOutput, drivingQuestion
   const script = scriptResponse.text.trim();
   if (!script) throw new Error('Claude returned empty script');
 
-  // Step 2: Audio via Gemini TTS
-  const wavBuffer = await callGeminiTTS(script);
-
-  return { script, wavBuffer };
+  // Step 2: Audio via Gemini multi-speaker TTS, with an OpenAI single-voice
+  // fallback so audio still generates when Gemini is unavailable (e.g. out of
+  // credits). The fallback narrates the dialogue with labels stripped.
+  try {
+    const wavBuffer = await callGeminiTTS(script);
+    return { script, audioBuffer: wavBuffer, mime: 'audio/wav', ext: 'wav', voice: 'gemini-multi' };
+  } catch (gemErr) {
+    if (!isOpenAITTSAvailable()) throw gemErr;
+    console.warn(`[audio] Gemini TTS failed (${gemErr instanceof Error ? gemErr.message : String(gemErr)}); falling back to OpenAI single-voice`);
+    const mp3 = await generateOpenAITTS(stripSpeakerLabels(script));
+    return { script, audioBuffer: mp3, mime: 'audio/mpeg', ext: 'mp3', voice: 'openai-single' };
+  }
 }

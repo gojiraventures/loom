@@ -39,6 +39,10 @@
     {
       "path": "/api/cron/citation-health",
       "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/hero-backfill",
+      "schedule": "0 6 * * *"
     }
   ]
 }
