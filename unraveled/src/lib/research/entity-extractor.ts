@@ -11,7 +11,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { slugify } from '@/lib/slugify';
-import { verifyEntities, type EntityCandidate } from '@/lib/graph/entity-verifier';
+import { verifyEntities, disambiguateMatch, type EntityCandidate } from '@/lib/graph/entity-verifier';
 import type { AgentFinding, SynthesizedOutput } from './types';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
@@ -194,14 +194,32 @@ async function findExistingByslugOrName(
   nameColumn: 'full_name' | 'name',
   slug: string,
   name: string,
-): Promise<{ id: string; slug: string | null; status: string | null } | null> {
+): Promise<{ id: string; slug: string | null; status: string | null; short_bio: string | null } | null> {
   // .limit(1) instead of .maybeSingle() — a handful of names already have
   // pre-existing duplicate rows, and .maybeSingle() errors (rather than picking
   // one) when more than one row matches, which would just create a 3rd duplicate.
-  const { data: bySlug } = await supabase.from(table).select('id, slug, status').eq('slug', slug).limit(1);
-  if (bySlug?.[0]) return bySlug[0];
-  const { data: byName } = await supabase.from(table).select('id, slug, status').ilike(nameColumn, name).limit(1);
-  return byName?.[0] ?? null;
+  // short_bio is pulled so the disambiguation guard can compare field/occupation.
+  type Row = { id: string; slug: string | null; status: string | null; short_bio: string | null };
+  const cols = 'id, slug, status, short_bio';
+  const { data: bySlug } = await supabase.from(table).select(cols).eq('slug', slug).limit(1);
+  if (bySlug?.[0]) return bySlug[0] as Row;
+  const { data: byName } = await supabase.from(table).select(cols).ilike(nameColumn, name).limit(1);
+  return (byName?.[0] as Row) ?? null;
+}
+
+/** Find a free slug by appending -2, -3… so a disambiguated (same-name but
+ *  different) entity never collides with the record it was distinguished from. */
+async function uniqueSlug(
+  supabase: ReturnType<typeof createServerSupabaseClient>,
+  table: 'people' | 'institutions',
+  baseSlug: string,
+): Promise<string> {
+  for (let n = 2; n <= 20; n++) {
+    const candidate = `${baseSlug}-${n}`;
+    const { data } = await supabase.from(table).select('id').eq('slug', candidate).limit(1);
+    if (!data?.[0]) return candidate;
+  }
+  return `${baseSlug}-${Date.now().toString(36)}`;
 }
 
 /** Author groups and teams the model sometimes returns as "people". */
@@ -286,24 +304,43 @@ export async function extractAndQueueEntities(
 
       let personDbId: string | null = null;
 
-      if (existing) {
-        // Already exists — link to this topic via people_topics if not already linked
+      // Disambiguation guard: a same-name record may be a DIFFERENT real person,
+      // so verify before linking (what stops a Göbekli-Tepe "Klaus Schmidt" being
+      // attached to the economist's profile). Only link on a confirmed 'same';
+      // 'different'/'uncertain' creates a distinct record flagged for human review.
+      const sameEntity = existing
+        ? (await disambiguateMatch({
+            name: person.name,
+            existing: { short_bio: existing.short_bio },
+            candidate: { role_in_topic: person.role_in_topic, relationship_to_topic: person.relationship_to_topic, topic },
+          }))
+        : null;
+
+      if (existing && sameEntity?.verdict === 'same') {
+        // Confirmed same person — link to this topic via people_topics.
         if (dossierId) {
           await linkPersonToTopic(supabase, existing.id, dossierId, person.role_in_topic, person.relationship_to_topic, result.errors);
         }
         personDbId = existing.id;
         result.linked_people++;
       } else {
-        // Create needs_review stub
+        // New person, OR a same-name-but-different/uncertain match. In the latter
+        // case use a disambiguated slug and record why, so it never overwrites or
+        // links to the wrong existing profile; a human resolves it.
+        const disambiguated = !!existing;
+        const insertSlug = disambiguated ? await uniqueSlug(supabase, 'people', slug) : slug;
+        const notes = disambiguated
+          ? `Shares the name of existing person ${existing!.id}, but disambiguation = ${sameEntity?.verdict} (checked by ${sameEntity?.checked_by ?? 'none'}). NOT linked to that profile — needs human disambiguation. From research on "${topic}".`
+          : `Auto-extracted from research session on "${topic}". Confidence: ${Math.round(person.confidence * 100)}%`;
         const { data: newPerson, error } = await supabase.from('people').insert({
-          slug,
+          slug: insertSlug,
           full_name: person.name,
           short_bio: person.relationship_to_topic,
           credibility_tier: person.credibility_tier ?? 'unclassified',
           key_positions: [person.role_in_topic],
           status: 'needs_review',
           source_session_id: sessionId,
-          extraction_notes: `Auto-extracted from research session on "${topic}". Confidence: ${Math.round(person.confidence * 100)}%`,
+          extraction_notes: notes,
           ...buildExternalUrls(person.name),
         }).select('id').single();
         if (error) {
@@ -312,7 +349,11 @@ export async function extractAndQueueEntities(
           personDbId = newPerson?.id ?? null;
           result.created_people++;
           if (personDbId) {
-            verifyQueue.push({ id: personDbId, cand: { name: person.name, type: 'person', role_in_topic: person.role_in_topic, relationship_to_topic: person.relationship_to_topic, evidence: [person.relationship_to_topic] } });
+            // A disambiguated same-name record is NOT auto-approved — it stays
+            // needs_review for a human. Only genuinely new entities are queued.
+            if (!disambiguated) {
+              verifyQueue.push({ id: personDbId, cand: { name: person.name, type: 'person', role_in_topic: person.role_in_topic, relationship_to_topic: person.relationship_to_topic, evidence: [person.relationship_to_topic] } });
+            }
             if (dossierId) await linkPersonToTopic(supabase, personDbId, dossierId, person.role_in_topic, person.relationship_to_topic, result.errors);
           }
         }
@@ -348,20 +389,34 @@ export async function extractAndQueueEntities(
 
       const existing = await findExistingByslugOrName(supabase, 'institutions', 'name', slug, inst.name);
 
-      if (existing) {
+      // Disambiguation guard: a same-name institution may be a DIFFERENT body.
+      const sameEntity = existing
+        ? (await disambiguateMatch({
+            name: inst.name,
+            existing: { short_bio: existing.short_bio },
+            candidate: { role_in_topic: inst.role_in_topic, relationship_to_topic: inst.relationship_to_topic, topic },
+          }))
+        : null;
+
+      if (existing && sameEntity?.verdict === 'same') {
         if (dossierId) {
           await linkInstitutionToTopic(supabase, existing.id, dossierId, inst.role_in_topic, inst.relationship_to_topic, result.errors);
         }
         result.linked_institutions++;
       } else {
+        const disambiguated = !!existing;
+        const insertSlug = disambiguated ? await uniqueSlug(supabase, 'institutions', slug) : slug;
+        const notes = disambiguated
+          ? `Shares the name of existing institution ${existing!.id}, but disambiguation = ${sameEntity?.verdict} (checked by ${sameEntity?.checked_by ?? 'none'}). NOT linked to that profile — needs human disambiguation. From research on "${topic}".`
+          : `Auto-extracted from research session on "${topic}". Confidence: ${Math.round(inst.confidence * 100)}%.`;
         const { data: newInstitution, error } = await supabase.from('institutions').insert({
-          slug,
+          slug: insertSlug,
           name: inst.name,
           institution_type: inst.institution_type ?? 'other',
           short_bio: inst.relationship_to_topic,
           status: 'needs_review',
           source_session_id: sessionId,
-          extraction_notes: `Auto-extracted from research session on "${topic}". Confidence: ${Math.round(inst.confidence * 100)}%.`,
+          extraction_notes: notes,
           ...buildExternalUrls(inst.name),
         }).select('id').single();
         if (error) {
@@ -369,7 +424,9 @@ export async function extractAndQueueEntities(
         } else {
           result.created_institutions++;
           if (newInstitution?.id) {
-            verifyQueue.push({ id: newInstitution.id, cand: { name: inst.name, type: 'institution', role_in_topic: inst.role_in_topic, relationship_to_topic: inst.relationship_to_topic, evidence: [inst.relationship_to_topic] } });
+            if (!disambiguated) {
+              verifyQueue.push({ id: newInstitution.id, cand: { name: inst.name, type: 'institution', role_in_topic: inst.role_in_topic, relationship_to_topic: inst.relationship_to_topic, evidence: [inst.relationship_to_topic] } });
+            }
             if (dossierId) await linkInstitutionToTopic(supabase, newInstitution.id, dossierId, inst.role_in_topic, inst.relationship_to_topic, result.errors);
           }
         }

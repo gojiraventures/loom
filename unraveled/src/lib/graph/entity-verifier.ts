@@ -125,3 +125,75 @@ export async function verifyEntities(topic: string, candidates: EntityCandidate[
   console.warn(`[entity-verifier] all providers failed: ${errors.join('; ')}`);
   return candidates.map(() => ({ verdict: 'hold' as EntityVerdict, corrected_name: null, reason: `verification unavailable (${errors.join('; ')})`, checked_by: null }));
 }
+
+// ── Disambiguation guard ──────────────────────────────────────────────────────
+// The fix for name-only matching: before an extracted mention is linked to an
+// EXISTING record that merely shares its name, confirm they are the same real
+// person/institution. This is what stops a Göbekli-Tepe "Klaus Schmidt" being
+// attached to the economist's profile. Cross-family (non-Claude), same as above.
+
+export type DisambiguationVerdict = 'same' | 'different' | 'uncertain';
+
+export interface DisambiguationInput {
+  name: string;
+  existing: { short_bio: string | null; key_positions?: string[] | null };
+  candidate: { role_in_topic: string; relationship_to_topic: string; topic: string };
+}
+
+const DISAMBIG_SYSTEM = `You decide whether two short descriptions refer to the SAME real-world person or institution, or to DIFFERENT ones that happen to share a name. You did not write either description. Judge only from the facts given: field/occupation, era, nationality, and role.
+
+Rules:
+- "same" only when the field/occupation and era are consistent.
+- "different" when the field/occupation or era clearly conflict (e.g. one is an economist, the other an archaeologist; one is a 19th-century figure, the other living).
+- "uncertain" when there is not enough to tell. When in any doubt, choose "uncertain" — never "same".
+
+Return ONLY JSON: {"verdict":"same"|"different"|"uncertain","reason":"one short clause"}`;
+
+function disambigPrompt(input: DisambiguationInput): string {
+  return `Name: "${input.name}"
+
+EXISTING record for this name:
+- Bio: ${input.existing.short_bio ?? '(none)'}
+- Known for: ${(input.existing.key_positions ?? []).join('; ') || '(none)'}
+
+NEW mention to match against it:
+- Appears in the research topic: ${input.candidate.topic}
+- Role in that topic: ${input.candidate.role_in_topic}
+- Why relevant: ${input.candidate.relationship_to_topic}
+
+Do the EXISTING record and the NEW mention refer to the same real-world entity?`;
+}
+
+export function parseDisambiguation(text: string): DisambiguationVerdict {
+  try {
+    const m = text.match(/\{[\s\S]*\}/);
+    const obj = JSON.parse(m ? m[0] : text) as { verdict?: unknown };
+    return obj?.verdict === 'same' || obj?.verdict === 'different' ? obj.verdict : 'uncertain';
+  } catch {
+    return 'uncertain';
+  }
+}
+
+/**
+ * Cross-family (Gemini → Groq → OpenAI) decision on whether an extracted mention
+ * is the same real-world entity as an existing same-name record. If verification
+ * can't run, returns 'uncertain' — never silently 'same'.
+ */
+export async function disambiguateMatch(input: DisambiguationInput): Promise<{ verdict: DisambiguationVerdict; checked_by: string | null }> {
+  const user = disambigPrompt(input);
+  const maxTokens = 300;
+  const providers: { name: string; run: () => Promise<string> }[] = [
+    { name: 'gemini', run: async () => (await queryGemini({ provider: 'gemini', systemPrompt: DISAMBIG_SYSTEM, userPrompt: user, jsonMode: true, maxTokens, temperature: 0 })).text },
+    { name: 'groq', run: async () => (await queryGroq({ provider: 'groq', systemPrompt: DISAMBIG_SYSTEM, userPrompt: user, jsonMode: true, maxTokens, temperature: 0 })).text },
+    { name: 'openai', run: () => openaiJson(DISAMBIG_SYSTEM, user, maxTokens) },
+  ];
+  for (const p of providers) {
+    try {
+      const text = await p.run();
+      if (text && text.trim()) return { verdict: parseDisambiguation(text), checked_by: p.name };
+    } catch {
+      /* fall through to the next provider */
+    }
+  }
+  return { verdict: 'uncertain', checked_by: null };
+}
