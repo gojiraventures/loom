@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { lookupRedirect } from '@/lib/redirects';
 import type { Metadata } from 'next';
 import {
   getPersonBySlug,
@@ -107,7 +108,12 @@ export default async function PersonPage({ params }: Props) {
     getPersonBySlug(slug).then((p) => p ? getPersonTopics(p.id) : []),
   ]);
 
-  if (!person) notFound();
+  if (!person) {
+    // Merged/renamed slug → 308 to the survivor instead of 404.
+    const to = await lookupRedirect('person', slug);
+    if (to) permanentRedirect(`/people/${to}`);
+    notFound();
+  }
 
   // Drafts and archived profiles are admin-only previews
   const isPreview = !isPubliclyVisible(person.status);

@@ -1092,5 +1092,7 @@ function CredibilityDots({ tier }: { tier: number }) {
 // AI images get a plain "AI Generated" disclosure; the generator's name isn't a credit.
 function imageCredit(img: { author: string | null; license: string | null }) {
   if (img.license === 'AI Generated') return 'Image: AI Generated';
+  // Self-owned/uploaded images need no attribution clutter (was showing "Site owner · Own").
+  if (img.author === 'Site owner' || img.license === 'Own') return '';
   return `${img.author ? `${img.author} · ` : ''}${img.license ?? 'Open license'}`;
 }

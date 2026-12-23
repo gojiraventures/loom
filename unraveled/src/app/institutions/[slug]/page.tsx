@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { lookupRedirect } from '@/lib/redirects';
 import type { Metadata } from 'next';
 import {
   getInstitutionBySlug,
@@ -105,7 +106,12 @@ export default async function InstitutionPage({ params }: Props) {
     getInstitutionBySlug(slug).then((i) => i ? getInstitutionTopics(i.id) : []),
   ]);
 
-  if (!institution) notFound();
+  if (!institution) {
+    // Merged/renamed slug → 308 to the survivor instead of 404.
+    const to = await lookupRedirect('institution', slug);
+    if (to) permanentRedirect(`/institutions/${to}`);
+    notFound();
+  }
 
   // Drafts and archived profiles are admin-only previews
   const isPreview = !isPubliclyVisible(institution.status);
