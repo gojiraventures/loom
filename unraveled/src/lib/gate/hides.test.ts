@@ -88,6 +88,21 @@ describe('safe removals', () => {
     expect(applyHides(r, planHides(r, gate())).synthesized_output.shared_elements_matrix).toEqual([{ element: 'A flood', traditions: { Sumerian: true, Maya: true } }]);
   });
 
+  it('Great Flood quick brief: raw markdown is cleaned and a bold line repeating the title is dropped', () => {
+    const r = row();
+    r.quick_brief = '**The Great Flood: Cross-Civilizational Evidence**\n\nThere was no single flood.[1] **One source, no corroboration.** The legend traces to one man.';
+    expect(applyHides(r, []).quick_brief).toBe('There was no single flood.[1] One source, no corroboration. The legend traces to one man.');
+  });
+
+  it('Great Flood Finding 1: a text that opens mid-sentence loses the fragment', () => {
+    const r = row();
+    r.synthesized_output.jaw_drop_layers[0].content = 'and coastal areas now submerged; Nunn and Reid estimated how much lower the sea was.[5] Nunn and Reid documented 21 traditions.[5]';
+    const g = gate();
+    g.blockers.push({ check: 'cut_off', path: 'jaw_drop_layers.0.content', where: 'Finding 1 text', reason: 'The text starts mid-sentence.' });
+    const out = applyHides(r, planHides(r, g).filter((h) => h.why === 'cut_off'));
+    expect(out.synthesized_output.jaw_drop_layers[0].content).toBe('Nunn and Reid documented 21 traditions.[5]');
+  });
+
   it('scores are never shown', () => {
     const out = applyHides(row(), []);
     expect(out.synthesized_output.key_findings[0]).not.toHaveProperty('confidence');

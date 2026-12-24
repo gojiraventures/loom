@@ -67,6 +67,10 @@ describe('gate code checks: real bugs that reached the live site', () => {
     expect(checksFor(r)).toContain('cut_off');
   });
 
+  it('Great Flood: a finding that opens mid-sentence ("and coastal areas now submerged; …")', () => {
+    expect(checksFor(withLayer('and coastal areas now submerged; Nunn and Reid estimated how much lower the sea was.[1] They documented 21 traditions.[1]'))).toContain('cut_off');
+  });
+
   it('Star People: a narrative cut off after "The"', () => {
     const r = withCulture('Lakota / Sioux', 'The Lakota tradition, as recorded by Ronald Goodman, links the people to the Pleiades, Tayamni.[1] The');
     expect(checksFor(r)).toContain('cut_off');
@@ -171,6 +175,17 @@ describe('gate code checks: real bugs that reached the live site', () => {
     expect(page).toMatch(/const SHOW_SCORES = false;/);
     expect(page).not.toMatch(/What the Pipeline Found/);
     expect(readFileSync('src/components/RelatedResearch.tsx', 'utf8')).not.toMatch(/\{item\.score\}\/100/);
+    // 24 Dec, round 3: no rating dots, no tag walls, findings numbered by position, brief first, entities near the bottom.
+    expect(page).not.toMatch(/CredibilityDots/);
+    expect(page).not.toMatch(/Traditions analyzed in this research|kf\.evidence_types\.map/);
+    expect(readFileSync('src/components/RelatedResearch.tsx', 'utf8')).not.toMatch(/item\.traditions\.slice\(0, 4\)\.map/);
+    expect(page).toMatch(/String\(i \+ 1\)\.padStart\(2, '0'\)/);
+    expect(page).not.toMatch(/layer\.level/);
+    const deep = page.indexOf("{viewMode === 'deep' && (");
+    expect(page.indexOf('id="quick-brief"')).toBeGreaterThan(deep);
+    expect(page.indexOf('id="quick-brief"')).toBeLessThan(page.indexOf('id="the-evidence"'));
+    expect(page.indexOf('Entities In This Report')).toBeGreaterThan(page.indexOf('id="sources"'));
+    expect(page).toMatch(/const shown = applyHides\(/);
     // The stored confidence stays in the data (hidden, not deleted), so it is not a blocker.
     const r = clean();
     r.synthesized_output.key_findings = [{ finding: 'x.[1]', confidence: 0.97, evidence_types: ['textual'] }];

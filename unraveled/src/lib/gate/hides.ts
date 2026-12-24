@@ -37,6 +37,10 @@ export function planHides(r: ReportRow, g: GateResult): Hide[] {
       const f = fields.find((x) => x.path === b.path);
       if (!f) continue;
       for (const s of sentences(f.text).filter((s) => leakIn(s))) add({ kind: 'sentence', path: b.path, text: s, why: b.check, reason: b.reason });
+    } else if (b.check === 'cut_off' && b.reason.startsWith('The text starts mid-sentence')) {
+      const f = fields.find((x) => x.path === b.path);
+      const first = f && sentences(f.text)[0];
+      if (first) add({ kind: 'sentence', path: b.path, text: first, why: b.check, reason: b.reason });
     } else if (b.check === 'wrong_source' && b.reason.startsWith('The link goes to a different work')) {
       add({ kind: 'link', path: b.path, why: b.check, reason: b.reason });
     }
@@ -53,6 +57,26 @@ function withoutSentences(text: string, hidden: string[]): string {
 }
 
 type Obj = Record<string, unknown>;
+
+/**
+ * Raw markdown readers should never see. A bold-only first paragraph is a title
+ * line ("**The Great Flood: …**") and is dropped; other bold-only paragraphs
+ * are kept as plain text; emphasis markers are removed.
+ */
+export function cleanMarkdown(text: string): string {
+  if (!/\*\*|__/.test(text)) return text;
+  return text.split(/\n\s*\n/)
+    .filter((p, i) => !(i === 0 && /^\s*(\*\*|__)[^*_]+\1\s*$/.test(p)))
+    .map((p) => p.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1').replace(/\*\*/g, ''))
+    .join('\n\n');
+}
+
+function cleanAll(v: unknown): unknown {
+  if (typeof v === 'string') return cleanMarkdown(v);
+  if (Array.isArray(v)) return v.map(cleanAll);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'url' ? x : cleanAll(x)]));
+  return v;
+}
 
 /** A filtered copy of the report for readers. Never mutates `r`. */
 export function applyHides(r: ReportRow, hides: Hide[]): ReportRow {
@@ -109,7 +133,7 @@ export function applyHides(r: ReportRow, hides: Hide[]): ReportRow {
     const s = c.synthesized_output.sources?.[i];
     if (s) s.url = null;
   }
-  return c;
+  return cleanAll(c) as ReportRow;
 }
 
 /** Text at a gate field path, or null. */

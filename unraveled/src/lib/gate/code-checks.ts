@@ -40,7 +40,7 @@ const UNVERIFIED = /\b(?:could not|cannot|can ?not|could ?n[o']t) be (?:independ
 
 const COUNT_IN_PROSE = /\b(?:over |more than |at least |nearly |almost |some )?(\d{1,4})\s+(?:independent |distinct |separate |different |unconnected |cultural |world )?(traditions|cultures|findings)\b/gi;
 
-// Mirrors NON_TRADITION_LABELS / realTraditions in the report page.
+// Internal labels mixed into traditions_analyzed that are not traditions (the report page no longer shows the list).
 const NON_TRADITION_LABELS = new Set([
   'mainstream_academic', 'government_record', 'heterodox_fringe', 'circumstantial_convergence', 'journalistic',
   'western academic', 'reference publishing', 'security studies', 'public conspiracy discourse',
@@ -84,6 +84,9 @@ export function codeChecks(r: ReportRow): { blockers: GateIssue[]; notes: GateIs
     // Cut-off / spliced text
     if (!['title', 'heading'].includes(f.role) && wordCount(t) >= 6 && !TERMINAL.test(t)) {
       blockers.push(issue('cut_off', f, 'The text stops mid-sentence.', t.slice(-90)));
+    }
+    if (!['title', 'heading', 'question'].includes(f.role) && /^[a-z]/.test(t)) {
+      blockers.push(issue('cut_off', f, 'The text starts mid-sentence.', t.slice(0, 90)));
     }
     const sp = splice(t);
     if (sp) blockers.push(issue('cut_off', f, 'Two pieces of text are joined mid-sentence (a sentence starts after a full stop in lower case).', sp));

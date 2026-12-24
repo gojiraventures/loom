@@ -132,21 +132,7 @@ export async function RelatedResearch({ currentSlug, traditions }: RelatedResear
                     {item.summary}
                   </p>
                 )}
-                <div className="flex flex-wrap gap-1 mt-auto pt-2">
-                  {item.traditions.slice(0, 4).map((t) => (
-                    <span
-                      key={t}
-                      className="font-mono text-[7px] tracking-wider uppercase px-1.5 py-0.5 border border-border/60 text-text-tertiary"
-                    >
-                      {t}
-                    </span>
-                  ))}
-                  {item.traditions.length > 4 && (
-                    <span className="font-mono text-[7px] text-text-tertiary px-1">
-                      +{item.traditions.length - 4}
-                    </span>
-                  )}
-                </div>
+                {/* No tag wall (24 Dec). */}
               </div>
             </a>
           ))}

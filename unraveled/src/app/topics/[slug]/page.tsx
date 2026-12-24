@@ -175,12 +175,11 @@ export default async function TopicPage({
 
   // Safe removals: hide, never delete. The page renders a filtered copy, so a
   // hidden section leaves no gap. Only a local preview supplies hides for now.
+  // Always rendered through applyHides: it also strips raw markdown and scores.
   const hides = await previewHides(slug, preview);
-  const shown = hides.length
-    ? applyHides({ ...(storedMeta ?? {}), id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: storedOutput } as unknown as ReportRow, hides)
-    : null;
-  const output = shown?.synthesized_output ?? storedOutput;
-  const dossierMeta = shown ? { ...storedMeta, overview_findings: shown.overview_findings, selected_components: shown.selected_components } : storedMeta;
+  const shown = applyHides({ ...(storedMeta ?? {}), id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: storedOutput } as unknown as ReportRow, hides);
+  const output = shown.synthesized_output;
+  const dossierMeta = { ...storedMeta, ...Object.fromEntries(Object.entries(shown).filter(([k]) => storedMeta && k in storedMeta)) } as typeof storedMeta;
 
   // Hero, inline images and gallery; same placement the admin Media tab shows.
   const placement = pagePlacement(topicImages ?? []);
@@ -355,20 +354,6 @@ export default async function TopicPage({
                       <span className="text-[11px] text-white/55 leading-snug max-w-xl">{REPORT_TYPE_METHOD[output.report_type]}</span>
                     </div>
                   )}
-                  {output.report_type === 'cross_cultural' && realTraditions(output.traditions_analyzed).length > 0 && (
-                    <>
-                      <p className="font-mono text-[7px] tracking-[0.18em] uppercase text-white/30 mb-1.5">
-                        Traditions analyzed in this research
-                      </p>
-                      <div className="flex flex-wrap gap-1">
-                        {realTraditions(output.traditions_analyzed).map((t) => (
-                          <span key={t} className="font-mono text-[8px] tracking-wider uppercase px-1.5 py-0.5 border border-white/20 text-white/55 bg-white/5">
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    </>
-                  )}
                   {/* Attribution */}
                   <p className="font-mono text-[7px] text-white/25 mt-3">
                     {imageCredit(heroImage)}
@@ -401,20 +386,6 @@ export default async function TopicPage({
                     <span className="font-mono text-[9px] tracking-[0.15em] uppercase text-gold border border-gold/30 px-2 py-0.5 rounded shrink-0">{REPORT_TYPE_LABEL[output.report_type]}</span>
                     <span className="text-xs text-text-tertiary leading-snug max-w-xl">{REPORT_TYPE_METHOD[output.report_type]}</span>
                   </div>
-                )}
-                {output.report_type === 'cross_cultural' && realTraditions(output.traditions_analyzed).length > 0 && (
-                  <>
-                    <p className="font-mono text-[8px] tracking-[0.18em] uppercase text-text-tertiary/60 mb-1.5">
-                      Traditions analyzed in this research
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {realTraditions(output.traditions_analyzed).map((t) => (
-                        <span key={t} className="font-mono text-[9px] tracking-wider uppercase px-2 py-0.5 border border-border text-text-tertiary">
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-                  </>
                 )}
               </div>
             </div>
@@ -469,48 +440,6 @@ export default async function TopicPage({
             traditionsCount={traditionEntries.length}
           />
         </>
-      )}
-
-      {/* ── Entities In This Report — unconditional, must render outside the
-           deep-mode gate below so Googlebot's default (overview) crawl sees it ── */}
-      {entities.length > 0 && (
-        <section className="border-b border-border">
-          <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
-            <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
-              Entities In This Report
-            </span>
-            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-6">
-              People &amp; institutions referenced
-            </h2>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {entities.slice(0, 20).map((e) => (
-                <a
-                  key={`${e.kind}-${e.id}`}
-                  href={`/${e.kind === 'person' ? 'people' : 'institutions'}/${e.slug}`}
-                  className="block border border-border bg-ground-light/10 p-5 hover:border-gold/30 hover:bg-gold/3 transition-colors group"
-                >
-                  <div className="flex items-start justify-between gap-3 mb-2">
-                    <p className="font-serif text-sm group-hover:text-gold transition-colors leading-snug">
-                      {e.name}
-                    </p>
-                    <span className="font-mono text-[7px] uppercase tracking-widest text-text-tertiary border border-border px-1.5 py-0.5 flex-shrink-0">
-                      {e.kind === 'person' ? 'Person' : 'Institution'}
-                    </span>
-                  </div>
-                  <p className="font-mono text-[8px] uppercase tracking-widest text-gold/80 mb-2">
-                    {e.role.replace(/_/g, ' ')}
-                  </p>
-                  {(e.context ?? e.bio) && (
-                    <p className="text-xs text-text-tertiary leading-relaxed line-clamp-2">{e.context ?? e.bio}</p>
-                  )}
-                </a>
-              ))}
-            </div>
-            {entities.length > 20 && (
-              <p className="font-mono text-[9px] text-text-tertiary mt-4">+{entities.length - 20} more</p>
-            )}
-          </div>
-        </section>
       )}
 
       {/* ── Deep Dive Mode ───────────────────────────────────────────────── */}
@@ -612,21 +541,12 @@ export default async function TopicPage({
           <div className="space-y-px">
             {output.jaw_drop_layers.map((layer, i) => (
               <div key={i} className="flex gap-0 border border-border bg-ground-light/20">
-                {/* Level indicator bar */}
-                <div
-                  className="w-1 shrink-0"
-                  style={{
-                    background: layer.level <= 2
-                      ? 'var(--color-gold)'
-                      : layer.level <= 4
-                      ? 'rgba(200,149,108,0.5)'
-                      : 'rgba(255,255,255,0.1)',
-                  }}
-                />
+                {/* No level bar: the model's level is a ranking, not evidence (24 Dec). */}
+                <div className="w-1 shrink-0 bg-gold/40" />
                 <div className="flex-1 p-5">
                   <div className="flex items-start gap-4">
                     <span className="font-mono text-[11px] text-gold shrink-0 mt-0.5 w-5">
-                      {String(layer.level).padStart(2, '0')}
+                      {String(i + 1).padStart(2, '0')}
                     </span>
                     <div className="flex-1">
                       <h3 className="font-serif text-lg sm:text-xl mb-2.5">{layer.title}</h3>
@@ -878,13 +798,6 @@ export default async function TopicPage({
                         <p className="text-xs text-text-secondary leading-relaxed">
                           <LinkedText segments={segmentText(kf.finding, entityIndex)} />
                         </p>
-                        <div className="flex gap-1 mt-1 flex-wrap">
-                          {kf.evidence_types.map((et) => (
-                            <span key={et} className="font-mono text-[8px] tracking-wider uppercase text-text-tertiary border border-border/60 px-1">
-                              {et}
-                            </span>
-                          ))}
-                        </div>
                       </div>
                     </div>
                   ))}
@@ -1112,6 +1025,49 @@ export default async function TopicPage({
         </>
       )}
 
+      {/* ── Entities In This Report — near the bottom (24 Dec), unconditional so
+           Googlebot's default (overview) crawl still sees it ── */}
+      {entities.length > 0 && (
+        <section className="border-b border-border">
+          <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
+            <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
+              Entities In This Report
+            </span>
+            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-6">
+              People &amp; institutions referenced
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {entities.slice(0, 20).map((e) => (
+                <a
+                  key={`${e.kind}-${e.id}`}
+                  href={`/${e.kind === 'person' ? 'people' : 'institutions'}/${e.slug}`}
+                  className="block border border-border bg-ground-light/10 p-5 hover:border-gold/30 hover:bg-gold/3 transition-colors group"
+                >
+                  <div className="flex items-start justify-between gap-3 mb-2">
+                    <p className="font-serif text-sm group-hover:text-gold transition-colors leading-snug">
+                      {e.name}
+                    </p>
+                    <span className="font-mono text-[7px] uppercase tracking-widest text-text-tertiary border border-border px-1.5 py-0.5 flex-shrink-0">
+                      {e.kind === 'person' ? 'Person' : 'Institution'}
+                    </span>
+                  </div>
+                  <p className="font-mono text-[8px] uppercase tracking-widest text-gold/80 mb-2">
+                    {e.role.replace(/_/g, ' ')}
+                  </p>
+                  {(e.context ?? e.bio) && (
+                    <p className="text-xs text-text-tertiary leading-relaxed line-clamp-2">{e.context ?? e.bio}</p>
+                  )}
+                </a>
+              ))}
+            </div>
+            {entities.length > 20 && (
+              <p className="font-mono text-[9px] text-text-tertiary mt-4">+{entities.length - 20} more</p>
+            )}
+          </div>
+        </section>
+      )}
+
+
       <Footer />
     </div>
   );
@@ -1136,7 +1092,6 @@ function SourceRow({ s, i }: { s: Source; i: number }) {
           <span className="font-mono text-[8px] tracking-wider uppercase text-text-tertiary border border-border px-1">
             {(s.source_type ?? '').replace(/_/g, ' ')}
           </span>
-          <CredibilityDots tier={s.credibility_tier} />
           {s.url && (
             <a href={s.url} target="_blank" rel="noopener noreferrer"
               className="font-mono text-[9px] text-gold/60 hover:text-gold truncate max-w-[200px]">
@@ -1149,34 +1104,8 @@ function SourceRow({ s, i }: { s: Source; i: number }) {
   );
 }
 
-function CredibilityDots({ tier }: { tier: number }) {
-  return (
-    <span className="flex gap-0.5">
-      {[1, 2, 3, 4, 5].map((i) => (
-        <span
-          key={i}
-          className="w-1 h-1 rounded-full"
-          style={{ background: i <= tier ? 'var(--color-gold)' : 'rgba(255,255,255,0.1)' }}
-        />
-      ))}
-    </span>
-  );
-}
 
 // AI images get a plain "AI Generated" disclosure; the generator's name isn't a credit.
-// Internal source-category / meta labels that get mixed into traditions_analyzed
-// but aren't cultural traditions — never show them as tags.
-const NON_TRADITION_LABELS = new Set([
-  'mainstream_academic', 'government_record', 'heterodox_fringe', 'circumstantial_convergence',
-  'journalistic', 'western academic', 'reference publishing', 'security studies',
-  'public conspiracy discourse', 'documentary source criticism', 'evidentiary epistemology',
-  'legendary & mythological', 'heterodox & fringe', 'uap lore', 'academic funding ethics',
-  'academic institutional history',
-]);
-function realTraditions(list: string[]): string[] {
-  return (list ?? []).filter((t) => !t.includes('_') && !NON_TRADITION_LABELS.has(t.toLowerCase().trim()));
-}
-
 function imageCredit(img: { author: string | null; license: string | null }) {
   if (img.license === 'AI Generated') return 'Image: AI Generated';
   // Self-owned/uploaded images need no attribution clutter (was showing "Site owner · Own").
