@@ -156,6 +156,7 @@ export interface SynthesizedOutput {
   title: string;
   subtitle: string;
   executive_summary: string;
+  report_type?: import('./report-type').ReportType; // Phase 4: which standard this report is judged by
   convergence_score: number;          // 0–100 (0 when not applicable)
   convergence_breakdown?: import('./scoring/convergence').ConvergenceBreakdown; // countable methodology
   key_findings: {

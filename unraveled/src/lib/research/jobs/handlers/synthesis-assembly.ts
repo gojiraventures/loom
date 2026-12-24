@@ -7,6 +7,7 @@ import { updateSessionStatus } from '@/lib/research/storage/sessions';
 import { getJobsForSession } from '@/lib/research/storage/jobs';
 import { resolveSourceLinks } from '@/lib/research/integrity/source-resolver';
 import { stripUnverifiedUrls } from '@/lib/research/integrity/source-verify';
+import { classifyReportType } from '@/lib/research/report-type';
 import { annotateSynthesizedProse } from '@/lib/research/integrity/inline-citations';
 import { sanitizeProseDeep, stripPipelineArtifacts, stripTypographicDashes } from '@/lib/text-sanitize';
 import { sourceCandidates } from '../section-prompts';
@@ -211,10 +212,20 @@ export async function handleSynthesisAssembly(job: ResearchJob): Promise<Record<
     const convergence = computeConvergence(findings, sharedElementsMatrix, DEFAULT_CONVERGENCE_CONFIG);
     const convergenceScore = convergence.applicable ? convergence.score : 0;
 
+    // Phase 4: tag the report's type so it's judged (and shown) by the right standard.
+    const reportType = await classifyReportType({
+      title: outline?.title ?? title,
+      subtitle: outline?.subtitle ?? '',
+      summary: executiveSummary,
+      traditionsCount: traditions.length,
+      convergenceApplicable: convergence.applicable,
+    });
+
     const synthesizedOutput: SynthesizedOutput = {
       title: outline?.title ?? title,
       subtitle: outline?.subtitle ?? '',
       executive_summary: executiveSummary,
+      report_type: reportType,
       convergence_score: convergenceScore,
       convergence_breakdown: convergence,
       key_findings: keyFindings.map((kf) => ({

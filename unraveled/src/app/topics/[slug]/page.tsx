@@ -27,6 +27,7 @@ import type { TocSection } from '@/components/TopicTOC';
 import type { ComponentRecord } from '@/lib/interactive/types';
 import { ViewToggle } from '@/components/topic/ViewToggle';
 import { loadEntityIndex, segmentText } from '@/lib/entity-linker';
+import { REPORT_TYPE_LABEL, REPORT_TYPE_METHOD } from '@/lib/research/report-type';
 import { LinkedText } from '@/components/LinkedText';
 import { CitedText } from '@/components/CitedText';
 import { AudioHero } from '@/components/topic/AudioHero';
@@ -332,6 +333,12 @@ export default async function TopicPage({
                   <p className="text-sm text-white/75 leading-relaxed mb-3 max-w-2xl">
                     {output.subtitle}
                   </p>
+                  {output.report_type && (
+                    <div className="mb-3 flex items-start gap-2">
+                      <span className="font-mono text-[7px] tracking-[0.15em] uppercase text-gold border border-gold/40 px-1.5 py-0.5 rounded shrink-0">{REPORT_TYPE_LABEL[output.report_type]}</span>
+                      <span className="text-[11px] text-white/55 leading-snug max-w-xl">{REPORT_TYPE_METHOD[output.report_type]}</span>
+                    </div>
+                  )}
                   <p className="font-mono text-[7px] tracking-[0.18em] uppercase text-white/30 mb-1.5">
                     Traditions analyzed in this research
                   </p>
@@ -369,6 +376,12 @@ export default async function TopicPage({
                 <p className="text-lg text-text-secondary leading-relaxed max-w-2xl mb-5">
                   {output.subtitle}
                 </p>
+                {output.report_type && (
+                  <div className="mb-5 flex items-start gap-2">
+                    <span className="font-mono text-[9px] tracking-[0.15em] uppercase text-gold border border-gold/30 px-2 py-0.5 rounded shrink-0">{REPORT_TYPE_LABEL[output.report_type]}</span>
+                    <span className="text-xs text-text-tertiary leading-snug max-w-xl">{REPORT_TYPE_METHOD[output.report_type]}</span>
+                  </div>
+                )}
                 <p className="font-mono text-[8px] tracking-[0.18em] uppercase text-text-tertiary/60 mb-1.5">
                   Traditions analyzed in this research
                 </p>
