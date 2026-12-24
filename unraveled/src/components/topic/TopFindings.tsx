@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { JawDropLayer } from '@/lib/research/types';
+import { CitedText } from '@/components/CitedText';
 
 interface TopFindingsProps {
   layers: JawDropLayer[];
@@ -80,7 +81,7 @@ export function TopFindings({
                     {layer.title}
                   </h3>
                   <p className="text-sm text-text-secondary leading-[1.85] mb-3">
-                    {explanation}
+                    <CitedText text={explanation} />
                   </p>
                   {layer.evidence_hook?.trim() && (
                     <p className="font-mono text-[10px] text-gold/70 border-l border-gold/20 pl-3 italic leading-relaxed">

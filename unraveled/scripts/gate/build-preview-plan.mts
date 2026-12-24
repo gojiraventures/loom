@@ -99,6 +99,7 @@ for (const slug of [MK, TART, FLOOD]) {
   out[slug] = {
     title: r.synthesized_output.title, words_before: before, words_after: after, left_pct: Math.round((after / before) * 100),
     hides, edits, removed: removedAsHides,
+    hide_entities: slug === TART ? ['patrick-nunn', 'journal-of-quaternary-science'] : [],
     restored: [...restored].map((name) => ({ name, sentences: verifiedFlood.find((v) => v.name === name)?.sentences })),
     core: core[slug].entries.filter((e) => e.kind === 'core').map((e) => e.name),
   };

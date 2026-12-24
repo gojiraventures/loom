@@ -154,7 +154,7 @@ export default async function TopicPage({
   // Fetch approved media (anchors + discovered) — ordered: anchors first, then by quality
   const mediaItems = await getTopicMedia(topic);
 
-  const entities = await getTopicEntities(dossier.id);
+  const allEntities = await getTopicEntities(dossier.id);
 
   // Fetch approved images + audio
   const { createServerSupabaseClient } = await import('@/lib/supabase');
@@ -185,6 +185,7 @@ export default async function TopicPage({
   const shown = applyHides(plan.edits.length ? applyEdits(stored, plan.edits) : stored, plan.hides);
   const output = shown.synthesized_output;
   const hiddenBases = hiddenCultureBases(plan.hides);
+  const entities = allEntities.filter((e) => !plan.hideEntities.includes(e.slug));
   const shownCultureBases = Object.keys(output.how_cultures_describe).map(baseName);
   const dossierMeta = { ...storedMeta, ...Object.fromEntries(Object.entries(shown).filter(([k]) => storedMeta && k in storedMeta)) } as typeof storedMeta;
 
