@@ -10,6 +10,7 @@
  * Read-only: uses .gate/snapshot.json and fetches public pages.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { answerStore } from '../../src/lib/gate/answers';
 import { cachedFetcher } from '../../src/lib/gate/source-text';
 import { selectPassages } from '../../src/lib/gate/passages';
 import { pageShowsCitation } from '../../src/lib/gate/gate';
@@ -21,7 +22,8 @@ import type { ReportRow } from '../../src/lib/gate/types';
 const { reports } = JSON.parse(readFileSync('.gate/snapshot.json', 'utf8')) as { reports: ReportRow[] };
 const R = (part: string) => reports.find((r) => r.slug?.includes(part))!;
 const fetchSource = cachedFetcher('.gate/cache');
-const ask = askOpenAI;
+// Stored answers are reused; any change to a prompt, the model or a passage asks again.
+const ask = answerStore('.gate/answers', CHECKER_MODEL, { live: askOpenAI }).ask;
 
 interface Case { id: string; expect: 'block' | 'pass'; what: string; run: () => Promise<{ blocked: boolean; detail: string }> }
 

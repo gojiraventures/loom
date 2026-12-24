@@ -27,6 +27,26 @@ export const usage: Usage = { calls: 0, input_tokens: 0, output_tokens: 0 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The request body for one checker question (live and batch send the same thing). */
+export function checkerRequest(system: string, user: string): Record<string, unknown> {
+  return { model: CHECKER_MODEL, instructions: system, input: `${user}\n\nReply in JSON.`, text: { format: { type: 'json_object' } }, max_output_tokens: 16000 };
+}
+
+export interface ResponsesReply { status?: string; output?: { type: string; content?: { text?: string }[] }[]; usage?: { input_tokens?: number; output_tokens?: number }; incomplete_details?: { reason?: string } }
+
+/** The reply text, counting its tokens; throws on a cut-off or empty reply. */
+export function replyText(d: ResponsesReply): string {
+  usage.calls++; usage.input_tokens += d.usage?.input_tokens ?? 0; usage.output_tokens += d.usage?.output_tokens ?? 0;
+  if (d.status === 'incomplete') throw new Error(`checker reply was cut off (${d.incomplete_details?.reason ?? 'unknown'})`);
+  const text = d.output?.filter((o) => o.type === 'message').flatMap((o) => o.content ?? []).map((c) => c.text ?? '').join('') ?? '';
+  if (!text.trim()) throw new Error('checker returned an empty reply');
+  return text;
+}
+
+/** No credits or quota: waiting will not help. */
+export const OUT_OF_CREDITS = /credit_balance_exhausted|insufficient_quota|billing_hard_limit/;
+export const OUT_OF_CREDITS_MESSAGE = 'the checker\'s OpenAI account is out of credits; nothing was checked';
+
 /** The real model call. Retries rate limits and server errors, then throws. */
 export const askOpenAI: AskModel = async (system, user) => {
   const key = process.env.OPENAI_API_KEY;
@@ -35,20 +55,12 @@ export const askOpenAI: AskModel = async (system, user) => {
     const res = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: CHECKER_MODEL, instructions: system, input: `${user}\n\nReply in JSON.`, text: { format: { type: 'json_object' } }, max_output_tokens: 16000 }),
+      body: JSON.stringify(checkerRequest(system, user)),
       signal: AbortSignal.timeout(240_000),
     }).catch((e: Error) => ({ ok: false, status: 0, text: async () => e.message }) as Response);
-    if (res.ok) {
-      const d = await res.json() as { status?: string; output?: { type: string; content?: { text?: string }[] }[]; usage?: { input_tokens?: number; output_tokens?: number }; incomplete_details?: { reason?: string } };
-      usage.calls++; usage.input_tokens += d.usage?.input_tokens ?? 0; usage.output_tokens += d.usage?.output_tokens ?? 0;
-      if (d.status === 'incomplete') throw new Error(`checker reply was cut off (${d.incomplete_details?.reason ?? 'unknown'})`);
-      const text = d.output?.filter((o) => o.type === 'message').flatMap((o) => o.content ?? []).map((c) => c.text ?? '').join('') ?? '';
-      if (!text.trim()) throw new Error('checker returned an empty reply');
-      return text;
-    }
+    if (res.ok) return replyText(await res.json() as ResponsesReply);
     const body = (await res.text()).replace(/\s+/g, ' ');
-    // No credits or quota: waiting will not help, so stop now with a plain reason.
-    if (/credit_balance_exhausted|insufficient_quota|billing_hard_limit/.test(body)) throw new Error('the checker\'s OpenAI account is out of credits; nothing was checked');
+    if (OUT_OF_CREDITS.test(body)) throw new Error(OUT_OF_CREDITS_MESSAGE);
     const retriable = res.status === 0 || res.status === 429 || res.status >= 500;
     if (!retriable || attempt >= 5) throw new Error(`checker call failed (HTTP ${res.status}): ${body.slice(0, 160)}`);
     await sleep(4000 * 2 ** attempt);
@@ -63,7 +75,9 @@ function parse<T>(raw: string): T {
 
 /** Asks and parses; an empty or unreadable reply is asked once more before it counts as a failure. */
 async function askJSON<T>(ask: AskModel, system: string, user: string): Promise<T> {
-  try { return parse<T>(await ask(system, user)); } catch { return parse<T>(await ask(system, user)); }
+  // Only an unreadable reply is asked again; a failed call already retried inside `ask`.
+  const raw = await ask(system, user);
+  try { return parse<T>(raw); } catch { return parse<T>(await ask(system, user)); }
 }
 
 /**
