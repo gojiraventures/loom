@@ -729,6 +729,36 @@ export default async function TopicPage({
         </div>
       </section>
 
+      {/* ── Where It Stands — neutral post-debate standings, NO winner ────── */}
+      {output.where_it_stands && (
+        <section id="where-it-stands" className="border-b border-border">
+          <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
+            <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">After the Debate</span>
+            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-2">Where It Stands</h2>
+            <p className="text-sm text-text-tertiary max-w-2xl mb-8 leading-relaxed">No verdict — the state of the evidence. You still decide.</p>
+            <div className="grid sm:grid-cols-2 gap-6">
+              {([
+                ['What both sides accept', output.where_it_stands.agreed, 'text-teal'],
+                ['What is disputed', output.where_it_stands.disputed, 'text-gold'],
+                ['What is still unresolved', output.where_it_stands.unresolved, 'text-text-tertiary'],
+                ['What would settle it', output.where_it_stands.would_settle, 'text-text-tertiary'],
+              ] as const).filter(([, items]) => items.length > 0).map(([label, items, color]) => (
+                <div key={label} className="border border-border rounded p-5">
+                  <h3 className={`font-mono text-[10px] tracking-[0.18em] uppercase ${color} mb-3`}>{label}</h3>
+                  <ul className="space-y-2">
+                    {items.map((it, i) => (
+                      <li key={i} className="text-sm text-text-secondary leading-snug flex gap-2">
+                        <span className="text-text-tertiary shrink-0">·</span><span>{it}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* ── Inline image 3 — after Debate ───────────────────────────────── */}
       {galleryImages[2] && (
         <figure className="border-b border-border">

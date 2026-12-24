@@ -157,6 +157,12 @@ export interface SynthesizedOutput {
   subtitle: string;
   executive_summary: string;
   report_type?: import('./report-type').ReportType; // Phase 4: which standard this report is judged by
+  where_it_stands?: {                 // Phase 4: neutral post-debate summary — NO winner, NO rating
+    agreed: string[];        // what both the advocate and skeptic accept
+    disputed: string[];      // what is genuinely contested
+    unresolved: string[];    // what is still missing / open
+    would_settle: string[];  // what evidence would actually settle it
+  };
   convergence_score: number;          // 0–100 (0 when not applicable)
   convergence_breakdown?: import('./scoring/convergence').ConvergenceBreakdown; // countable methodology
   key_findings: {
