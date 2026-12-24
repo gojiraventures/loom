@@ -89,12 +89,12 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     example: 'Great Flood: 12 traditions in one place, 24 in another.',
   },
   missing_citation: {
-    name: 'Section with no source', by: 'code', status: 'proven',
+    name: 'Section with no source', by: 'code', status: 'suspected',
     cause: 'Section prompts allowed whole paragraphs and culture entries without citation markers; perspectives were generated to fill a quota of cultures.',
     source_fix: 'Section writers must attach a source to each claim; a culture entry is only written when a real source connects that culture to the topic. No source, no perspective.',
   },
   bad_citation_number: {
-    name: 'Citation points past the source list', by: 'code', status: 'proven',
+    name: 'Citation points past the source list', by: 'code', status: 'suspected',
     cause: 'Sources were trimmed after the prose was written, leaving markers that point at nothing.',
     source_fix: 'Source lists are frozen before prose is written; any later trim renumbers or removes markers in the same step.',
   },
@@ -136,7 +136,7 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     source_fix: 'Health-sensitive reports need a named reviewer and date before publishing.',
   },
   reused_text: {
-    name: 'Passage reused from another report', by: 'code', status: 'proven',
+    name: 'Passage reused from another report', by: 'code', status: 'suspected',
     cause: 'Research findings are pooled across topics, and section writers pick them up regardless of topic.',
     source_fix: 'Findings are tagged with the topic they were researched for; writers only receive findings for this topic or ones the checker has tied to it.',
     example: 'Aboriginal coastline memory appears in Giza, Tartaria, Great Flood and Star People.',
@@ -148,13 +148,13 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     example: 'Genesis 6:1-4 linked to the 1983 Genesis album; Girard\'s "Battling to the End" linked to a page titled "The End".',
   },
   unsupported_claim: {
-    name: 'Source does not support the claim', by: 'checker', status: 'proven',
+    name: 'Source does not support the claim', by: 'checker', status: 'suspected',
     cause: 'Writers attach citations to a paragraph rather than to the claim each source makes, and add detail the sources do not contain.',
     source_fix: 'Writers get the source passages, not summaries, and every claim is checked against the passage it cites before saving.',
     example: 'MKUltra: Cameron "simultaneously" APA president while running Subproject 68 (he was president 1952-53; Subproject 68 funding began 1957).',
   },
   uncited_fact: {
-    name: 'Factual claim with no citation', by: 'checker', status: 'proven',
+    name: 'Factual claim with no citation', by: 'checker', status: 'suspected',
     cause: 'Writers add connecting facts without sources while expanding a section.',
     source_fix: 'Section writers must cite every factual sentence; interpretation is allowed uncited.',
   },
@@ -165,7 +165,7 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     example: 'Paperclip: V-2 explanation from the August version under a December heading.',
   },
   overstated: {
-    name: 'Wording stronger than the evidence', by: 'checker', status: 'proven',
+    name: 'Wording stronger than the evidence', by: 'checker', status: 'suspected',
     cause: 'Pull quotes and headings are written to be punchy, separately from the paragraph they summarise.',
     source_fix: 'Pull quotes and headings are written from the paragraph and checked against it; anything the paragraph does not state is cut.',
     example: 'MKUltra: "A sitting president of the APA ... secretly billing to the CIA".',
@@ -177,12 +177,12 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     example: 'Paperclip overview: "9,000 killed"; current report: "a little over 5,000".',
   },
   unclear_intro: {
-    name: 'Intro does not orient a new reader', by: 'checker', status: 'proven',
+    name: 'Intro does not orient a new reader', by: 'checker', status: 'suspected',
     cause: 'Intros written as teasers, assuming the reader already knows the subject.',
     source_fix: 'The overview prompt requires what, who, when, where and why the subject matters, checked by reading only the title and intro.',
   },
   off_topic: {
-    name: 'Material not connected to the topic', by: 'checker', status: 'proven',
+    name: 'Material not connected to the topic', by: 'checker', status: 'suspected',
     cause: 'Pooled research and culture quotas put material into reports it does not belong to.',
     source_fix: 'Every section and culture entry must have a source that ties it to this topic. Fewer is fine.',
     example: 'Giza: Aboriginal coastline layer; Nazi anti-gravity: Yolngu astronomy perspective.',

@@ -24,10 +24,11 @@ mkdirSync('.gate/runs', { recursive: true });
 async function codeOnlyGate(r: ReportRow): Promise<GateResult> {
   const { blockers, notes } = codeChecks(r);
   const sources = r.synthesized_output.sources ?? [];
+  const fetched = await Promise.all(sources.map((s) => (s.url && /^https?:\/\//i.test(s.url) ? fetchSource(s.url) : null)));
   for (const [i, s] of sources.entries()) {
-    if (!s.url || !/^https?:\/\//i.test(s.url)) continue;
-    const st = await fetchSource(s.url);
-    if (st.verdict === 'dead') blockers.push({ check: 'dead_link', path: `sources.${i}.url`, where: `Source [${i + 1}]: ${s.title}`, reason: `The link is broken (HTTP ${st.status}).`, excerpt: s.url });
+    const st = fetched[i];
+    if (!st) continue;
+    if (st.verdict === 'dead') blockers.push({ check: 'dead_link', path: `sources.${i}.url`, where: `Source [${i + 1}]: ${s.title}`, reason: `The link is broken (HTTP ${st.status}).`, excerpt: s.url ?? undefined });
     else if (!st.text) notes.push({ check: 'check_could_not_run', path: `sources.${i}.url`, where: `Source [${i + 1}]: ${s.title}`, reason: `The checker will not be able to read this source: ${st.why_unreadable}` });
   }
   return { slug: r.slug ?? r.topic, title: r.synthesized_output.title || r.title, pass: false, blockers, notes: [...notes, ...reusedPassages(r, reports)],

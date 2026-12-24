@@ -108,7 +108,19 @@ export function nextHop(html: string, base: string): string | null {
   return null;
 }
 
+/** The Internet Archive rate-limits hard: at most two archive calls at a time. */
+let archiveSlots = 2;
+const archiveWaiters: (() => void)[] = [];
+async function withArchiveSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (archiveSlots > 0) archiveSlots--; else await new Promise<void>((r) => archiveWaiters.push(r));
+  try { return await fn(); } finally { const w = archiveWaiters.shift(); if (w) w(); else archiveSlots++; }
+}
+
 async function archived(url: string): Promise<string | null> {
+  return withArchiveSlot(() => archivedUnlimited(url));
+}
+
+async function archivedUnlimited(url: string): Promise<string | null> {
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const res = await fetch(`https://archive.org/wayback/available?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(20_000) });
@@ -135,7 +147,7 @@ export async function fetchSourceText(url: string): Promise<SourceText> {
   // Not readable directly: try the archived copy (it does not change the link verdict).
   const snap = await archived(url);
   if (snap) {
-    const a = await get(snap);
+    const a = await withArchiveSlot(() => get(snap));
     if (a.text && a.text.length >= MIN_TEXT) return { ...base, text: a.text, title: a.title, via: 'archive' };
   }
   const why = verdict === 'dead' ? `the link is broken (HTTP ${first.status})`
