@@ -3,10 +3,10 @@
  * Real-model behaviour on known bad and good examples is measured separately by
  * scripts/gate/eval.mts.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runGate } from './gate';
 import { assertDifferentLineage } from '@/lib/research/llm/lineage';
-import { CHECKER_MODEL, WRITER_MODELS, type AskModel } from './checker';
+import { askOpenAI, CHECKER_MODEL, WRITER_MODELS, type AskModel } from './checker';
 import { selectPassages, quoteFound } from './passages';
 import { htmlToText, type SourceText } from './source-text';
 import type { ReportRow } from './types';
@@ -247,6 +247,17 @@ describe('publishing gate: rules from the 24 Dec review of 50 flags', () => {
     const ask = scripted({ relevance: () => ({ items: [] }) });
     const res = await run(report(), ask);
     expect(res.blockers.some((b) => b.check === 'check_could_not_run' && /did not answer/.test(b.reason))).toBe(true);
+  });
+});
+
+describe('publishing gate: checker account problems', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+  it('24 Dec: out of credits stops at once with a plain reason (it was retried 5 times with growing waits)', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'k');
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: { code: 'credit_balance_exhausted', message: 'You have no credits remaining.' } }), { status: 429 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(askOpenAI('s', 'u')).rejects.toThrow(/out of credits/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

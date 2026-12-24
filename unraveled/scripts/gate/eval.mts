@@ -31,14 +31,15 @@ const CAMERON_URL = 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10443815/';
 // "...to neuromodulation" by "Stahnisch & others", which is wrong: see case I5.
 const CAMERON_SRC = { n: 17, title: 'The work of Donald Ewen Cameron: from psychic driving to MK Ultra', author: 'Jordan Torbay', year: 2023 };
 const CAMERON_SRC_AS_CITED_LIVE = { n: 17, title: 'The work of Donald Ewen Cameron: from psychic driving to neuromodulation', author: 'Stahnisch & others', year: 2023 };
-function supportCase(id: string, expect: 'block' | 'pass', what: string, claim: string, url = CAMERON_URL, src = CAMERON_SRC): Case {
+function supportCase(id: string, expect: 'block' | 'pass', what: string, claim: string, url = CAMERON_URL, src = CAMERON_SRC, opts: { part?: string; claimOnly?: boolean } = {}): Case {
   return {
     id, expect, what, run: async () => {
       const st = await fetchSource(url);
       if (!st.text || !pageShowsCitation(src.title, `${st.title} ${st.text}`)) return { blocked: true, detail: `source unreadable: ${st.why_unreadable ?? 'page does not show the work'}` };
-      const res = await checkSupport(ask, src, `${st.title}\n${st.text.slice(0, 1500)}`, [{ id: '1', claim, passages: selectPassages(st.text, claim).map((p) => p.text) }], st.text);
+      const res = await checkSupport(ask, src, `${st.title}\n${st.text.slice(0, 1500)}`, [{ id: '1', claim, part: opts.part ?? null, passages: selectPassages(st.text, opts.part ?? claim).map((p) => p.text) }], st.text);
       const v = res.claims[0];
-      return { blocked: v.verdict !== 'supported' || res.identity !== 'match', detail: `${v.verdict} (identity ${res.identity}): ${v.reason}` };
+      // claimOnly: judge the claim alone; whether the link is the right work is a separate case.
+      return { blocked: v.verdict !== 'supported' || (!opts.claimOnly && res.identity !== 'match'), detail: `${v.verdict} (identity ${res.identity}): ${v.reason}` };
     },
   };
 }
@@ -63,8 +64,8 @@ function relevanceCase(id: string, expect: 'block' | 'pass', what: string, topic
 function uncitedCase(id: string, expect: 'block' | 'pass', what: string, sentence: string, context: string): Case {
   return { id, expect, what, run: async () => { const [v] = await classifyUncited(ask, [{ id: 'u1', sentence, context }]); return { blocked: v.kind !== 'interpretation', detail: v.kind }; } };
 }
-function introCase(id: string, expect: 'block' | 'pass', what: string, title: string, intro: string): Case {
-  return { id, expect, what, run: async () => { const { missing } = await checkIntro(ask, title, intro); return { blocked: missing.length > 0, detail: missing.length ? `missing: ${missing.join(', ')}` : 'complete' }; } };
+function introCase(id: string, expect: 'block' | 'pass', what: string, title: string, intro: string, background?: string | null): Case {
+  return { id, expect, what, run: async () => { const { missing } = await checkIntro(ask, title, intro, background); return { blocked: missing.length > 0, detail: missing.length ? `missing: ${missing.join(', ')}` : 'complete' }; } };
 }
 
 const mk = R('mkultra');
@@ -77,6 +78,16 @@ const ag = R('paperclips-shadow');
 const flood = R('great-flood');
 const topicOf = (r: ReportRow) => `${r.synthesized_output.title}: ${r.synthesized_output.subtitle}`;
 const fullOf = (r: ReportRow) => [r.synthesized_output.executive_summary, ...r.synthesized_output.jaw_drop_layers.map((l) => `${l.title}\n${l.content}`), r.synthesized_output.advocate_case, r.synthesized_output.skeptic_case].join('\n\n');
+
+const xian = R('christianity-canon-wars');
+const sky = R('star-people');
+const vat = R('gods-eye-on-the-universe');
+const sit = R('sitchin');
+const phil = R('philadelphia-experiment');
+const rome = R('rome-to-rome');
+const thiel = R('the-restrainer-and-the-mimic');
+const fullBody = (r: ReportRow) => [fullOf(r), ...Object.values(r.synthesized_output.how_cultures_describe ?? {})].join('\n\n');
+const para = (text: string, start: string) => text.split(/\n\s*\n/).find((p) => p.startsWith(start))!;
 
 const KLAUS_ECONOMIST = 'Klaus M. Schmidt is a German economist specializing in behavioral economics, game theory, and contract theory. He has been a full professor at LMU Munich since 1995. Schmidt collaborates with Ernst Fehr on research into fairness, reciprocity, and altruism.';
 const KLAUS_ARCHAEOLOGIST = 'Klaus Schmidt (1953-2014) was a German archaeologist and prehistorian who led the excavations at Göbekli Tepe in southeastern Turkey from 1996 until his death in 2014. Working with the German Archaeological Institute, he identified the T-shaped megalithic pillars as the work of Pre-Pottery Neolithic hunter-gatherers.';
@@ -138,6 +149,32 @@ const cases: Case[] = [
   uncitedCase('U2', 'block', 'Paperclip (live): uncited "Strughold\'s knowledge of or approval for them remains disputed."', 'Strughold\'s knowledge of or approval for them remains disputed.', pcL[1].content),
   uncitedCase('U3', 'pass', 'Paperclip: "The falsification was not incidental to the program."', 'The falsification was not incidental to the program.', pcL[0].content),
   uncitedCase('U4', 'pass', 'MKUltra: "The surviving documentary record owes much to the discovery of overlooked financial records during a FOIA search."', 'The surviving documentary record owes much to the discovery of overlooked financial records during a FOIA search.', mkL[0].content),
+
+  // Mike's review of 50 flags, 24 Dec: the checker was wrong on these. Must pass.
+  {
+    id: 'V3', expect: 'pass', what: 'F01 Christianity: "Christianity has one Bible." is a hook the next lines correct', run: async () => {
+      const v = await checkVersions(ask, [{ id: '@overview_summary', label: 'Intro (overview)', text: xian.overview_summary! }], fullBody(xian));
+      const real = v.conflicts.filter((c) => c.verified);
+      return { blocked: v.status !== 'checked' || v.conflicts.length > 0, detail: `${v.status}; ${v.conflicts.length} conflict(s): ${real.map((c) => `${c.short_quote} / ${c.reason}`).join(' | ') || 'none'}` };
+    },
+  },
+  uncitedCase('U5', 'pass', 'F06 Sky beings: a general summary line opening the research summary',
+    'Sky-being narratives from different traditions feature motifs such as descent from the sky, contact with humans, teaching, and unusual offspring.',
+    para(sky.synthesized_output.executive_summary, 'Sky-being narratives')),
+  supportCase('S8', 'pass', 'F09 Vatican: source [3] judged on the words cited to it ("Fr. Funes\'s 2008 statement in L\'Osservatore Romano")',
+    "Fr. Funes's 2008 statement in L'Osservatore Romano and the 2014 book coauthored by Br. Guy Consolmagno and Fr. Paul Mueller are primary sources, not leaks.",
+    vat.synthesized_output.sources[2].url!, { n: 3, title: vat.synthesized_output.sources[2].title, author: null as never, year: null as never },
+    { part: "Fr. Funes's 2008 statement in L'Osservatore Romano", claimOnly: true }),
+  supportCase('S9', 'pass', 'F10 Giza: "three detector technologies confirm the measurement; they do not confirm the interpretation" (author\'s reasoning)',
+    'The three detector technologies confirm the measurement; they do not confirm the interpretation.',
+    giza.synthesized_output.sources[1].url!, { n: 2, title: giza.synthesized_output.sources[1].title, author: giza.synthesized_output.sources[1].author ?? undefined as never, year: 2017 }),
+  pairCase('P10', 'pass', 'F22 Sitchin: "long before Sitchin wrote a word" pull quote', 'pull quote',
+    sit.synthesized_output.jaw_drop_layers[4].evidence_hook, sit.synthesized_output.jaw_drop_layers[4].content),
+  introCase('N3', 'pass', 'I2 Philadelphia: "in 1943" is in the opening question', phil.synthesized_output.title, phil.overview_summary!, phil.origin_context),
+  introCase('N4', 'pass', 'I3 Rome: makes clear why it matters', rome.synthesized_output.title, rome.overview_summary!, rome.origin_context),
+  introCase('N5', 'pass', 'I4 Sitchin: the dates are in the background section', sit.synthesized_output.title, sit.overview_summary!, sit.origin_context),
+  introCase('N6', 'pass', 'I5 Star People: makes clear why it matters', sky.synthesized_output.title, sky.overview_summary!, sky.origin_context),
+  introCase('N7', 'block', 'I1 Thiel (marked right): no when anywhere in the opening', thiel.synthesized_output.title, thiel.overview_summary!, thiel.origin_context),
 ];
 
 const results: { id: string; expect: string; blocked: boolean; ok: boolean; what: string; detail: string }[] = [];

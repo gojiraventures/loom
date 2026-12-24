@@ -44,8 +44,11 @@ export const askOpenAI: AskModel = async (system, user) => {
       if (!text.trim()) throw new Error('checker returned an empty reply');
       return text;
     }
+    const body = (await res.text()).replace(/\s+/g, ' ');
+    // No credits or quota: waiting will not help, so stop now with a plain reason.
+    if (/credit_balance_exhausted|insufficient_quota|billing_hard_limit/.test(body)) throw new Error('the checker\'s OpenAI account is out of credits; nothing was checked');
     const retriable = res.status === 0 || res.status === 429 || res.status >= 500;
-    if (!retriable || attempt >= 5) throw new Error(`checker call failed (HTTP ${res.status}): ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`);
+    if (!retriable || attempt >= 5) throw new Error(`checker call failed (HTTP ${res.status}): ${body.slice(0, 160)}`);
     await sleep(4000 * 2 ** attempt);
   }
 };
