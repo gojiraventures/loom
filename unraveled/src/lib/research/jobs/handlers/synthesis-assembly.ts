@@ -6,6 +6,7 @@ import { getConvergenceBySession } from '@/lib/research/storage/convergence';
 import { updateSessionStatus } from '@/lib/research/storage/sessions';
 import { getJobsForSession } from '@/lib/research/storage/jobs';
 import { resolveSourceLinks } from '@/lib/research/integrity/source-resolver';
+import { stripUnverifiedUrls } from '@/lib/research/integrity/source-verify';
 import { annotateSynthesizedProse } from '@/lib/research/integrity/inline-citations';
 import { sanitizeProseDeep, stripPipelineArtifacts, stripTypographicDashes } from '@/lib/text-sanitize';
 import { sourceCandidates } from '../section-prompts';
@@ -186,6 +187,18 @@ export async function handleSynthesisAssembly(job: ResearchJob): Promise<Record<
       console.log(`[synthesis-assembly] resolved ${linked.resolved}/${rawSources.length} source links`);
     } catch (err) {
       console.warn('[synthesis-assembly] source link resolution failed:', err instanceof Error ? err.message : err);
+    }
+    // Verify-on-generate: a resolved URL can still point to the WRONG work (a guessed
+    // link — e.g. Genesis 6:1-4 -> the Genesis album). Null those (and dead ones) so a
+    // report never ships a false/broken citation; the citation text is kept. Non-fatal.
+    try {
+      const verified = await stripUnverifiedUrls(sources);
+      sources = verified.sources as typeof sources;
+      if (verified.stripped) {
+        console.warn(`[synthesis-assembly] stripped ${verified.stripped} unverified source URL(s): ${verified.issues.map((i) => `${i.issue}:${i.title}`).join('; ')}`);
+      }
+    } catch (err) {
+      console.warn('[synthesis-assembly] source verification failed:', err instanceof Error ? err.message : err);
     }
 
     // shared_elements_matrix lives inside convergence_deep_dive

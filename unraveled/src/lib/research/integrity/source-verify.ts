@@ -179,3 +179,29 @@ export async function verifySources(cites: SourceCitation[], concurrency = 3): P
   }
   return out;
 }
+
+/**
+ * Verify-on-generate: for a freshly-assembled source list, null the URL of any
+ * citation that is dead or points to the WRONG work (a guessed link), so a report
+ * never ships a false/broken link. The citation TEXT (title/author) is kept — this
+ * only removes a bad URL, matching the pipeline's existing "unresolvable → url:null"
+ * convention. Cross-family (the matcher is non-Claude; the synthesizer is Claude).
+ * Returns the cleaned list plus how many URLs were stripped and why.
+ */
+export async function stripUnverifiedUrls<T extends SourceCitation>(
+  sources: T[],
+  concurrency = 3,
+): Promise<{ sources: (T & { url: string | null })[]; stripped: number; issues: { title: string | null; url: string; issue: 'dead' | 'mismatch' }[] }> {
+  const checks = await verifySources(sources, concurrency);
+  const issues: { title: string | null; url: string; issue: 'dead' | 'mismatch' }[] = [];
+  const cleaned = sources.map((s, i) => {
+    const c = checks[i];
+    const url = (s as SourceCitation).url ?? null;
+    if (url && c && (c.resolution === 'dead' || c.target_match === 'mismatch')) {
+      issues.push({ title: (s as SourceCitation).title ?? null, url, issue: c.resolution === 'dead' ? 'dead' : 'mismatch' });
+      return { ...s, url: null };
+    }
+    return { ...s, url };
+  });
+  return { sources: cleaned, stripped: issues.length, issues };
+}
