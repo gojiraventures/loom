@@ -20,7 +20,7 @@
  */
 import { after, NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { museAuthError } from '@/lib/muse/auth';
+import { museAuthError, musePausedError } from '@/lib/muse/auth';
 import { generateSocialForTopic } from '@/lib/social/generate';
 import { checkGenerationGuard } from '@/lib/muse/guard';
 import {
@@ -47,6 +47,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const denied = museAuthError(req);
   if (denied) return denied;
+  const paused = await musePausedError();
+  if (paused) return paused;
 
   let body: { topic?: unknown; idempotency_key?: unknown; lead_fact?: unknown; angle?: unknown };
   try { body = await req.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }

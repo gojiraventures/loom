@@ -393,6 +393,14 @@ export default async function TopicPage({
         </section>
       )}
 
+      {/* ── Re-check notice — every report is being re-checked by the publishing gate (Dec 2026) ── */}
+      <section className="border-b border-border bg-gold/5">
+        <div className="max-w-[var(--spacing-content)] mx-auto px-6 py-4 flex items-start gap-3">
+          <span className="font-mono text-[9px] tracking-[0.18em] uppercase text-gold shrink-0 pt-0.5">Note</span>
+          <p className="text-xs text-text-secondary leading-relaxed max-w-3xl">We&rsquo;re re-checking every source in this report.</p>
+        </div>
+      </section>
+
       {/* ── Health disclaimer — medical/health reports are not medical advice ── */}
       {output.health_sensitive && (
         <section className="border-b border-border bg-gold/5">

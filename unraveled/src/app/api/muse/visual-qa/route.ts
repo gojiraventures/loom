@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { museAuthError } from '@/lib/muse/auth';
+import { museAuthError, musePausedError } from '@/lib/muse/auth';
 import { visualQa, type RenderedAsset } from '@/lib/social/visual-qa';
 
 export const maxDuration = 60;
@@ -44,6 +44,8 @@ async function fetchImage(url: string): Promise<{ base64: string; mime: string }
 export async function POST(req: NextRequest) {
   const denied = museAuthError(req);
   if (denied) return denied;
+  const paused = await musePausedError();
+  if (paused) return paused;
 
   interface AssetRef { url?: string; base64?: string; mime?: string }
   let body: {

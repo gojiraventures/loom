@@ -14,7 +14,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { museAuthError } from '@/lib/muse/auth';
+import { museAuthError, musePausedError } from '@/lib/muse/auth';
 import { runArtDirector } from '@/lib/social/art-director-agent';
 
 export const maxDuration = 120;
@@ -23,6 +23,8 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   const denied = museAuthError(req);
   if (denied) return denied;
+  const paused = await musePausedError();
+  if (paused) return paused;
 
   let body: { piece_id?: string };
   try { body = await req.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }

@@ -7,7 +7,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { museAuthError } from '@/lib/muse/auth';
+import { museAuthError, musePausedError } from '@/lib/muse/auth';
 import { rankContentIdeas } from '@/lib/social/idea-engine';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +15,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   const denied = museAuthError(req);
   if (denied) return denied;
+  const paused = await musePausedError();
+  if (paused) return paused;
 
   const { searchParams } = new URL(req.url);
   const limit = Math.min(Number(searchParams.get('limit') ?? 20) || 20, 50);

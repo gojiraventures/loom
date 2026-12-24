@@ -15,6 +15,7 @@
  */
 import { NextResponse } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
+import { switchOn, PAUSED_MESSAGES } from '@/lib/ops-switches';
 
 export type MuseAuthResult = { ok: true } | { ok: false; status: 401 | 503 };
 
@@ -44,4 +45,19 @@ export function museAuthError(req: Request): NextResponse | null {
   return result.status === 503
     ? NextResponse.json({ error: 'Muse API is not configured' }, { status: 503 })
     : NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+}
+
+/**
+ * Muse posts from its own accounts, so the X/Buffer client pause does not reach
+ * it. While social posting is paused (fail closed: an unreadable switch counts as
+ * paused), every route that hands Muse something to post, or approves a render,
+ * refuses with 423. `pass: false` so a visual-QA caller never reads it as a pass.
+ * Health, spec and the record-only /posted callback stay open.
+ */
+export async function musePausedError(): Promise<NextResponse | null> {
+  if (!(await switchOn('social_posting_paused'))) return null;
+  return NextResponse.json(
+    { error: PAUSED_MESSAGES.social_posting_paused, paused: true, pass: false },
+    { status: 423 },
+  );
 }
