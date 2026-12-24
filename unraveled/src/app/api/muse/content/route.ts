@@ -10,7 +10,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { museAuthError } from '@/lib/muse/auth';
+import { museAuthError, musePausedError } from '@/lib/muse/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +33,8 @@ function onScreenText(contentType: string, text: string, supp: Record<string, un
 export async function GET(req: NextRequest) {
   const denied = museAuthError(req);
   if (denied) return denied;
+  const paused = await musePausedError();
+  if (paused) return paused;
 
   const { searchParams } = new URL(req.url);
   const topic = (searchParams.get('topic') ?? '').trim();
