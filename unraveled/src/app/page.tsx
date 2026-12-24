@@ -290,7 +290,7 @@ export default async function HomePage() {
             <div className="flex items-center gap-3">
               <div className="w-6 h-px bg-[rgba(200,149,108,0.4)]" />
               <span className="font-mono text-[0.65rem] tracking-[0.12em] uppercase text-gold">Dossiers</span>
-              <span className="font-mono text-[0.55rem] tracking-[0.1em] uppercase px-2 py-0.5 border border-gold/30 text-gold/60">Included with subscription</span>
+              <span className="font-mono text-[0.55rem] tracking-[0.1em] uppercase px-2 py-0.5 border border-gold/30 text-gold/60">Free to read</span>
             </div>
             <Link href="/people" className="font-mono text-[0.65rem] tracking-[0.06em] uppercase text-text-tertiary hover:text-gold transition-colors">
               Browse all dossiers →
@@ -317,7 +317,7 @@ export default async function HomePage() {
             <div className="flex items-center gap-3">
               <div className="w-6 h-px bg-[rgba(200,149,108,0.4)]" />
               <span className="font-mono text-[0.65rem] tracking-[0.12em] uppercase text-gold">Relationships</span>
-              <span className="font-mono text-[0.55rem] tracking-[0.1em] uppercase px-2 py-0.5 border border-gold/30 text-gold/60">Included with subscription</span>
+              <span className="font-mono text-[0.55rem] tracking-[0.1em] uppercase px-2 py-0.5 border border-gold/30 text-gold/60">Free to read</span>
             </div>
             <Link href="/explore" className="font-mono text-[0.65rem] tracking-[0.06em] uppercase text-text-tertiary hover:text-gold transition-colors">
               Open the full map →

@@ -317,8 +317,8 @@ export function CommunitySignal() {
   if (role === 'anonymous') {
     return (
       <div className="border border-border p-10 text-center">
-        <p className="font-serif text-lg mb-2">Members only</p>
-        <p className="text-sm text-text-secondary mb-6">Sign in or subscribe to submit leads, flag institutions, and request research.</p>
+        <p className="font-serif text-lg mb-2">Sign in to contribute</p>
+        <p className="text-sm text-text-secondary mb-6">Create a free account to submit leads, flag institutions, and request research.</p>
         <div className="flex items-center justify-center gap-3">
           <Link href="/login" className="font-mono text-[0.65rem] tracking-[0.08em] uppercase px-5 py-2 border border-border text-text-secondary hover:text-gold hover:border-gold/40 transition-colors">
             Sign in
@@ -331,18 +331,7 @@ export function CommunitySignal() {
     );
   }
 
-  if (role === 'registered') {
-    return (
-      <div className="border border-border p-10 text-center">
-        <p className="font-serif text-lg mb-2">Subscribers only</p>
-        <p className="text-sm text-text-secondary mb-6">Community Signal is available to paid subscribers. Upgrade to submit leads and shape what gets investigated next.</p>
-        <Link href="/upgrade" className="font-mono text-[0.65rem] tracking-[0.08em] uppercase px-5 py-2 bg-gold text-ground hover:bg-gold/90 transition-colors">
-          Become a member
-        </Link>
-      </div>
-    );
-  }
-
+  // Phase 6: open to any signed-in reader (no paid gate).
   return (
     <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-px bg-border">
       <SubmissionCard formKey="person" />

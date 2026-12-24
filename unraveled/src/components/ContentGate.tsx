@@ -1,36 +1,18 @@
-'use client';
-
-import { useRole } from '@/hooks/useRole';
-import { PaywallPrompt } from '@/components/PaywallPrompt';
-
-const ROLE_RANK: Record<string, number> = {
-  anonymous: 0,
-  registered: 1,
-  paid: 2,
-  admin: 3,
-};
+import type { ReactNode } from 'react';
 
 interface Props {
-  /** Minimum role required to see the content */
-  requiredRole: 'registered' | 'paid';
-  /** Short label shown in the paywall prompt, e.g. "Full source bibliography" */
-  feature: string;
-  children: React.ReactNode;
+  /** Retained so existing call sites compile; the research is open now. */
+  requiredRole?: 'registered' | 'paid';
+  feature?: string;
+  children: ReactNode;
 }
 
 /**
- * Client-side role gate. Wraps any server-rendered children and either
- * reveals them or replaces them with a PaywallPrompt based on the
- * signed-in user's role.
+ * Phase 6 — the research is open. This component used to gate content behind a
+ * paid/registered role and show a PaywallPrompt; it now always renders its
+ * children. Kept (rather than deleted) so every call site keeps working and the
+ * gate can be reinstated in one place if ever needed.
  */
-export function ContentGate({ requiredRole, feature, children }: Props) {
-  const { role, loading } = useRole();
-
-  if (loading) return null;
-
-  if (ROLE_RANK[role] >= ROLE_RANK[requiredRole]) {
-    return <>{children}</>;
-  }
-
-  return <PaywallPrompt feature={feature} />;
+export function ContentGate({ children }: Props) {
+  return <>{children}</>;
 }
