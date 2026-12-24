@@ -64,7 +64,9 @@ if (NFLAGS === 50 && !shown.size) {
 } else {
   // Later samples: round-robin across problem types in random order, one report at a time where possible.
   const pools = new Map<CheckId, Flag[]>();
-  for (const f of shuffle(all.filter((f) => f.issue.check !== 'unclear_intro'))) pools.set(f.issue.check, [...(pools.get(f.issue.check) ?? []), f]);
+  // --checker-only: flags the independent checker judged (code checks are deterministic and tested).
+  const checkerOnly = process.argv.includes('--checker-only');
+  for (const f of shuffle(all.filter((f) => f.issue.check !== 'unclear_intro' && (!checkerOnly || CHECKS[f.issue.check].by !== 'code')))) pools.set(f.issue.check, [...(pools.get(f.issue.check) ?? []), f]);
   const order = shuffle([...pools.keys()]);
   while (picked.length < NFLAGS && [...pools.values()].some((p) => p.length)) {
     for (const c of order) {
