@@ -66,7 +66,7 @@ export function textSnippet(html: string, max = 700): string {
 
 /** Anti-bot / challenge / JS-wall pages served to scrapers. The cited URL is
  *  usually fine — we just can't read it — so these must NOT be called a mismatch. */
-const BOT_WALL_RE = /(client challenge|just a moment|not a bot|attention required|access denied|captcha|are you human|enable javascript|checking your browser|cloudflare|request unsuccessful|verify you are human|security check|unusual traffic|ddos|403 forbidden|access to this page has been denied)/i;
+const BOT_WALL_RE = /(client challenge|just a moment|not a bot|attention required|access denied|captcha|are you human|human verification|verifying you are|enable javascript|checking your browser|cloudflare|request unsuccessful|verify you are human|security check|unusual traffic|ddos|403 forbidden|access to this page has been denied)/i;
 
 export function isBotWall(title: string | null, snippet: string): boolean {
   const t = `${title ?? ''} ${snippet.slice(0, 300)}`;
