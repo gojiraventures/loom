@@ -69,9 +69,13 @@ export async function generateMetadata({
   if (output) {
     try {
       const plan = await readerPlan(dossier.id, slug);
-      const stored = { id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: output } as unknown as ReportRow;
+      const { createServerSupabaseClient } = await import('@/lib/supabase');
+      const { data: meta } = await createServerSupabaseClient().from('topic_dossiers').select(READER_COLUMNS).eq('topic', topic).single();
+      const stored = { ...(meta ?? {}), id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: output } as unknown as ReportRow;
       output = applyHides(plan.edits.length ? applyEdits(stored, plan.edits) : stored, plan.hides).synthesized_output as unknown as SynthesizedOutput;
-    } catch { /* a plan that no longer fits is ignored, as on the page */ }
+    } catch (err) {
+      console.error(`[topic] reader plan for ${slug} could not be applied to metadata:`, err);
+    }
   }
   const title = normalizeWhitespace(dossier.title ?? topic);
   const description = normalizeWhitespace(dossier.summary ?? output?.executive_summary ?? '').slice(0, 155);
@@ -128,6 +132,9 @@ const FLOOD_SLUGS = new Set([
   'the-great-flood-cross-civilizational-evidence',
 ]);
 
+/** The report fields outside synthesized_output that readers see; reader-plan edits can target them. */
+const READER_COLUMNS = 'audio_url, llm_perspectives, quick_brief, published_at, updated_at, slug, selected_components, driving_question, overview_summary, overview_advocate_summary, overview_skeptic_summary, overview_findings, narrative_bridge, finding_connectors, debate_intro, section_transitions, origin_context';
+
 /** Scores are hidden from readers (Mike, 24 Dec). Kept in the data; flip only with a decision on record. */
 const SHOW_SCORES = false;
 
@@ -181,7 +188,7 @@ export default async function TopicPage({
       .limit(12),
     supabase
       .from('topic_dossiers')
-      .select('audio_url, llm_perspectives, quick_brief, published_at, updated_at, slug, selected_components, driving_question, overview_summary, overview_advocate_summary, overview_skeptic_summary, overview_findings, narrative_bridge, finding_connectors, debate_intro, section_transitions, origin_context')
+      .select(READER_COLUMNS)
       .eq('topic', topic)
       .single(),
   ]);
