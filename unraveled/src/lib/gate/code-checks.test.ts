@@ -186,6 +186,8 @@ describe('gate code checks: real bugs that reached the live site', () => {
     expect(page.indexOf('id="quick-brief"')).toBeLessThan(page.indexOf('id="the-evidence"'));
     expect(page.indexOf('Entities In This Report')).toBeGreaterThan(page.indexOf('id="sources"'));
     expect(page).toMatch(/const shown = applyHides\(/);
+    expect(page).toMatch(/re-checking every source in this report/);
+    expect(readFileSync('src/components/topic/SignupCTA.tsx', 'utf8')).not.toMatch(/credibility rating/);
     // The stored confidence stays in the data (hidden, not deleted), so it is not a blocker.
     const r = clean();
     r.synthesized_output.key_findings = [{ finding: 'x.[1]', confidence: 0.97, evidence_types: ['textual'] }];

@@ -4,7 +4,7 @@
  * hidden section leaves no gap (an empty list simply isn't rendered).
  */
 import { describe, expect, it } from 'vitest';
-import { applyEdits, applyHides, planHides, visibleWords } from './hides';
+import { applyEdits, applyHides, baseName, hiddenCultureBases, planHides, visibleWords } from './hides';
 import type { GateResult, ReportRow } from './types';
 
 function row(): ReportRow {
@@ -132,5 +132,28 @@ describe('verified repairs (preview only)', () => {
     expect(Object.keys(out.synthesized_output.how_cultures_describe)).toEqual(['Hopi', 'Sumerian (King List)', 'Zulu']);
     expect(out.synthesized_output.sources[1]).toMatchObject({ title: 'The Book of Genesis (King James Version)', url: 'https://example.org/kjv' });
     expect(out.synthesized_output.sources).toHaveLength(3);
+  });
+});
+
+describe('hidden cultures leave every list (round 3)', () => {
+  it('Great Flood: a switched-off deep dive does not keep a hidden culture in the grid; names match on their base', () => {
+    const r = row();
+    r.selected_components = [{ id: 'tradition_deep_dive', enabled: false, data: { traditions: [{ name: 'Hopi', narrative: 'x' }] } }];
+    r.synthesized_output.how_cultures_describe = { Hopi: 'Our story.', 'Narrangga (Aboriginal Australian)': 'The old people tell.', Sumerian: 'Cited.[1]' };
+    r.synthesized_output.shared_elements_matrix = [{ element: 'Flood', traditions: { Hopi: true, Narrangga: true, Sumerian: true, Maya: true } }];
+    const hides = [
+      { kind: 'field' as const, path: 'how_cultures_describe.Hopi', why: 'first_person' as const, reason: 'x' },
+      { kind: 'field' as const, path: 'how_cultures_describe.Narrangga (Aboriginal Australian)', why: 'missing_citation' as const, reason: 'x' },
+    ];
+    expect(applyHides(r, hides).synthesized_output.shared_elements_matrix).toEqual([{ element: 'Flood', traditions: { Sumerian: true, Maya: true } }]);
+    expect([...hiddenCultureBases(hides)].sort()).toEqual(['hopi', 'narrangga']);
+    expect(baseName('Anishinaabe (Ojibwe, Odawa, Potawatomi)')).toBe('anishinaabe');
+  });
+
+  it('a renamed entry is renamed in the grid too', () => {
+    const r = row();
+    r.synthesized_output.shared_elements_matrix = [{ element: 'Flood', traditions: { Sumerian: true, Hopi: true } }];
+    const out = applyEdits(r, [{ kind: 'culture', from: 'Sumerian', to: 'Sumerian (King List)', text: 'x.[1]' }]);
+    expect(out.synthesized_output.shared_elements_matrix[0].traditions).toEqual({ 'Sumerian (King List)': true, Hopi: true });
   });
 });

@@ -11,7 +11,7 @@ export function SignupCTA({ topicTitle, slug, findingsCount, traditionsCount }: 
   const bullets: string[] = [];
   if (findingsCount && findingsCount > 0) bullets.push(`${findingsCount} finding${findingsCount === 1 ? '' : 's'}`);
   if (traditionsCount && traditionsCount > 0) bullets.push(`${traditionsCount} cultural perspective${traditionsCount === 1 ? '' : 's'}`);
-  bullets.push('full debate', 'timeline', 'sources with credibility ratings');
+  bullets.push('full debate', 'timeline', 'every source');
 
   return (
     <section className="border-b border-border">

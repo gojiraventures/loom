@@ -7,7 +7,7 @@ import { NarrativeTimeline } from '@/components/viz/NarrativeTimeline';
 import { SharedElementsGrid } from '@/components/viz/SharedElementsGrid';
 import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
-import { applyEdits, applyHides } from '@/lib/gate/hides';
+import { applyEdits, applyHides, baseName, hiddenCultureBases } from '@/lib/gate/hides';
 import { previewPlan } from '@/lib/gate/preview-hides';
 import type { ReportRow } from '@/lib/gate/types';
 import { slugToTopic, getTopicEntities } from '@/lib/topics';
@@ -180,6 +180,7 @@ export default async function TopicPage({
   const stored = { ...(storedMeta ?? {}), id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: storedOutput } as unknown as ReportRow;
   const shown = applyHides(plan.edits.length ? applyEdits(stored, plan.edits) : stored, plan.hides);
   const output = shown.synthesized_output;
+  const hiddenBases = hiddenCultureBases(plan.hides);
   const dossierMeta = { ...storedMeta, ...Object.fromEntries(Object.entries(shown).filter(([k]) => storedMeta && k in storedMeta)) } as typeof storedMeta;
 
   // Hero, inline images and gallery; same placement the admin Media tab shows.
@@ -277,7 +278,10 @@ export default async function TopicPage({
   const mapEnabled = FLOOD_SLUGS.has(slug) || !!getComponent('convergence_map')?.enabled;
   const timelineEnabled = FLOOD_SLUGS.has(slug) || !!getComponent('narrative_timeline')?.enabled;
   const vizNarratives = mapEnabled || timelineEnabled
-    ? (FLOOD_SLUGS.has(slug) ? FLOOD_NARRATIVES : synthesisToVizNarratives(output))
+    ? (FLOOD_SLUGS.has(slug)
+      // Hand-curated map data: a culture whose entry is hidden leaves the map and timeline too.
+      ? FLOOD_NARRATIVES.filter((n) => !hiddenBases.has(baseName(n.tradition)))
+      : synthesisToVizNarratives(output))
     : [];
 
   // ── Table of Contents ──────────────────────────────────────────────────────

@@ -23,6 +23,14 @@ export interface Hide {
   reason: string;
 }
 
+/** A tradition's name without its bracketed detail, for matching across lists. */
+export const baseName = (t: string) => t.replace(/\s*\(.*\)\s*$/, '').trim().toLowerCase();
+
+/** Base names of the culture entries a hide list hides (for lists kept outside the report, e.g. map data). */
+export function hiddenCultureBases(hides: Hide[]): Set<string> {
+  return new Set(hides.filter((h) => h.kind === 'field' && h.path.startsWith('how_cultures_describe.')).map((h) => baseName(h.path.slice(22))));
+}
+
 const isCulture = (p: string) => p.startsWith('how_cultures_describe.') || p.startsWith('@components.tradition_deep_dive.');
 
 export function planHides(r: ReportRow, g: GateResult): Hide[] {
@@ -111,11 +119,14 @@ export function applyHides(r: ReportRow, hides: Hide[]): ReportRow {
     all.forEach((t, i) => { if (fieldPaths.has(`@components.tradition_deep_dive.${i}`) && t.name) goneNames.add(t.name); });
     d.traditions = all.filter((_, i) => !fieldPaths.has(`@components.tradition_deep_dive.${i}`));
   }
-  // A tradition whose entries are all hidden is no longer one the page analyses (header list, keywords).
-  const stillShown = new Set([...Object.keys(cultures), ...(((dd?.data as { traditions?: { name?: string }[] } | undefined)?.traditions ?? []).map((t) => t.name))]);
-  const gone = (t: string) => goneNames.has(t) && !stillShown.has(t);
+  // A tradition whose entries are all hidden is no longer one the page analyses (header
+  // list, keywords, shared-elements grid). Names match on their base ("Narrangga" =
+  // "Narrangga (Aboriginal Australian)"); a switched-off deep dive shows nothing.
+  const shownDeep = dd?.enabled === false ? [] : ((dd?.data as { traditions?: { name?: string }[] } | undefined)?.traditions ?? []).map((t) => t.name ?? '');
+  const stillShown = new Set([...Object.keys(cultures), ...shownDeep].map(baseName));
+  const goneBases = new Set([...goneNames].map(baseName));
+  const gone = (t: string) => goneBases.has(baseName(t)) && !stillShown.has(baseName(t));
   c.synthesized_output.traditions_analyzed = (c.synthesized_output.traditions_analyzed ?? []).filter((t) => !gone(t));
-  // The shared-elements grid makes the same unsourced claim about those traditions.
   c.synthesized_output.shared_elements_matrix = (c.synthesized_output.shared_elements_matrix ?? [])
     .map((e) => ({ ...e, traditions: Object.fromEntries(Object.entries(e.traditions ?? {}).filter(([t]) => !gone(t))) }))
     .filter((e) => Object.values(e.traditions).filter(Boolean).length >= 2);
@@ -190,7 +201,11 @@ export function applyEdits(r: ReportRow, edits: Edit[]): ReportRow {
   for (const e of edits) {
     if (e.kind === 'culture') {
       o.how_cultures_describe = Object.fromEntries(Object.entries(o.how_cultures_describe).map(([k, v]) => (k === e.from ? [e.to ?? k, e.text] : [k, v])));
-      if (e.to && e.to !== e.from) o.traditions_analyzed = (o.traditions_analyzed ?? []).map((t) => (t === e.from ? e.to! : t));
+      if (e.to && e.to !== e.from) {
+        const to = e.to;
+        o.traditions_analyzed = (o.traditions_analyzed ?? []).map((t) => (t === e.from ? to : t));
+        o.shared_elements_matrix = (o.shared_elements_matrix ?? []).map((m) => ({ ...m, traditions: Object.fromEntries(Object.entries(m.traditions ?? {}).map(([t, v]) => [t === e.from ? to : t, v])) }));
+      }
     } else if (e.kind === 'source') {
       if (o.sources[e.index]) o.sources[e.index] = { ...o.sources[e.index], ...e.set };
     } else {
