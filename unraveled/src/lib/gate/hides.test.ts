@@ -88,6 +88,24 @@ describe('safe removals', () => {
     expect(applyHides(r, planHides(r, gate())).synthesized_output.shared_elements_matrix).toEqual([{ element: 'A flood', traditions: { Sumerian: true, Maya: true } }]);
   });
 
+  it('a single grid row or analysed-tradition name can be hidden by index, without touching the stored report', () => {
+    const r = row();
+    r.synthesized_output.traditions_analyzed = ['Aboriginal Australian', 'Mongol', 'Persian', 'Chinese'];
+    r.synthesized_output.shared_elements_matrix = [
+      { element: 'Political fragmentation', traditions: { Mongol: true, Persian: true } },
+      { element: 'Oral flood memory', traditions: { 'Aboriginal Australian': true, Mongol: true, Persian: true } },
+      { element: 'Steppe empire', traditions: { Mongol: true, Persian: true, Chinese: true } },
+    ];
+    const shown = applyHides(r, [
+      { kind: 'field', path: 'shared_elements_matrix.0', why: 'removed_claim', reason: 'x' },
+      { kind: 'field', path: 'traditions_analyzed.0', why: 'removed_claim', reason: 'x' },
+    ]);
+    expect(shown.synthesized_output.traditions_analyzed).toEqual(['Mongol', 'Persian', 'Chinese']);
+    expect(shown.synthesized_output.shared_elements_matrix.map((m) => m.element)).toEqual(['Oral flood memory', 'Steppe empire']);
+    expect(Object.keys(shown.synthesized_output.shared_elements_matrix[0].traditions)).toEqual(['Mongol', 'Persian']);
+    expect(r.synthesized_output.shared_elements_matrix).toHaveLength(3);
+  });
+
   it('Great Flood quick brief: raw markdown is cleaned and a bold line repeating the title is dropped', () => {
     const r = row();
     r.quick_brief = '**The Great Flood: Cross-Civilizational Evidence**\n\nThere was no single flood.[1] **One source, no corroboration.** The legend traces to one man.';

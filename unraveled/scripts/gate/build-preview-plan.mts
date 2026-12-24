@@ -23,16 +23,39 @@ const round4 = JSON.parse(readFileSync('.gate/round4-edits.json', 'utf8')) as Re
 const links = (JSON.parse(readFileSync('.gate/links-verified.json', 'utf8')) as { slug: string; n: number; title: string; author?: string; year?: number; url: string; ok: boolean }[]).filter((l) => l.ok);
 
 const FLOOD = 'the-great-flood-cross-civilizational-evidence';
-const extras = JSON.parse(readFileSync('.gate/extras.json', 'utf8')) as { dossiers: { slug: string; audio_url: string | null; audio_script: string | null; summary: string | null; topic: string }[]; pieces: { id: string; topic: string; platform: string; status: string; text_content: string }[] };
+const TART = 'tartaria-the-empire-that-never-was-and-the-real-history-that-made-the-myth-possible';
+const extras = JSON.parse(readFileSync('.gate/extras.json', 'utf8')) as { entities: Record<string, { slug: string; name: string; context: string | null; bio: string | null }[]>; dossiers: { slug: string; audio_url: string | null; audio_script: string | null; summary: string | null; topic: string }[]; pieces: { id: string; topic: string; platform: string; status: string; text_content: string }[] };
+
+// People & Institutions cards whose text repeats a removed claim (hidden, not deleted).
+const HIDE_ENTITIES: Record<string, string[]> = {
+  [TART]: ['patrick-nunn', 'journal-of-quaternary-science', 'sigismund-von-herberstein', 'william-of-rubruck', 'denis-diderot', 'great-soviet-encyclopedia', 'jean-le-rond-dalembert', 'russian-imperial-administration'],
+  // Hidden traditions leave the cards too; Tiwi and Yidinji cards claim more than the report can source.
+  [FLOOD]: ['klamath-people', 'hopi-people', 'anishinaabe-people', 'tiwi-people', 'yidinji-people'],
+};
+
+// Grid rows and analysed-tradition names (page keywords and tags) that repeat a removed
+// or contradicted claim, by stored index.
+const MANUAL_HIDES: Record<string, Hide[]> = {
+  [TART]: [
+    { kind: 'field', path: 'shared_elements_matrix.0', why: 'removed_claim', reason: "Grid row says 'Tartary' was a geographic label, not a political empire; the maps name the Great Khan's empire." },
+    { kind: 'field', path: 'shared_elements_matrix.1', why: 'removed_claim', reason: 'Grid row repeats the removed political-fragmentation claim.' },
+    { kind: 'field', path: 'shared_elements_matrix.2', why: 'removed_claim', reason: 'Grid row belongs to the removed Aboriginal finding.' },
+    { kind: 'field', path: 'traditions_analyzed.0', why: 'removed_claim', reason: 'Tag belongs to the removed Aboriginal finding.' },
+    { kind: 'field', path: 'traditions_analyzed.60', why: 'removed_claim', reason: "Tag repeats 'indigenous oral tradition', removed from the disciplines." },
+    { kind: 'field', path: 'traditions_analyzed.92', why: 'removed_claim', reason: 'Tag belongs to the removed Aboriginal finding.' },
+  ],
+  [FLOOD]: [
+    { kind: 'field', path: 'shared_elements_matrix.11', why: 'removed_claim', reason: 'Grid row repeats the removed shared seven-day wait claim.' },
+  ],
+};
 
 // Claims removed this round, searched for everywhere a reader or listener could still meet them (Mike, 24 Dec).
 const CLAIM_PATTERNS: Record<string, RegExp[]> = {
-  'mkultra-institutional-psychiatry-documentary-record': [/16,000 pages/i, /20,000 pages/i, /simultaneously (conducting|leading)/i, /secretly billing/i, /sitting president/i, /clerical error/i, /synthesi[sz]es MKUltra/i, /reshaped American psychiatry/i, /World Psychiatric Association/i, /records clerk/i, /wrong warehouse/i, /1977 FOIA request/i],
-  'tartaria-the-empire-that-never-was-and-the-real-history-that-made-the-myth-possible': [/Aborigin/i, /rival zones/i, /mutually hostile/i, /150 findings/i, /indigenous oral (history|tradition)/i, /only (known|documented) (example|case)/i, /Tartaria (Magna|Parva)/i, /political fragmentation/i, /\b0\.(11|97)\b/, /eight independent disciplines/i, /Timurid Renaissance: Royal/i, /Budj Bim/i],
-  'the-great-flood-cross-civilizational-evidence': [/match modern seafloor maps/i, /Aboriginal Australians prove/i, /found everywhere else/i, /surprising accuracy/i, /Nobody independently invents/i, /mostly skip floods/i, /no flood stories at all/i, /seven-day (wait|waiting)/i, /largely (absent|lacks)/i, /lacks flood myths/i, /\d+\+? structural parallels/i, /90\/100|convergence score/i, /\b29 (cultural |flood )?traditions/i],
+  'mkultra-institutional-psychiatry-documentary-record': [/16,000 pages/i, /20,000 pages/i, /simultaneously (conducting|leading)/i, /secretly billing/i, /sitting president/i, /clerical error/i, /synthesi[sz]es MKUltra/i, /misfiled/i, /Helms and Gottlieb testified/i, /reshaped American psychiatry/i, /World Psychiatric Association/i, /records clerk/i, /wrong warehouse/i, /1977 FOIA request/i],
+  'tartaria-the-empire-that-never-was-and-the-real-history-that-made-the-myth-possible': [/Aborigin/i, /rival zones/i, /mutually hostile/i, /150 findings/i, /indigenous oral (history|tradition)/i, /only (known|documented) (example|case)/i, /Tartaria (Magna|Parva)/i, /political fragmentation/i, /\b0\.(11|97)\b/, /eight independent disciplines/i, /Timurid Renaissance: Royal/i, /Budj Bim/i, /geographic label, not a political/i, /politically fragmented/i, /tribal warfare/i],
+  'the-great-flood-cross-civilizational-evidence': [/match modern seafloor maps/i, /Klamath of Oregon accurately/i, /verified against (modern )?bathymetric/i, /Aboriginal Australians prove/i, /found everywhere else/i, /surprising accuracy/i, /Nobody independently invents/i, /mostly skip floods/i, /no flood stories at all/i, /seven-day (wait|waiting)/i, /largely (absent|lacks)/i, /lacks flood myths/i, /\d+\+? structural parallels/i, /90\/100|convergence score/i, /\b29 (cultural |flood )?traditions/i],
 };
 const MK = 'mkultra-institutional-psychiatry-documentary-record';
-const TART = 'tartaria-the-empire-that-never-was-and-the-real-history-that-made-the-myth-possible';
 
 // Why each hidden core entry could not be sourced (from the verification runs).
 const CORE_NOT_VERIFIED: Record<string, string> = {
@@ -98,7 +121,8 @@ for (const slug of [MK, TART, FLOOD]) {
       const k = kinds.get(name);
       const decision = CORE_NOT_VERIFIED[name] ?? (k?.kind === 'filler' ? `Filler: ${k.reason}` : k?.kind === 'not_a_culture' ? `Not a culture: ${k.reason}` : k?.kind === 'core' ? 'Core: source not yet verified.' : `Unclassified: ${k?.reason ?? ''}`);
       return { ...h, decision };
-    });
+    })
+    .concat(MANUAL_HIDES[slug] ?? []);
   const removedAsHides = planned.filter((h) => h.kind !== 'field');
   edits.unshift(...early);
   // A round-4 removal of a sentence the leaked-note rule already removed is the same edit: skip it.
@@ -119,6 +143,9 @@ for (const slug of [MK, TART, FLOOD]) {
     ...readerFields(shownRow).map((f) => ({ where: f.where, text: f.text })),
     ...mapPlaces,
     ...(x?.summary ? [{ where: 'Share description', text: x.summary }] : []),
+    ...(shownRow.synthesized_output.shared_elements_matrix ?? []).map((m) => ({ where: 'Shared-elements grid row', text: m.element })),
+    { where: 'Keywords and tags', text: (shownRow.synthesized_output.traditions_analyzed ?? []).join('. ') },
+    ...(extras.entities[slug] ?? []).filter((e) => !HIDE_ENTITIES[slug]?.includes(e.slug)).map((e) => ({ where: `Card: ${e.name} (${e.slug})`, text: `${e.context ?? ''} ${e.bio ?? ''}` })),
     ...(!hideAudio && x?.audio_script ? [{ where: 'Audio script', text: x.audio_script }] : []),
   ];
   const pageHits = sweepRemoved(pagePlaces, removals);
@@ -145,7 +172,7 @@ for (const slug of [MK, TART, FLOOD]) {
   out[slug] = {
     title: r.synthesized_output.title, words_before: before, words_after: after, left_pct: Math.round((after / before) * 100),
     hides, edits, removed: removedAsHides,
-    hide_entities: slug === TART ? ['patrick-nunn', 'journal-of-quaternary-science'] : [],
+    hide_entities: HIDE_ENTITIES[slug] ?? [],
     hide_audio: hideAudio && !!x?.audio_url,
     sweep: { page_hits: pageHits, hold_social: holdSocial, posted_with_removed: postedWithRemoved },
     restored: [...restored].map((name) => ({ name, sentences: verifiedFlood.find((v) => v.name === name)?.sentences })),

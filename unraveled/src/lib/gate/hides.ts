@@ -128,6 +128,11 @@ export function applyHides(r: ReportRow, hides: Hide[]): ReportRow {
   // A tradition whose entries are all hidden is no longer one the page analyses (header
   // list, keywords, shared-elements grid). Names match on their base ("Narrangga" =
   // "Narrangga (Aboriginal Australian)"); a switched-off deep dive shows nothing.
+  // Single rows of the shared-elements grid, and single names in the analysed list
+  // (it feeds the page keywords and tags), hidden by their stored index.
+  const so = c.synthesized_output;
+  (so.traditions_analyzed ?? []).forEach((t, i) => { if (fieldPaths.has(`traditions_analyzed.${i}`)) goneNames.add(t); });
+  so.shared_elements_matrix = (so.shared_elements_matrix ?? []).filter((_, i) => !fieldPaths.has(`shared_elements_matrix.${i}`));
   const shownDeep = dd?.enabled === false ? [] : ((dd?.data as { traditions?: { name?: string }[] } | undefined)?.traditions ?? []).map((t) => t.name ?? '');
   const stillShown = new Set([...Object.keys(cultures), ...shownDeep].map(baseName));
   const goneBases = new Set([...goneNames].map(baseName));
