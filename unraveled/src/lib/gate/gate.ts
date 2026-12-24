@@ -1,0 +1,228 @@
+/**
+ * The publishing gate: one report in, one pass/fail out, with plain-English
+ * reasons. REPORT-ONLY: this module reads and judges; it never writes content.
+ *
+ * Fail closed: a check that cannot run (unreadable source, failed model call,
+ * unparseable reply) is itself a blocker. Pass means every check ran and
+ * found nothing.
+ */
+import { createHash } from 'node:crypto';
+import { codeChecks, reusedPassages } from './code-checks';
+import { readerFields, type Field } from './fields';
+import { selectPassages } from './passages';
+import { citations, clip, sentences, wordCount } from './text';
+import type { SourceText } from './source-text';
+import {
+  CHECKER_MODEL, checkIntro, checkPairs, checkRelevance, checkSupport, checkVersions, classifyUncited,
+  type AskModel, type ClaimInput, type PairInput,
+} from './checker';
+import type { GateIssue, GateResult, ReportRow } from './types';
+
+export interface GateDeps {
+  ask: AskModel;
+  fetchSource: (url: string) => Promise<SourceText>;
+  /** Other reports, for the reused-passage check. */
+  corpus?: ReportRow[];
+  /** Parallel checker calls per report. */
+  concurrency?: number;
+}
+
+const chunk = <T>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+
+async function pool<T>(tasks: (() => Promise<T>)[], n: number): Promise<T[]> {
+  const out: T[] = new Array(tasks.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, tasks.length) }, async () => {
+    while (next < tasks.length) { const i = next++; out[i] = await tasks[i](); }
+  }));
+  return out;
+}
+
+/**
+ * The fetched page must actually show the cited work: most of the distinctive
+ * words of the citation's title must appear in it. A generic landing page or a
+ * site's boilerplate is "unreadable", so a reading failure is never reported
+ * as the writer's error. Exported for tests.
+ */
+export function pageShowsCitation(citationTitle: string, page: string): boolean {
+  const words = (t: string) => (t.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) ?? []);
+  const want = [...new Set(words(citationTitle))];
+  if (!want.length) return true;
+  const have = new Set(words(page));
+  return want.filter((w) => have.has(w)).length / want.length >= 0.5;
+}
+
+const stripMarkers = (s: string) => s.replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, '').trim();
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
+
+export function contentHash(r: ReportRow): string {
+  return createHash('sha256').update(JSON.stringify(readerFields(r).map((f) => [f.path, f.text])) + JSON.stringify(r.synthesized_output.sources ?? [])).digest('hex');
+}
+
+export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult> {
+  const { ask, fetchSource } = deps;
+  const conc = deps.concurrency ?? 6;
+  const o = r.synthesized_output;
+  const title = o.title || r.title;
+  const fields = readerFields(r);
+  const code = codeChecks(r);
+  const blockers: GateIssue[] = [...code.blockers];
+  const notes: GateIssue[] = [...code.notes, ...(deps.corpus ? reusedPassages(r, deps.corpus) : [])];
+  const couldNot = (path: string, where: string, reason: string, excerpt?: string) =>
+    blockers.push({ check: 'check_could_not_run', path, where, reason, ...(excerpt ? { excerpt: clip(excerpt) } : {}) });
+
+  // ── Sources: fetch each link once ─────────────────────────────────────────
+  const sources = o.sources ?? [];
+  const fetched = await pool(sources.map((s) => async () => (s.url && /^https?:\/\//i.test(s.url) ? fetchSource(s.url) : null)), 8);
+  sources.forEach((s, i) => {
+    const f = fetched[i];
+    if (f?.verdict === 'dead') blockers.push({ check: 'dead_link', path: `sources.${i}.url`, where: `Source [${i + 1}]: ${clip(s.title ?? '', 80)}`, reason: `The link is broken (HTTP ${f.status}).`, excerpt: s.url ?? undefined });
+  });
+
+  // ── Cited claims, grouped by source ───────────────────────────────────────
+  interface Claim { id: string; field: Field; sentence: string; nums: number[] }
+  const claims: Claim[] = [];
+  for (const f of fields.filter((f) => ['body', 'culture', 'list_item'].includes(f.role))) {
+    sentences(f.text).forEach((s, i) => {
+      const nums = [...new Set(citations(s))].filter((n) => n >= 1 && n <= sources.length);
+      if (nums.length) claims.push({ id: `${claims.length + 1}`, field: f, sentence: s, nums });
+      void i;
+    });
+  }
+  const verdicts = new Map<string, { n: number; verdict: 'supported' | 'not_supported' | 'unsure'; reason: string }[]>();
+  const tasks: (() => Promise<void>)[] = [];
+  const wrongSource = new Set<number>();
+  for (let n = 1; n <= sources.length; n++) {
+    const mine = claims.filter((c) => c.nums.includes(n));
+    if (!mine.length) continue;
+    const s = sources[n - 1];
+    const st = fetched[n - 1];
+    if (!st?.text || !pageShowsCitation(s.title ?? '', `${st.title ?? ''} ${st.text}`)) {
+      const why = !s.url ? 'it has no link' : st?.text ? 'the page at the link does not show the cited work (it may need a browser, or be a landing page)' : st?.why_unreadable ?? 'it could not be read';
+      for (const c of mine) verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: 'unsure', reason: `source [${n}] could not be read: ${why}` }]);
+      continue;
+    }
+    const text = st.text;
+    for (const batch of chunk(mine, 6)) {
+      tasks.push(async () => {
+        const inputs: ClaimInput[] = batch.map((c) => ({ id: c.id, claim: stripMarkers(c.sentence), passages: selectPassages(text, stripMarkers(c.sentence)).map((p) => p.text) }));
+        try {
+          const res = await checkSupport(ask, { n, title: s.title, author: s.author, year: s.year, page_or_section: s.page_or_section }, `${st.title ?? ''}\n${text.slice(0, 1500)}`, inputs, text);
+          if (res.identity !== 'match') wrongSource.add(n);
+          if (res.identity !== 'match' && !blockers.some((b) => b.path === `sources.${n - 1}.url` && b.check === 'wrong_source')) {
+            blockers.push({ check: 'wrong_source', path: `sources.${n - 1}.url`, where: `Source [${n}]: ${clip(s.title ?? '', 80)}`, reason: res.identity === 'mismatch' ? `The link goes to a different work: ${res.identity_reason}` : `The checker could not confirm the link is the cited work: ${res.identity_reason || 'unsure'}`, excerpt: s.url ?? undefined });
+          }
+          for (const c of res.claims) verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: c.verdict, reason: c.reason }]);
+        } catch (e) {
+          for (const c of batch) verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: 'unsure', reason: `checking source [${n}] failed: ${errMsg(e)}` }]);
+        }
+      });
+    }
+  }
+
+  // ── Headings, pull quotes, overview explanations, teasers ─────────────────
+  const pairs: PairInput[] = [];
+  for (const f of fields) {
+    if (!f.pairedBody?.trim()) continue;
+    const kind = f.role === 'heading' ? 'heading' : f.role === 'pullquote' ? 'pull quote' : f.path.startsWith('@overview_findings') ? 'overview explanation' : 'debate teaser';
+    pairs.push({ id: f.path, kind, short: f.text, body: f.pairedBody });
+  }
+  for (const batch of chunk(pairs, 8)) {
+    tasks.push(async () => {
+      try {
+        for (const p of await checkPairs(ask, batch)) {
+          const f = fields.find((x) => x.path === p.id)!;
+          if (p.verdict === 'matches') continue;
+          if (p.verdict === 'unsure') couldNot(f.path, f.where, `The checker could not tell whether this matches its text: ${p.reason}`, f.text);
+          else blockers.push({ check: p.verdict === 'overstated' ? 'overstated' : 'heading_mismatch', path: f.path, where: f.where, reason: p.reason, excerpt: clip(f.text) });
+        }
+      } catch (e) { for (const p of batch) couldNot(p.id, fields.find((x) => x.path === p.id)?.where ?? p.id, `Heading/quote check failed: ${errMsg(e)}`); }
+    });
+  }
+
+  // ── Short versions vs the full report ─────────────────────────────────────
+  const shortPieces = fields.filter((f) => f.role === 'intro' || f.path.startsWith('@overview_findings') || f.path === '@quick_brief' || f.path.startsWith('where_it_stands') || f.path.startsWith('key_findings'))
+    .map((f) => ({ id: f.path, label: f.where, text: f.text }));
+  const full = fields.filter((f) => f.role === 'body' && !f.path.startsWith('@')).map((f) => `[${f.where}]\n${f.text}`).join('\n\n');
+  if (shortPieces.length) {
+    tasks.push(async () => {
+      try {
+        const v = await checkVersions(ask, shortPieces, full);
+        if (v.status !== 'checked') couldNot('@versions', 'Short versions', 'The checker could not finish comparing the short versions with the full report.');
+        for (const c of v.conflicts) {
+          const f = fields.find((x) => x.path === c.id);
+          if (c.verified) blockers.push({ check: 'versions_disagree', path: c.id, where: f?.where ?? c.id, reason: `${c.reason} Short version: "${clip(c.short_quote, 120)}". Full report: "${clip(c.full_quote, 120)}".` });
+          else couldNot(c.id, f?.where ?? c.id, `The checker reported a contradiction but its quotes could not be found in the text: ${c.reason}`);
+        }
+      } catch (e) { couldNot('@versions', 'Short versions', `Version check failed: ${errMsg(e)}`); }
+    });
+  }
+
+  // ── Intro clarity ─────────────────────────────────────────────────────────
+  const intro = fields.find((f) => f.role === 'intro');
+  if (intro) {
+    tasks.push(async () => {
+      try {
+        const { missing } = await checkIntro(ask, title, intro.text);
+        if (missing.length) blockers.push({ check: 'unclear_intro', path: intro.path, where: intro.where, reason: `From the title and intro alone a new reader cannot tell ${missing.join(', ')}.`, excerpt: clip(intro.text) });
+      } catch (e) { couldNot(intro.path, intro.where, `Intro check failed: ${errMsg(e)}`); }
+    });
+  }
+
+  // ── Relevance of every finding and culture entry ──────────────────────────
+  const topic = `${title}${o.subtitle ? `: ${o.subtitle}` : ''}${r.driving_question ? `\nDriving question: ${r.driving_question}` : ''}`;
+  const relItems = fields.filter((f) => /^jaw_drop_layers\.\d+\.content$/.test(f.path) || f.role === 'culture')
+    .map((f) => ({ id: f.path, label: f.where, text: clip(f.text, 1200) }));
+  for (const batch of chunk(relItems, 12)) {
+    tasks.push(async () => {
+      try {
+        for (const v of await checkRelevance(ask, topic, batch)) {
+          if (v.verdict === 'on_topic') continue;
+          const f = fields.find((x) => x.path === v.id)!;
+          if (v.verdict === 'off_topic') blockers.push({ check: 'off_topic', path: f.path, where: f.where, reason: v.reason, excerpt: clip(f.text, 120) });
+          else couldNot(f.path, f.where, `The checker could not tell whether this belongs in the report: ${v.reason}`, f.text);
+        }
+      } catch (e) { for (const i of batch) couldNot(i.id, i.label, `Relevance check failed: ${errMsg(e)}`); }
+    });
+  }
+
+  // ── Uncited sentences in the body: fact or interpretation? ────────────────
+  // Culture entries are already blocked wholesale when uncited (no source, no perspective).
+  const uncited: { id: string; field: Field; sentence: string; context: string }[] = [];
+  for (const f of fields.filter((f) => f.role === 'body' || f.path.startsWith('key_findings'))) {
+    const ss = sentences(f.text);
+    ss.forEach((s, i) => {
+      if (citations(s).length || wordCount(s) < 6) return;
+      uncited.push({ id: `u${uncited.length + 1}`, field: f, sentence: s, context: clip(ss.slice(Math.max(0, i - 2), i + 3).join(' '), 900) });
+    });
+  }
+  for (const batch of chunk(uncited, 40)) {
+    tasks.push(async () => {
+      try {
+        for (const c of await classifyUncited(ask, batch.map(({ id, sentence, context }) => ({ id, sentence, context })))) {
+          if (c.kind === 'interpretation') continue;
+          const u = batch.find((x) => x.id === c.id)!;
+          if (c.kind === 'fact') blockers.push({ check: 'uncited_fact', path: u.field.path, where: u.field.where, reason: 'States a fact with no citation.', excerpt: clip(u.sentence) });
+          else couldNot(u.field.path, u.field.where, 'The checker could not tell whether this uncited sentence is a factual claim.', u.sentence);
+        }
+      } catch (e) { couldNot('@uncited', 'Uncited sentences', `Uncited-sentence check failed for ${batch.length} sentences: ${errMsg(e)}`); }
+    });
+  }
+
+  await pool(tasks, conc);
+
+  // ── Resolve cited claims: pass only if some cited source supports it ──────
+  for (const c of claims) {
+    const vs = verdicts.get(c.id) ?? [];
+    const good = vs.filter((v) => v.verdict === 'supported' && !wrongSource.has(v.n));
+    if (good.length) continue;
+    const no = vs.filter((v) => v.verdict === 'not_supported');
+    if (no.length) blockers.push({ check: 'unsupported_claim', path: c.field.path, where: c.field.where, reason: no.map((v) => `Source [${v.n}]: ${v.reason}`).join(' '), excerpt: clip(stripMarkers(c.sentence)) });
+    else couldNot(c.field.path, c.field.where, vs.map((v) => (v.reason.startsWith('source') || v.reason.startsWith('checking') ? v.reason : `source [${v.n}]: ${v.reason}`)).join('; ') || 'no cited source could be checked', stripMarkers(c.sentence));
+  }
+
+  return {
+    slug: r.slug ?? r.topic, title, pass: blockers.length === 0, blockers, notes,
+    ran_at: new Date().toISOString(), checker_model: CHECKER_MODEL, content_hash: contentHash(r),
+  };
+}
