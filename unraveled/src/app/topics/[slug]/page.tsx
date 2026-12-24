@@ -7,8 +7,8 @@ import { NarrativeTimeline } from '@/components/viz/NarrativeTimeline';
 import { SharedElementsGrid } from '@/components/viz/SharedElementsGrid';
 import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
-import { applyHides } from '@/lib/gate/hides';
-import { previewHides } from '@/lib/gate/preview-hides';
+import { applyEdits, applyHides } from '@/lib/gate/hides';
+import { previewPlan } from '@/lib/gate/preview-hides';
 import type { ReportRow } from '@/lib/gate/types';
 import { slugToTopic, getTopicEntities } from '@/lib/topics';
 import { FLOOD_NARRATIVES } from '@/lib/viz/topics/flood';
@@ -176,8 +176,9 @@ export default async function TopicPage({
   // Safe removals: hide, never delete. The page renders a filtered copy, so a
   // hidden section leaves no gap. Only a local preview supplies hides for now.
   // Always rendered through applyHides: it also strips raw markdown and scores.
-  const hides = await previewHides(slug, preview);
-  const shown = applyHides({ ...(storedMeta ?? {}), id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: storedOutput } as unknown as ReportRow, hides);
+  const plan = await previewPlan(slug, preview);
+  const stored = { ...(storedMeta ?? {}), id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: storedOutput } as unknown as ReportRow;
+  const shown = applyHides(plan.edits.length ? applyEdits(stored, plan.edits) : stored, plan.hides);
   const output = shown.synthesized_output;
   const dossierMeta = { ...storedMeta, ...Object.fromEntries(Object.entries(shown).filter(([k]) => storedMeta && k in storedMeta)) } as typeof storedMeta;
 

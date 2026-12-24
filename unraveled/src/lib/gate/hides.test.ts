@@ -4,7 +4,7 @@
  * hidden section leaves no gap (an empty list simply isn't rendered).
  */
 import { describe, expect, it } from 'vitest';
-import { applyHides, planHides, visibleWords } from './hides';
+import { applyEdits, applyHides, planHides, visibleWords } from './hides';
 import type { GateResult, ReportRow } from './types';
 
 function row(): ReportRow {
@@ -114,5 +114,23 @@ describe('safe removals', () => {
     const after = visibleWords(applyHides(r, planHides(r, gate())));
     expect(after).toBeLessThan(before);
     expect(after).toBeGreaterThan(0);
+  });
+});
+
+describe('verified repairs (preview only)', () => {
+  it('replaces a culture entry with its verified rewrite, renames it, fixes a citation and adds a source, without touching the stored report', () => {
+    const r = row();
+    const before = JSON.stringify(r);
+    const out = applyEdits(r, [
+      { kind: 'culture', from: 'Sumerian', to: 'Sumerian (King List)', text: 'The King List names Ziusudra.[3]' },
+      { kind: 'source', index: 1, set: { title: 'The Book of Genesis (King James Version)', url: 'https://example.org/kjv' } },
+      { kind: 'add_source', source: { title: 'Popol Vuh', author: 'Allen J. Christenson (translator)', year: 2007, source_type: 'sacred_text', url: 'https://example.org/pv', credibility_tier: 2 } },
+    ]);
+    expect(JSON.stringify(r)).toBe(before);
+    expect(out.synthesized_output.how_cultures_describe).toMatchObject({ 'Sumerian (King List)': 'The King List names Ziusudra.[3]' });
+    expect(out.synthesized_output.how_cultures_describe).not.toHaveProperty('Sumerian');
+    expect(Object.keys(out.synthesized_output.how_cultures_describe)).toEqual(['Hopi', 'Sumerian (King List)', 'Zulu']);
+    expect(out.synthesized_output.sources[1]).toMatchObject({ title: 'The Book of Genesis (King James Version)', url: 'https://example.org/kjv' });
+    expect(out.synthesized_output.sources).toHaveLength(3);
   });
 });

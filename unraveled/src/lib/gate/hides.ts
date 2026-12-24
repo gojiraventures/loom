@@ -172,3 +172,30 @@ function setTextAt(r: ReportRow, path: string, text: string): void {
 export function visibleWords(r: ReportRow): number {
   return readerFields(r).reduce((n, f) => n + wordCount(f.text), 0);
 }
+
+/**
+ * Verified repairs for the preview: a culture entry rewritten from its source
+ * (each sentence checked by the independent checker), a corrected citation or a
+ * real link, an added source. Returns a copy; the stored report is untouched.
+ * None of this is live until it passes the gate and Mike approves it.
+ */
+export type Edit =
+  | { kind: 'culture'; from: string; to?: string; text: string }
+  | { kind: 'source'; index: number; set: Partial<ReportRow['synthesized_output']['sources'][number]> }
+  | { kind: 'add_source'; source: ReportRow['synthesized_output']['sources'][number] };
+
+export function applyEdits(r: ReportRow, edits: Edit[]): ReportRow {
+  const c = structuredClone(r);
+  const o = c.synthesized_output;
+  for (const e of edits) {
+    if (e.kind === 'culture') {
+      o.how_cultures_describe = Object.fromEntries(Object.entries(o.how_cultures_describe).map(([k, v]) => (k === e.from ? [e.to ?? k, e.text] : [k, v])));
+      if (e.to && e.to !== e.from) o.traditions_analyzed = (o.traditions_analyzed ?? []).map((t) => (t === e.from ? e.to! : t));
+    } else if (e.kind === 'source') {
+      if (o.sources[e.index]) o.sources[e.index] = { ...o.sources[e.index], ...e.set };
+    } else {
+      o.sources = [...o.sources, e.source];
+    }
+  }
+  return c;
+}

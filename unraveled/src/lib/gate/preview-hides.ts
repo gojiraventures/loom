@@ -1,19 +1,21 @@
 /**
- * Hide lists for the local removal preview only. In production this returns
- * nothing: no hide is live until it passes the gate and Mike approves it.
+ * Hide lists and verified repairs for the local preview only. In production
+ * this returns nothing: no hide or repair is live until it passes the gate and
+ * Mike approves it.
  *
  *   GATE_PREVIEW_HIDES=.gate/hides-preview.json npm run dev
- *   /topics/<slug>?view=deep               page with the hides applied
- *   /topics/<slug>?view=deep&preview=before  the same page as it is live
+ *   /topics/<slug>?view=deep                 page with the plan applied
+ *   /topics/<slug>?view=deep&preview=before  the same page as stored
  */
 import { readFile } from 'node:fs/promises';
-import type { Hide } from './hides';
+import type { Edit, Hide } from './hides';
 
-export async function previewHides(slug: string, preview?: string): Promise<Hide[]> {
+export async function previewPlan(slug: string, preview?: string): Promise<{ hides: Hide[]; edits: Edit[] }> {
+  const none = { hides: [], edits: [] };
   const file = process.env.GATE_PREVIEW_HIDES;
-  if (process.env.NODE_ENV === 'production' || !file || preview === 'before') return [];
+  if (process.env.NODE_ENV === 'production' || !file || preview === 'before') return none;
   try {
-    const plan = JSON.parse(await readFile(file, 'utf8')) as Record<string, { hides?: Hide[] }>;
-    return plan[slug]?.hides ?? [];
-  } catch { return []; }
+    const plan = JSON.parse(await readFile(file, 'utf8')) as Record<string, { hides?: Hide[]; edits?: Edit[] }>;
+    return { hides: plan[slug]?.hides ?? [], edits: plan[slug]?.edits ?? [] };
+  } catch { return none; }
 }

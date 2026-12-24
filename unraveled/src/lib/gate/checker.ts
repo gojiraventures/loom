@@ -317,3 +317,23 @@ export async function classifyUncited(ask: AskModel, items: { id: string; senten
     return { id: i.id, kind: k === 'needs_citation' ? 'fact' : k === 'fine' ? 'interpretation' : 'unsure' };
   });
 }
+
+// ── 7. Culture entries: core to the topic, or filler? ───────────────────────
+
+const CORE_SYSTEM = `${COMMON}
+A report has a topic and a list of entries shown to readers under "How cultures describe it". For each entry decide:
+- "not_a_culture": it is not a people, religion or cultural tradition: an academic field ("Psychiatric history", "NLP"), a kind of source ("journalistic"), a movement of modern commentators, or a generic label ("Global").
+- "core": a real culture or tradition that the topic is about, or that the report's own argument rests on (named in the title or driving question, or one of the main cases the report examines). A reader would notice it missing.
+- "filler": a real culture or tradition added as a loose parallel; the report's argument does not depend on it.
+Judge relevance to this topic only, not whether the entry is accurate.
+Return {"items":[{"id":"...","kind":"core|filler|not_a_culture","reason":"one short sentence"}]}`;
+
+export type CultureKind = 'core' | 'filler' | 'not_a_culture' | 'unsure';
+export async function classifyCultures(ask: AskModel, topic: string, items: { id: string; name: string; text: string }[]): Promise<{ id: string; kind: CultureKind; reason: string }[]> {
+  const got = await answerAll(items, async (subset) =>
+    byId((await askJSON<{ items?: { id?: string; kind?: string; reason?: string }[] }>(ask, CORE_SYSTEM, `TOPIC: ${topic}\n\n${subset.map((i) => `=== ${i.id} (${i.name}):\n${i.text}`).join('\n\n')}`)).items));
+  return items.map((i) => {
+    const a = got.get(i.id);
+    return { id: i.id, kind: a?.kind === 'core' || a?.kind === 'filler' || a?.kind === 'not_a_culture' ? a.kind : 'unsure', reason: a?.reason ?? 'the checker did not answer for this entry, twice' };
+  });
+}
