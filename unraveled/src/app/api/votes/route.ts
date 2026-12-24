@@ -45,19 +45,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const session = await createSessionSupabaseClient();
   const { data: { user } } = await session.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  // Role check — paid only
-  const admin = createServerSupabaseClient();
-  const { data: profile } = await admin
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  if (!profile || !['paid', 'admin'].includes(profile.role)) {
-    return NextResponse.json({ error: 'Membership required to vote.' }, { status: 403 });
-  }
+  // Voting is open to any signed-in person (no paid gate) — just sign in.
+  if (!user) return NextResponse.json({ error: 'Sign in to vote.' }, { status: 401 });
 
   const { backlog_id } = await req.json() as { backlog_id?: string };
   if (!backlog_id) return NextResponse.json({ error: 'backlog_id required' }, { status: 400 });

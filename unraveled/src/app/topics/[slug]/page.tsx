@@ -339,16 +339,20 @@ export default async function TopicPage({
                       <span className="text-[11px] text-white/55 leading-snug max-w-xl">{REPORT_TYPE_METHOD[output.report_type]}</span>
                     </div>
                   )}
-                  <p className="font-mono text-[7px] tracking-[0.18em] uppercase text-white/30 mb-1.5">
-                    Traditions analyzed in this research
-                  </p>
-                  <div className="flex flex-wrap gap-1">
-                    {output.traditions_analyzed.map((t) => (
-                      <span key={t} className="font-mono text-[8px] tracking-wider uppercase px-1.5 py-0.5 border border-white/20 text-white/55 bg-white/5">
-                        {t}
-                      </span>
-                    ))}
-                  </div>
+                  {output.report_type === 'cross_cultural' && realTraditions(output.traditions_analyzed).length > 0 && (
+                    <>
+                      <p className="font-mono text-[7px] tracking-[0.18em] uppercase text-white/30 mb-1.5">
+                        Traditions analyzed in this research
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {realTraditions(output.traditions_analyzed).map((t) => (
+                          <span key={t} className="font-mono text-[8px] tracking-wider uppercase px-1.5 py-0.5 border border-white/20 text-white/55 bg-white/5">
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  )}
                   {/* Attribution */}
                   <p className="font-mono text-[7px] text-white/25 mt-3">
                     {imageCredit(heroImage)}
@@ -382,16 +386,20 @@ export default async function TopicPage({
                     <span className="text-xs text-text-tertiary leading-snug max-w-xl">{REPORT_TYPE_METHOD[output.report_type]}</span>
                   </div>
                 )}
-                <p className="font-mono text-[8px] tracking-[0.18em] uppercase text-text-tertiary/60 mb-1.5">
-                  Traditions analyzed in this research
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {output.traditions_analyzed.map((t) => (
-                    <span key={t} className="font-mono text-[9px] tracking-wider uppercase px-2 py-0.5 border border-border text-text-tertiary">
-                      {t}
-                    </span>
-                  ))}
-                </div>
+                {output.report_type === 'cross_cultural' && realTraditions(output.traditions_analyzed).length > 0 && (
+                  <>
+                    <p className="font-mono text-[8px] tracking-[0.18em] uppercase text-text-tertiary/60 mb-1.5">
+                      Traditions analyzed in this research
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {realTraditions(output.traditions_analyzed).map((t) => (
+                        <span key={t} className="font-mono text-[9px] tracking-wider uppercase px-2 py-0.5 border border-border text-text-tertiary">
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -1133,6 +1141,19 @@ function CredibilityDots({ tier }: { tier: number }) {
 }
 
 // AI images get a plain "AI Generated" disclosure; the generator's name isn't a credit.
+// Internal source-category / meta labels that get mixed into traditions_analyzed
+// but aren't cultural traditions — never show them as tags.
+const NON_TRADITION_LABELS = new Set([
+  'mainstream_academic', 'government_record', 'heterodox_fringe', 'circumstantial_convergence',
+  'journalistic', 'western academic', 'reference publishing', 'security studies',
+  'public conspiracy discourse', 'documentary source criticism', 'evidentiary epistemology',
+  'legendary & mythological', 'heterodox & fringe', 'uap lore', 'academic funding ethics',
+  'academic institutional history',
+]);
+function realTraditions(list: string[]): string[] {
+  return (list ?? []).filter((t) => !t.includes('_') && !NON_TRADITION_LABELS.has(t.toLowerCase().trim()));
+}
+
 function imageCredit(img: { author: string | null; license: string | null }) {
   if (img.license === 'AI Generated') return 'Image: AI Generated';
   // Self-owned/uploaded images need no attribution clutter (was showing "Site owner · Own").

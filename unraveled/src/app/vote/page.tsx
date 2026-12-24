@@ -71,8 +71,6 @@ export default async function VotePage() {
     groups[theme].push(item);
   }
 
-  const totalVotes = Object.values(countMap).reduce((s, n) => s + n, 0);
-
   return (
     <div className="min-h-screen flex flex-col">
       <Header />
@@ -87,15 +85,12 @@ export default async function VotePage() {
             What should we research next?
           </h1>
           <p className="text-text-secondary leading-relaxed max-w-2xl text-sm">
-            Members vote to prioritize which topics enter the research pipeline. The highest-voted
-            topics are scheduled first. Star a topic to cast your vote — one per topic.
+            Readers vote to prioritize which topics enter the research pipeline. The most-wanted
+            topics are scheduled first. Star a topic to cast your vote — one per topic. Sign in to vote.
           </p>
           <div className="flex items-center gap-6 mt-5">
             <span className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary">
-              {backlogItems.length} topics pending
-            </span>
-            <span className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary">
-              {totalVotes} total votes
+              {backlogItems.length} topics in the queue
             </span>
           </div>
         </div>
@@ -143,19 +138,16 @@ export default async function VotePage() {
           ))}
         </div>
 
-        {/* Non-member nudge at bottom */}
+        {/* Sign-in nudge at bottom — voting is open to any signed-in reader */}
         <div className="mt-16 border-t border-border/40 pt-8 text-center">
-          <p className="font-mono text-[9px] uppercase tracking-widest text-text-tertiary mb-3">
-            Members only
-          </p>
           <p className="text-sm text-text-secondary max-w-sm mx-auto leading-relaxed mb-5">
-            Voting is available to paid members. Free accounts can browse the queue but not cast votes.
+            Voting is open to anyone with an account — free. Sign in to help prioritize what we research next.
           </p>
           <a
-            href="/upgrade"
+            href="/login"
             className="font-mono text-[11px] uppercase tracking-widest bg-gold/10 border border-gold/40 text-gold px-6 py-2.5 hover:bg-gold/20 transition-colors"
           >
-            Become a member →
+            Sign in to vote →
           </a>
         </div>
 

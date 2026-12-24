@@ -9,28 +9,26 @@ interface Props {
   initialVoted: boolean;
 }
 
-export function VoteButton({ backlogId, initialCount, initialVoted }: Props) {
+export function VoteButton({ backlogId, initialVoted }: Props) {
   const { role, loading } = useRole();
   const [voted, setVoted] = useState(initialVoted);
-  const [count, setCount] = useState(initialCount);
   const [working, setWorking] = useState(false);
 
   if (loading) return null;
 
-  const isPaid = role === 'paid' || role === 'admin';
+  // Voting is open to any signed-in person (not just paid). Signed-out -> sign in.
+  const canVote = role !== 'anonymous';
 
-  // Non-paid: show static count + upgrade nudge
-  if (!isPaid) {
+  if (!canVote) {
     return (
       <a
-        href="/upgrade"
-        title="Members can vote on research priority"
+        href="/login"
+        title="Sign in to vote on research priority"
         className="flex items-center gap-1.5 font-mono text-[10px] text-text-tertiary hover:text-gold transition-colors group"
       >
         <svg width="12" height="12" viewBox="0 0 12 12" className="shrink-0 group-hover:text-gold transition-colors">
           <path d="M6 1l1.5 3H11l-2.75 2 1 3L6 7.25 2.75 9l1-3L1 4h3.5z" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round"/>
         </svg>
-        <span>{count}</span>
       </a>
     );
   }
@@ -38,10 +36,9 @@ export function VoteButton({ backlogId, initialCount, initialVoted }: Props) {
   const toggle = async () => {
     if (working) return;
     setWorking(true);
-    // Optimistic update
+    // Optimistic update (star only — counts are not shown)
     const nextVoted = !voted;
     setVoted(nextVoted);
-    setCount((c) => c + (nextVoted ? 1 : -1));
 
     const res = await fetch('/api/votes', {
       method: 'POST',
@@ -49,11 +46,7 @@ export function VoteButton({ backlogId, initialCount, initialVoted }: Props) {
       body: JSON.stringify({ backlog_id: backlogId }),
     });
 
-    if (!res.ok) {
-      // Revert on failure
-      setVoted(voted);
-      setCount((c) => c + (nextVoted ? -1 : 1));
-    }
+    if (!res.ok) setVoted(voted); // revert on failure
     setWorking(false);
   };
 
@@ -77,7 +70,7 @@ export function VoteButton({ backlogId, initialCount, initialVoted }: Props) {
           strokeLinejoin="round"
         />
       </svg>
-      <span>{count}</span>
+      <span className="sr-only">{voted ? 'Voted' : 'Vote'}</span>
     </button>
   );
 }
