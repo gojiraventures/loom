@@ -25,7 +25,8 @@ const out = [];
 for (const e of plan.entries) {
   const text = (e.text ?? r.synthesized_output.how_cultures_describe[e.name]).replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, '');
   const ss = sentences(text);
-  const bySource: Record<string, any>[] = [];
+  type Checked = (typeof e.sources)[number] & { readable: boolean; why?: string; identity?: string; identity_reason?: string; page_shows_work?: boolean; chars?: number; sentences?: { sentence: string; verdict: string; reason: string }[] };
+  const bySource: Checked[] = [];
   for (const s of e.sources) {
     const st = await fetchSource(s.url);
     if (!st.text) { bySource.push({ ...s, readable: false, why: st.why_unreadable }); continue; }
