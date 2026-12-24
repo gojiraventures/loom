@@ -63,7 +63,16 @@ export async function generateMetadata({
   const dossier = await getDossier(topic);
   if (!dossier) return {};
 
-  const output = dossier.synthesized_output as SynthesizedOutput | null;
+  // Keywords and tags come from the same approved plan as the page, so a hidden
+  // tradition leaves the metadata too.
+  let output = dossier.synthesized_output as SynthesizedOutput | null;
+  if (output) {
+    try {
+      const plan = await readerPlan(dossier.id, slug);
+      const stored = { id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: output } as unknown as ReportRow;
+      output = applyHides(plan.edits.length ? applyEdits(stored, plan.edits) : stored, plan.hides).synthesized_output as unknown as SynthesizedOutput;
+    } catch { /* a plan that no longer fits is ignored, as on the page */ }
+  }
   const title = normalizeWhitespace(dossier.title ?? topic);
   const description = normalizeWhitespace(dossier.summary ?? output?.executive_summary ?? '').slice(0, 155);
   const canonicalUrl = `${BASE_URL}/topics/${slug}`;

@@ -40,6 +40,8 @@ export type CheckId =
   | 'missing_citation' | 'bad_citation_number' | 'dead_link' | 'missing_link'
   | 'unverified_without_search' | 'intro_too_short' | 'first_person' | 'missing_field'
   | 'health_unreviewed' | 'reused_text'
+  // an approved removal (Mike's decision on record), not a check result
+  | 'removed_claim'
   // independent checker
   | 'wrong_source' | 'unsupported_claim' | 'uncited_fact' | 'heading_mismatch'
   | 'overstated' | 'versions_disagree' | 'unclear_intro' | 'off_topic' | 'numbers_wrong'
@@ -140,7 +142,12 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     cause: 'Research findings are pooled across topics, and section writers pick them up regardless of topic.',
     source_fix: 'Findings are tagged with the topic they were researched for; writers only receive findings for this topic or ones the checker has tied to it.',
     example: 'Aboriginal coastline memory appears in Giza, Tartaria, Great Flood and Star People.',
+  },  removed_claim: {
+    name: 'Removed by decision', by: 'code', status: 'proven',
+    cause: 'A claim Mike removed, or one that repeats it, still appeared in another part of the page.',
+    source_fix: 'The removed-claim sweep searches every field, card, grid row, tag, audio script and social post before a plan ships.',
   },
+
   wrong_source: {
     name: 'Link goes to the wrong work', by: 'checker', status: 'proven',
     cause: 'Guessed URLs that resolve but point at something else.',
