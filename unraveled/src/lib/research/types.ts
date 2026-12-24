@@ -163,6 +163,7 @@ export interface SynthesizedOutput {
     unresolved: string[];    // what is still missing / open
     would_settle: string[];  // what evidence would actually settle it
   };
+  health_sensitive?: boolean;         // Phase 4: shows a 'not medical advice / not reviewed' disclaimer
   convergence_score: number;          // 0–100 (0 when not applicable)
   convergence_breakdown?: import('./scoring/convergence').ConvergenceBreakdown; // countable methodology
   key_findings: {

@@ -9,6 +9,7 @@ import { resolveSourceLinks } from '@/lib/research/integrity/source-resolver';
 import { stripUnverifiedUrls } from '@/lib/research/integrity/source-verify';
 import { classifyReportType } from '@/lib/research/report-type';
 import { generateWhereItStands } from '@/lib/research/where-it-stands';
+import { isHealthSensitive } from '@/lib/research/health-sensitivity';
 import { annotateSynthesizedProse } from '@/lib/research/integrity/inline-citations';
 import { sanitizeProseDeep, stripPipelineArtifacts, stripTypographicDashes } from '@/lib/text-sanitize';
 import { sourceCandidates } from '../section-prompts';
@@ -228,6 +229,7 @@ export async function handleSynthesisAssembly(job: ResearchJob): Promise<Record<
       executive_summary: executiveSummary,
       report_type: reportType,
       where_it_stands: (await generateWhereItStands(outline?.title ?? title, advocateCase, skepticCase)) ?? undefined,
+      health_sensitive: isHealthSensitive(outline?.title ?? title, outline?.subtitle, executiveSummary),
       convergence_score: convergenceScore,
       convergence_breakdown: convergence,
       key_findings: keyFindings.map((kf) => ({

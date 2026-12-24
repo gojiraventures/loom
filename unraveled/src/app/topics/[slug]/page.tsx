@@ -28,6 +28,7 @@ import type { ComponentRecord } from '@/lib/interactive/types';
 import { ViewToggle } from '@/components/topic/ViewToggle';
 import { loadEntityIndex, segmentText } from '@/lib/entity-linker';
 import { REPORT_TYPE_LABEL, REPORT_TYPE_METHOD } from '@/lib/research/report-type';
+import { HEALTH_DISCLAIMER } from '@/lib/research/health-sensitivity';
 import { LinkedText } from '@/components/LinkedText';
 import { CitedText } from '@/components/CitedText';
 import { AudioHero } from '@/components/topic/AudioHero';
@@ -402,6 +403,16 @@ export default async function TopicPage({
                 )}
               </div>
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* ── Health disclaimer — medical/health reports are not medical advice ── */}
+      {output.health_sensitive && (
+        <section className="border-b border-border bg-gold/5">
+          <div className="max-w-[var(--spacing-content)] mx-auto px-6 py-4 flex items-start gap-3">
+            <span className="font-mono text-[9px] tracking-[0.18em] uppercase text-gold shrink-0 pt-0.5">Health note</span>
+            <p className="text-xs text-text-secondary leading-relaxed max-w-3xl">{HEALTH_DISCLAIMER}</p>
           </div>
         </section>
       )}
