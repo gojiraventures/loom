@@ -7,6 +7,9 @@ import { NarrativeTimeline } from '@/components/viz/NarrativeTimeline';
 import { SharedElementsGrid } from '@/components/viz/SharedElementsGrid';
 import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
+import { applyHides } from '@/lib/gate/hides';
+import { previewHides } from '@/lib/gate/preview-hides';
+import type { ReportRow } from '@/lib/gate/types';
 import { slugToTopic, getTopicEntities } from '@/lib/topics';
 import { FLOOD_NARRATIVES } from '@/lib/viz/topics/flood';
 import { synthesisToVizNarratives } from '@/lib/viz/transform';
@@ -115,14 +118,17 @@ const FLOOD_SLUGS = new Set([
   'the-great-flood-cross-civilizational-evidence',
 ]);
 
+/** Scores are hidden from readers (Mike, 24 Dec). Kept in the data; flip only with a decision on record. */
+const SHOW_SCORES = false;
+
 export default async function TopicPage({
   params,
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ view?: string }>;
+  searchParams: Promise<{ view?: string; preview?: string }>;
 }) {
-  const [{ slug }, { view }] = await Promise.all([params, searchParams]);
+  const [{ slug }, { view, preview }] = await Promise.all([params, searchParams]);
   const viewMode: 'overview' | 'deep' = view === 'deep' ? 'deep' : 'overview';
   const topic = await slugToTopic(slug);
   if (!topic) notFound();
@@ -130,16 +136,16 @@ export default async function TopicPage({
   const dossier = await getDossier(topic);
   if (!dossier) notFound();
 
-  const output = dossier.synthesized_output as SynthesizedOutput;
-  if (!output) notFound();
-  output.title = normalizeWhitespace(output.title);
-  if (output.subtitle) output.subtitle = normalizeWhitespace(output.subtitle);
+  const storedOutput = dossier.synthesized_output as SynthesizedOutput;
+  if (!storedOutput) notFound();
+  storedOutput.title = normalizeWhitespace(storedOutput.title);
+  if (storedOutput.subtitle) storedOutput.subtitle = normalizeWhitespace(storedOutput.subtitle);
 
   // Only treat this as having a convergence score when the topic is an actual
   // cross-tradition comparison — single-subject investigations don't get one.
-  const hasConvergenceScore = output.convergence_breakdown
-    ? output.convergence_breakdown.applicable
-    : output.convergence_score > 0;
+  const hasConvergenceScore = storedOutput.convergence_breakdown
+    ? storedOutput.convergence_breakdown.applicable
+    : storedOutput.convergence_score > 0;
 
   // Fetch approved media (anchors + discovered) — ordered: anchors first, then by quality
   const mediaItems = await getTopicMedia(topic);
@@ -150,7 +156,7 @@ export default async function TopicPage({
   const { createServerSupabaseClient } = await import('@/lib/supabase');
   const supabase = createServerSupabaseClient();
 
-  const [{ data: topicImages }, { data: dossierMeta }] = await Promise.all([
+  const [{ data: topicImages }, { data: storedMeta }] = await Promise.all([
     supabase
       .from('topic_images')
       .select('id, status, title, description, image_url, thumbnail_url, cropped_url, source_page_url, license, license_url, attribution, author, width, height, featured, hero_position, gemini_caption, source, sort_order, quality_score')
@@ -166,6 +172,15 @@ export default async function TopicPage({
       .eq('topic', topic)
       .single(),
   ]);
+
+  // Safe removals: hide, never delete. The page renders a filtered copy, so a
+  // hidden section leaves no gap. Only a local preview supplies hides for now.
+  const hides = await previewHides(slug, preview);
+  const shown = hides.length
+    ? applyHides({ ...(storedMeta ?? {}), id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: storedOutput } as unknown as ReportRow, hides)
+    : null;
+  const output = shown?.synthesized_output ?? storedOutput;
+  const dossierMeta = shown ? { ...storedMeta, overview_findings: shown.overview_findings, selected_components: shown.selected_components } : storedMeta;
 
   // Hero, inline images and gallery; same placement the admin Media tab shows.
   const placement = pagePlacement(topicImages ?? []);
@@ -669,10 +684,9 @@ export default async function TopicPage({
       {/* ── Executive Summary ────────────────────────────────────────────── */}
       <section id="research-summary" className="border-b border-border">
         <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
-          <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
+          <h2 className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary font-normal mb-6">
             Research Summary
-          </span>
-          <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-6">What the Pipeline Found</h2>
+          </h2>
           <div className="space-y-4">
             {output.executive_summary.split('\n\n').map((p, i) => (
               <p key={i} className="text-sm text-text-secondary leading-[1.85]">
@@ -860,14 +874,6 @@ export default async function TopicPage({
                 <div className="space-y-2">
                   {output.key_findings.map((kf, i) => (
                     <div key={i} className="flex gap-3 p-3 border border-border bg-ground-light/20">
-                      <span
-                        className="font-mono text-[11px] font-bold shrink-0 mt-0.5"
-                        style={{
-                          color: kf.confidence >= 0.75 ? 'var(--color-teal)' : kf.confidence >= 0.5 ? 'var(--color-gold)' : 'rgba(255,255,255,0.3)',
-                        }}
-                      >
-                        {Math.round(kf.confidence * 100)}%
-                      </span>
                       <div>
                         <p className="text-xs text-text-secondary leading-relaxed">
                           <LinkedText segments={segmentText(kf.finding, entityIndex)} />
@@ -1000,7 +1006,8 @@ export default async function TopicPage({
 
       {/* ── Related Research ─────────────────────────────────────────────── */}
       {/* ── Convergence Methodology — the transparent breakdown, always shown when applicable ── */}
-      {hasConvergenceScore && output.convergence_breakdown && (
+      {/* Hidden (24 Dec): no scores on report pages. The count was stored, not recomputed, and rests on the shared-elements grid. */}
+      {SHOW_SCORES && hasConvergenceScore && output.convergence_breakdown && (
         <section className="border-b border-border">
           <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
             <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">

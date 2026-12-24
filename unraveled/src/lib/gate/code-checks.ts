@@ -24,6 +24,12 @@ const LEAKS: [RegExp, string][] = [
   [/\bhere is the (?:revised|corrected|rewritten|updated)\b|\b(?:revised|corrected) (?:text|version) (?:below|follows)\b/i, 'an editor\'s reply'],
 ];
 
+/** The first leaked note in a text, if any. */
+export function leakIn(text: string): RegExpMatchArray | null {
+  for (const [re] of LEAKS) { const m = text.match(re); if (m) return m; }
+  return null;
+}
+
 /** Text ends on a complete sentence (allowing closing quotes and citation markers). */
 const TERMINAL = /[.!?…"'”’)\]]\s*(\[\d+(?:[,\s–-]+\d+)*\]\s*)*$/;
 
@@ -145,10 +151,8 @@ export function codeChecks(r: ReportRow): { blockers: GateIssue[]; notes: GateIs
   if (!(o.jaw_drop_layers ?? []).length) blockers.push({ check: 'missing_field', path: 'jaw_drop_layers', where: 'Findings', reason: 'The report has no findings.' });
   if (!nSources) blockers.push({ check: 'missing_field', path: 'sources', where: 'Sources', reason: 'The report lists no sources.' });
 
-  // Scores
-  if ((o.key_findings ?? []).some((k) => typeof k?.confidence === 'number')) {
-    blockers.push({ check: 'score_shown', path: 'key_findings.*.confidence', where: 'Key findings (full research view)', reason: 'Each key finding shows a model-made confidence percentage (e.g. "97%"). It is not derived from countable evidence.' });
-  }
+  // Scores: the page renders none (24 Dec); the stored numbers stay hidden in the data.
+  // A test fails if any score display returns to the page.
 
   // Counts a reader sees
   blockers.push(...countConflicts(r, fields));

@@ -1,0 +1,150 @@
+/**
+ * Safe removals: hide, never delete.
+ *
+ * planHides turns a gate result into a hide list, limited to what Mike listed
+ * on 24 Dec: leaked notes, the AI speaking as a people, culture entries with no
+ * source, and links proven to go to the wrong work. (Scores are never shown, and
+ * "What the Pipeline Found" is a page heading, so both are handled for every
+ * report.) applyHides returns a filtered copy for the page to render; the stored
+ * report is untouched, so every hide can be undone by removing it from the list.
+ */
+import { leakIn } from './code-checks';
+import { readerFields } from './fields';
+import { sentences, wordCount } from './text';
+import type { CheckId, GateResult, ReportRow } from './types';
+
+export interface Hide {
+  kind: 'field' | 'sentence' | 'link';
+  /** Field path, as the gate reports it. */
+  path: string;
+  /** For a sentence: the exact sentence hidden. */
+  text?: string;
+  why: CheckId;
+  reason: string;
+}
+
+const isCulture = (p: string) => p.startsWith('how_cultures_describe.') || p.startsWith('@components.tradition_deep_dive.');
+
+export function planHides(r: ReportRow, g: GateResult): Hide[] {
+  const out: Hide[] = [];
+  const fields = readerFields(r);
+  const has = (h: Hide) => out.some((x) => x.kind === h.kind && x.path === h.path && x.text === h.text);
+  const add = (h: Hide) => { if (!has(h)) out.push(h); };
+  for (const b of g.blockers) {
+    if ((b.check === 'first_person' || b.check === 'missing_citation') && isCulture(b.path)) {
+      add({ kind: 'field', path: b.path, why: b.check, reason: b.reason });
+    } else if (b.check === 'leaked_notes') {
+      const f = fields.find((x) => x.path === b.path);
+      if (!f) continue;
+      for (const s of sentences(f.text).filter((s) => leakIn(s))) add({ kind: 'sentence', path: b.path, text: s, why: b.check, reason: b.reason });
+    } else if (b.check === 'wrong_source' && b.reason.startsWith('The link goes to a different work')) {
+      add({ kind: 'link', path: b.path, why: b.check, reason: b.reason });
+    }
+  }
+  return out;
+}
+
+/** Removes exact sentences from a text, tidying spaces and empty paragraphs. */
+function withoutSentences(text: string, hidden: string[]): string {
+  return text.split(/\n\s*\n/)
+    .map((para) => sentences(para).filter((s) => !hidden.includes(s)).join(' ').trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+type Obj = Record<string, unknown>;
+
+/** A filtered copy of the report for readers. Never mutates `r`. */
+export function applyHides(r: ReportRow, hides: Hide[]): ReportRow {
+  const c = structuredClone(r);
+  const o = c.synthesized_output as unknown as Obj;
+
+  // Scores are never shown to readers.
+  for (const k of c.synthesized_output.key_findings ?? []) delete (k as Obj).confidence;
+
+  // Sentences first, while paths still point at the original positions.
+  const bySentence = new Map<string, string[]>();
+  for (const h of hides.filter((h) => h.kind === 'sentence')) bySentence.set(h.path, [...(bySentence.get(h.path) ?? []), h.text!]);
+  const emptied = new Set<string>();
+  for (const [path, hidden] of bySentence) {
+    const get = textAt(c, path);
+    if (get == null) continue;
+    const next = withoutSentences(get, hidden);
+    setTextAt(c, path, next);
+    if (!next.trim()) emptied.add(path);
+  }
+
+  // Whole fields: culture entries, and anything a sentence hide left empty.
+  const fieldPaths = new Set([...hides.filter((h) => h.kind === 'field').map((h) => h.path), ...emptied]);
+  const cultures = o.how_cultures_describe as Record<string, string>;
+  const goneNames = new Set<string>();
+  for (const p of fieldPaths) if (p.startsWith('how_cultures_describe.')) { const n = p.slice('how_cultures_describe.'.length); delete cultures[n]; goneNames.add(n); }
+
+  const dd = c.selected_components?.find((x) => x.id === 'tradition_deep_dive');
+  if (dd?.data) {
+    const d = dd.data as { traditions?: unknown[] };
+    const all = (d.traditions ?? []) as { name?: string }[];
+    all.forEach((t, i) => { if (fieldPaths.has(`@components.tradition_deep_dive.${i}`) && t.name) goneNames.add(t.name); });
+    d.traditions = all.filter((_, i) => !fieldPaths.has(`@components.tradition_deep_dive.${i}`));
+  }
+  // A tradition whose entries are all hidden is no longer one the page analyses (header list, keywords).
+  const stillShown = new Set([...Object.keys(cultures), ...(((dd?.data as { traditions?: { name?: string }[] } | undefined)?.traditions ?? []).map((t) => t.name))]);
+  const gone = (t: string) => goneNames.has(t) && !stillShown.has(t);
+  c.synthesized_output.traditions_analyzed = (c.synthesized_output.traditions_analyzed ?? []).filter((t) => !gone(t));
+  // The shared-elements grid makes the same unsourced claim about those traditions.
+  c.synthesized_output.shared_elements_matrix = (c.synthesized_output.shared_elements_matrix ?? [])
+    .map((e) => ({ ...e, traditions: Object.fromEntries(Object.entries(e.traditions ?? {}).filter(([t]) => !gone(t))) }))
+    .filter((e) => Object.values(e.traditions).filter(Boolean).length >= 2);
+
+  // A finding whose text is gone is hidden whole, with its overview explanation.
+  const goneLayers = new Set([...fieldPaths].map((p) => /^jaw_drop_layers\.(\d+)\.content$/.exec(p)?.[1]).filter(Boolean).map(Number));
+  if (goneLayers.size) {
+    c.synthesized_output.jaw_drop_layers = c.synthesized_output.jaw_drop_layers.filter((_, i) => !goneLayers.has(i));
+    if (c.overview_findings) c.overview_findings = c.overview_findings.filter((_, i) => !goneLayers.has(i));
+  }
+
+  // Links proven to go to the wrong work: keep the citation, hide the link.
+  for (const h of hides.filter((h) => h.kind === 'link')) {
+    const i = Number(/^sources\.(\d+)\.url$/.exec(h.path)?.[1]);
+    const s = c.synthesized_output.sources?.[i];
+    if (s) s.url = null;
+  }
+  return c;
+}
+
+/** Text at a gate field path, or null. */
+function textAt(r: ReportRow, path: string): string | null {
+  const o = r.synthesized_output as unknown as Obj;
+  if (path.startsWith('@')) {
+    const m = /^@([a-z_]+)(?:\.(\d+))?$/.exec(path);
+    if (!m) return null;
+    const v = (r as unknown as Obj)[m[1]];
+    const t = m[2] != null && Array.isArray(v) ? v[Number(m[2])] : v;
+    return typeof t === 'string' ? t : null;
+  }
+  if (path.startsWith('how_cultures_describe.')) return (o.how_cultures_describe as Obj)[path.slice(22)] as string ?? null;
+  let cur: unknown = o;
+  for (const k of path.split('.')) cur = cur == null ? undefined : (cur as Obj)[/^\d+$/.test(k) ? Number(k) : k];
+  return typeof cur === 'string' ? cur : null;
+}
+
+function setTextAt(r: ReportRow, path: string, text: string): void {
+  const o = r.synthesized_output as unknown as Obj;
+  if (path.startsWith('@')) {
+    const m = /^@([a-z_]+)(?:\.(\d+))?$/.exec(path)!;
+    const root = r as unknown as Obj;
+    if (m[2] != null && Array.isArray(root[m[1]])) (root[m[1]] as unknown[])[Number(m[2])] = text; else root[m[1]] = text;
+    return;
+  }
+  if (path.startsWith('how_cultures_describe.')) { (o.how_cultures_describe as Obj)[path.slice(22)] = text; return; }
+  const keys = path.split('.');
+  let cur = o as Obj;
+  for (const k of keys.slice(0, -1)) cur = cur[/^\d+$/.test(k) ? Number(k) : k] as Obj;
+  const last = keys[keys.length - 1];
+  cur[/^\d+$/.test(last) ? Number(last) : last] = text;
+}
+
+/** Words of report text a reader can see (title, intro, findings, cases, cultures, lists). */
+export function visibleWords(r: ReportRow): number {
+  return readerFields(r).reduce((n, f) => n + wordCount(f.text), 0);
+}

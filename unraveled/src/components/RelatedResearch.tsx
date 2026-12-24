@@ -119,10 +119,7 @@ export async function RelatedResearch({ currentSlug, traditions }: RelatedResear
                     <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
                   </>
                 ) : null}
-                {/* Score badge */}
-                <div className="absolute top-3 right-3 font-mono text-[10px] bg-black/60 px-2 py-1 text-gold">
-                  {item.score}/100
-                </div>
+                {/* No score badge: scores are hidden from readers (24 Dec). */}
               </div>
 
               {/* Content */}

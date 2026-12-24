@@ -1,0 +1,103 @@
+/**
+ * Safe removals: hide, never delete. The report data is untouched; a hide list
+ * says what readers don't see, and the page renders a filtered copy, so a
+ * hidden section leaves no gap (an empty list simply isn't rendered).
+ */
+import { describe, expect, it } from 'vitest';
+import { applyHides, planHides, visibleWords } from './hides';
+import type { GateResult, ReportRow } from './types';
+
+function row(): ReportRow {
+  return {
+    id: '1', topic: 't', slug: 's', title: 'T', published: true,
+    synthesized_output: {
+      title: 'T', subtitle: 'S', convergence_score: 0, traditions_analyzed: [],
+      executive_summary: 'The order kept ledgers.[1] Correct the title in reference [13] to Early Christian Architecture. These are not metaphors.[2]\n\nSecond paragraph stays.[1]',
+      key_findings: [{ finding: 'Ledgers survive.[1]', confidence: 0.9, evidence_types: ['textual'] }] as never,
+      advocate_case: 'A.[1]', skeptic_case: 'B.[1]',
+      jaw_drop_layers: [{ level: 1, title: 'H', content: 'Delete the sentence and its citation marker.', evidence_hook: 'Hook.' }],
+      shared_elements_matrix: [], open_questions: [], faith_perspectives: {}, legendary_patterns: [], circumstantial_convergence: [], powerful_open_questions: [],
+      how_cultures_describe: { Hopi: 'Our ancestors say so.', Sumerian: 'The Sumerian King List names Ziusudra.[1]', Zulu: 'Zulu stories describe a flood.' },
+      sources: [
+        { title: 'Right book', source_type: 'book', url: 'https://example.org/right', credibility_tier: 2 },
+        { title: 'Genesis', source_type: 'website', url: 'https://example.org/album', credibility_tier: 2 },
+      ],
+    },
+    quick_brief: null, driving_question: null, overview_summary: 'Intro.', overview_advocate_summary: null, overview_skeptic_summary: null,
+    overview_findings: null, narrative_bridge: null, finding_connectors: null, debate_intro: null, section_transitions: null, origin_context: null,
+    selected_components: [{ id: 'tradition_deep_dive', enabled: true, data: { traditions: [{ name: 'Hopi', narrative: 'Our ancestors say so.' }, { name: 'Maya', narrative: 'The Popol Vuh describes it.[1]' }] } }],
+  };
+}
+
+function gate(): GateResult {
+  return {
+    slug: 's', title: 'T', pass: false, notes: [], ran_at: '', checker_model: 'x', content_hash: '',
+    blockers: [
+      { check: 'leaked_notes', path: 'executive_summary', where: 'Research summary', reason: 'Contains an editor\'s repair instruction pasted into the text: "Correct the title in reference [13]".', excerpt: 'kept ledgers.[1] Correct the title in reference [13] to Early Christian Architecture. These' },
+      { check: 'leaked_notes', path: 'jaw_drop_layers.0.content', where: 'Finding 1 text', reason: 'Contains an editor\'s repair instruction pasted into the text: "Delete the sentence".', excerpt: 'Delete the sentence and its citation marker.' },
+      { check: 'first_person', path: 'how_cultures_describe.Hopi', where: 'How cultures describe it: Hopi', reason: 'Speaks as a member of Hopi ("Our").' },
+      { check: 'missing_citation', path: 'how_cultures_describe.Zulu', where: 'How cultures describe it: Zulu', reason: 'No source connects Zulu to the topic.' },
+      { check: 'first_person', path: '@components.tradition_deep_dive.0', where: 'Tradition deep dive: Hopi', reason: 'Speaks as a member of Hopi ("Our").' },
+      { check: 'wrong_source', path: 'sources.1.url', where: 'Source [2]: Genesis', reason: 'The link goes to a different work: a music album.' },
+      { check: 'wrong_source', path: 'sources.0.url', where: 'Source [1]: Right book', reason: 'The checker could not confirm the link is the cited work: unsure' },
+      { check: 'uncited_fact', path: 'executive_summary', where: 'Research summary', reason: 'x', excerpt: 'The order kept ledgers.' },
+    ],
+  };
+}
+
+describe('safe removals', () => {
+  it('plans only the six kinds Mike listed, and only proven wrong links', () => {
+    const plan = planHides(row(), gate());
+    expect(plan.map((h) => `${h.kind}:${h.path}`).sort()).toEqual([
+      'field:@components.tradition_deep_dive.0', 'field:how_cultures_describe.Hopi', 'field:how_cultures_describe.Zulu',
+      'link:sources.1.url', 'sentence:executive_summary', 'sentence:jaw_drop_layers.0.content',
+    ]);
+    expect(plan.find((h) => h.path === 'executive_summary')?.text).toBe('Correct the title in reference [13] to Early Christian Architecture.');
+  });
+
+  it('hides without deleting: the original report is unchanged', () => {
+    const r = row();
+    const before = JSON.stringify(r);
+    applyHides(r, planHides(r, gate()));
+    expect(JSON.stringify(r)).toBe(before);
+  });
+
+  it('the filtered copy drops hidden sentences, entries and links, and leaves no empty pieces', () => {
+    const out = applyHides(row(), planHides(row(), gate()));
+    expect(out.synthesized_output.executive_summary).toBe('The order kept ledgers.[1] These are not metaphors.[2]\n\nSecond paragraph stays.[1]');
+    expect(Object.keys(out.synthesized_output.how_cultures_describe)).toEqual(['Sumerian']);
+    expect(out.synthesized_output.jaw_drop_layers).toEqual([]); // the finding was only the instruction: hidden whole
+    expect(out.synthesized_output.sources[1]).toMatchObject({ title: 'Genesis', url: null });
+    expect(out.synthesized_output.sources[0].url).toBe('https://example.org/right');
+    const dd = out.selected_components![0].data as { traditions: { name: string }[] };
+    expect(dd.traditions.map((t) => t.name)).toEqual(['Maya']);
+  });
+
+  it('a hidden culture entry also leaves the "traditions analyzed" tags, so counts and keywords stay true', () => {
+    const r = row();
+    r.synthesized_output.traditions_analyzed = ['Hopi', 'Sumerian', 'Zulu', 'Maya'];
+    expect(applyHides(r, planHides(r, gate())).synthesized_output.traditions_analyzed).toEqual(['Sumerian', 'Maya']);
+  });
+
+  it('a hidden culture leaves the shared-elements grid too; an element no longer shared by two traditions goes', () => {
+    const r = row();
+    r.synthesized_output.shared_elements_matrix = [
+      { element: 'A flood', traditions: { Hopi: true, Sumerian: true, Maya: true } },
+      { element: 'A boat', traditions: { Zulu: true, Sumerian: true, Maya: false } },
+    ];
+    expect(applyHides(r, planHides(r, gate())).synthesized_output.shared_elements_matrix).toEqual([{ element: 'A flood', traditions: { Sumerian: true, Maya: true } }]);
+  });
+
+  it('scores are never shown', () => {
+    const out = applyHides(row(), []);
+    expect(out.synthesized_output.key_findings[0]).not.toHaveProperty('confidence');
+  });
+
+  it('counts how much of the page is left', () => {
+    const r = row();
+    const before = visibleWords(r);
+    const after = visibleWords(applyHides(r, planHides(r, gate())));
+    expect(after).toBeLessThan(before);
+    expect(after).toBeGreaterThan(0);
+  });
+});

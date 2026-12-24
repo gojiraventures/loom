@@ -4,6 +4,7 @@
  * is text the gate must not block. Rule: when a new bug is found, add its real
  * text here before fixing the page.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { codeChecks, countConflicts, reusedPassages } from './code-checks';
 import { sentences, citations } from './text';
@@ -164,10 +165,16 @@ describe('gate code checks: real bugs that reached the live site', () => {
     expect(checksFor(withCulture('Platonic', `${p} ${p}`))).toContain('duplicate_text');
   });
 
-  it('every report: key findings show a confidence percentage', () => {
+  it('every report: no score reaches readers (24 Dec: confidence %, convergence count and /100 badges hidden)', () => {
+    const page = readFileSync('src/app/topics/[slug]/page.tsx', 'utf8');
+    expect(page).not.toMatch(/kf\.confidence/);
+    expect(page).toMatch(/const SHOW_SCORES = false;/);
+    expect(page).not.toMatch(/What the Pipeline Found/);
+    expect(readFileSync('src/components/RelatedResearch.tsx', 'utf8')).not.toMatch(/\{item\.score\}\/100/);
+    // The stored confidence stays in the data (hidden, not deleted), so it is not a blocker.
     const r = clean();
     r.synthesized_output.key_findings = [{ finding: 'x.[1]', confidence: 0.97, evidence_types: ['textual'] }];
-    expect(checksFor(r)).toContain('score_shown');
+    expect(checksFor(r)).not.toContain('score_shown');
   });
 
   it('an online source with no link', () => {
