@@ -13,7 +13,9 @@
 import { assertDifferentLineage } from '@/lib/research/llm/lineage';
 import { quoteFound } from './passages';
 
-export const CHECKER_MODEL = process.env.GATE_CHECKER_MODEL ?? 'gpt-6.3-astra';
+// gpt-6.1-terra chosen by Mike on 24 Dec 2026 for cost (about $4 a full run vs $31 on gpt-6.3-astra).
+// Rerun scripts/gate/eval.mts whenever this changes.
+export const CHECKER_MODEL = process.env.GATE_CHECKER_MODEL ?? 'gpt-6.1-terra';
 /** Families that write report prose. The checker may be none of them. */
 export const WRITER_MODELS = ['claude-opus-5-5', 'gemini-2.5-pro'];
 for (const w of WRITER_MODELS) assertDifferentLineage(w, CHECKER_MODEL);
