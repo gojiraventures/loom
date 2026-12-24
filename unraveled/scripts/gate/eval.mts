@@ -15,7 +15,7 @@ import { cachedFetcher } from '../../src/lib/gate/source-text';
 import { selectPassages } from '../../src/lib/gate/passages';
 import { pageShowsCitation } from '../../src/lib/gate/gate';
 import {
-  askOpenAI, CHECKER_MODEL, checkIntro, checkPairs, checkRelevance, checkSupport, checkVersions, classifyUncited, usage,
+  askOpenAI, CHECKER_MODEL, checkIntro, checkNumbers, checkPairs, checkRelevance, checkSupport, checkVersions, classifyUncited, usage,
 } from '../../src/lib/gate/checker';
 import type { ReportRow } from '../../src/lib/gate/types';
 
@@ -90,6 +90,19 @@ const rome = R('rome-to-rome');
 const thiel = R('the-restrainer-and-the-mimic');
 const fullBody = (r: ReportRow) => [fullOf(r), ...Object.values(r.synthesized_output.how_cultures_describe ?? {})].join('\n\n');
 const para = (text: string, start: string) => text.split(/\n\s*\n/).find((p) => p.startsWith(start))!;
+
+const illusion = R('the-illusion-engine');
+const helio = R('heliotherapy');
+const temple = R('the-resonant-temple');
+const darwin = R('natures-exit-protocol');
+const crossed = R('who-crossed-first');
+const numbersCase = (id: string, expect: 'block' | 'pass', what: string, text: string, mustFind: RegExp): Case => ({
+  id, expect, what, run: async () => {
+    const v = await checkNumbers(ask, text);
+    const hit = v.issues.filter((i) => i.verified && mustFind.test(`${i.quote} ${i.other_quote ?? ''}`));
+    return { blocked: hit.length > 0, detail: `${v.status}; ${hit.length} matching issue(s): ${hit.map((i) => i.reason).join(' | ') || 'none'}; all: ${v.issues.map((i) => i.quote.slice(0, 60)).join(' / ')}` };
+  },
+});
 
 const KLAUS_ECONOMIST = 'Klaus M. Schmidt is a German economist specializing in behavioral economics, game theory, and contract theory. He has been a full professor at LMU Munich since 1995. Schmidt collaborates with Ernst Fehr on research into fairness, reciprocity, and altruism.';
 const KLAUS_ARCHAEOLOGIST = 'Klaus Schmidt (1953-2014) was a German archaeologist and prehistorian who led the excavations at Göbekli Tepe in southeastern Turkey from 1996 until his death in 2014. Working with the German Archaeological Institute, he identified the T-shaped megalithic pillars as the work of Pre-Pottery Neolithic hunter-gatherers.';
@@ -179,6 +192,28 @@ const cases: Case[] = [
   introCase('N6', 'pass', 'I5 Star People: makes clear why it matters', sky.synthesized_output.title, sky.overview_summary!, sky.origin_context),
   introCase('N7', 'block', 'I1 Thiel (marked right): the intro alone gives no when', thiel.synthesized_output.title, thiel.overview_summary!),
   introCase('N8', 'pass', 'I1 Thiel: with the background section (1981, 2010, 2015) the opening is complete', thiel.synthesized_output.title, thiel.overview_summary!, thiel.origin_context),
+
+  // Mike's round-2 review, 24 Dec.
+  introCase('N9', 'pass', 'BI01 Illusion Engine: Plato and the K\'iche\' Maya are named', illusion.synthesized_output.title, illusion.overview_summary!, illusion.origin_context),
+  introCase('N10', 'pass', 'BI02 Heliotherapy: Niels Finsen is named in the background', helio.synthesized_output.title, helio.overview_summary!, helio.origin_context),
+  introCase('N11', 'pass', 'BI03 Resonant temple: Malta, Ireland and Egypt are named', temple.synthesized_output.title, temple.overview_summary!, temple.origin_context),
+  {
+    id: 'V4', expect: 'pass', what: 'BF02 Paperclip: the "built by slave labor" teaser, checked against the whole report', run: async () => {
+      const v = await checkVersions(ask, [{ id: '@overview_advocate_summary', label: 'Debate teaser: case for', text: pc.overview_advocate_summary! }], fullBody(pc));
+      const slave = v.conflicts.filter((c) => /slave/i.test(c.short_quote));
+      return { blocked: v.status !== 'checked' || slave.length > 0, detail: `${v.status}; slave-labor flagged: ${slave.length ? 'yes' : 'no'}; others: ${v.conflicts.filter((c) => !slave.includes(c)).map((c) => `${c.short_quote} / ${c.reason}`).join(' | ') || 'none'}` };
+    },
+  },
+  {
+    id: 'V5', expect: 'pass', what: 'BF09 Lion attack: "described it in 1857" vs mauled in 1844', run: async () => {
+      const v = await checkVersions(ask, [{ id: '@overview_summary', label: 'Intro (overview)', text: darwin.overview_summary! }], fullBody(darwin));
+      // Only the date question is under test; other flags on the same sentence are listed for review.
+      const lion = v.conflicts.filter((c) => /1844|1857/.test(`${c.short_quote} ${c.full_quote}`) && /\b1[89]\d\d\b|date|year/i.test(c.reason));
+      return { blocked: v.status !== 'checked' || lion.length > 0, detail: `${v.status}; lion date flagged: ${lion.length ? 'yes' : 'no'}; others: ${v.conflicts.filter((c) => !lion.includes(c)).map((c) => `${c.short_quote} / ${c.reason}`).join(' | ') || 'none'}` };
+    },
+  },
+  numbersCase('D1', 'block', 'BF19 missed: 1200 CE "eight centuries before Columbus"', fullBody(crossed), /eight centuries/i),
+  numbersCase('D2', 'block', 'BF17 missed: MKUltra 16,000 pages (quick brief) vs 20,000 (summary)', `[Quick brief]\n${mk.quick_brief}\n\n${fullBody(mk)}`, /16,000|20,000/),
 ];
 
 const results: { id: string; expect: string; blocked: boolean; ok: boolean; what: string; detail: string }[] = [];

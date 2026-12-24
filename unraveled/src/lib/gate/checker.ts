@@ -103,7 +103,7 @@ export interface ClaimInput {
   /** When the sentence cites several sources mid-sentence: the words this source's marker is attached to. */
   part?: string | null;
 }
-export interface SourceMeta { n: number; title: string; author?: string | null; year?: number | null; page_or_section?: string | null }
+export interface SourceMeta { n: number; title: string; author?: string | null; year?: number | null; page_or_section?: string | null; abstract_only?: boolean }
 export type SupportVerdict = 'supported' | 'not_supported' | 'unsure';
 export interface SupportResult {
   identity: 'match' | 'mismatch' | 'unsure';
@@ -120,7 +120,7 @@ A claim may mix facts with the author's own reasoning: what the evidence does or
 Return {"identity":"match|mismatch|unsure","identity_reason":"...","claims":[{"id":"...","verdict":"supported|not_supported|unsure","quotes":["exact words", "..."],"reason":"one short sentence"}]}`;
 
 export async function checkSupport(ask: AskModel, src: SourceMeta, opening: string, claims: ClaimInput[], fullText: string): Promise<SupportResult> {
-  const userFor = (claims: ClaimInput[]) => `CITED SOURCE [${src.n}]: ${src.title}${src.author ? ` by ${src.author}` : ''}${src.year ? ` (${src.year})` : ''}${src.page_or_section ? `, ${src.page_or_section}` : ''}
+  const userFor = (claims: ClaimInput[]) => `${src.abstract_only ? 'ONLY THE ABSTRACT OF THIS WORK IS READABLE. If the abstract does not state a claim, answer "unsure", not "not_supported": the full text may state it.\n\n' : ''}CITED SOURCE [${src.n}]: ${src.title}${src.author ? ` by ${src.author}` : ''}${src.year ? ` (${src.year})` : ''}${src.page_or_section ? `, ${src.page_or_section}` : ''}
 
 OPENING OF THE PAGE AT THE LINK:
 """${opening.slice(0, 1500)}"""
@@ -149,6 +149,8 @@ ${claims.map((c) => `--- claim ${c.id}: ${c.claim}${c.part ? `\nPART CITED TO TH
         if (!quotes.length || !quotes.every((q) => quoteFound(q, fullText))) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker said supported but its quote is not in the source' };
         return { id: c.id, verdict: 'supported' as const, reason: got.reason ?? '' };
       }
+      // Only the abstract was readable: absence there is "can't confirm", never "does not support" (bug BF19).
+      if (src.abstract_only && got.verdict !== 'supported') return { id: c.id, verdict: 'unsure' as const, reason: 'only the abstract is readable, so we can\'t confirm this (not the same as unsupported)' };
       return { id: c.id, verdict: got.verdict === 'not_supported' ? 'not_supported' as const : 'unsure' as const, reason: got.reason ?? '' };
     }),
   };
@@ -166,6 +168,8 @@ Each item is a short piece shown to readers (a heading, a pull quote, an overvie
 - "overstated": same subject, but it claims more than the text does (certainty, scale, intent, timing, "secretly", "proved", "the only", superlatives the text does not support).
 - "unsure": cannot tell.
 A heading may be punchy; it fails only if a reader would come away believing something the text does not say.
+A debate teaser summarises a whole side of the debate, and its facts are checked against the whole report separately. For a debate teaser, judge only whether it is about the same subject as its text: "matches" or "mismatch". Never call a teaser "overstated", or a mismatch because a fact is missing from this text.
+An overview explanation sits under one finding and must explain that finding: judge it against its text like any other item.
 Do not fail a short piece for something that follows plainly from the text or from common knowledge (for example, that ancient tablets are older than a modern author).
 Return {"items":[{"id":"...","verdict":"matches|mismatch|overstated|unsure","reason":"one short sentence naming the exact words at fault"}]}`;
 
@@ -187,6 +191,7 @@ export interface Conflict { id: string; short_quote: string; full_quote: string;
 const VERSIONS_SYSTEM = `${COMMON}
 You get the short versions of a report that readers see first (intro, overview explanations, quick brief, summary lists) and the full report. Find every place where a short version states a fact that the full report contradicts: a different number, date, name, place, or a claim the full report says is unproven or false.
 Wording differences and omissions are fine. Only real contradictions count.
+A date can belong to different events: when something was described, written or published is not when it happened. "In 1857 he described being mauled" does not contradict "he was mauled in 1844".
 Read each short version as a whole. A short version may open with a hook: a popular belief, a common assumption or a provocative line that its own next sentences go on to correct or qualify ("Christianity has one Bible. Everyone knows what is in it. But for the first 250 years, nobody agreed."). A hook that the same short version corrects is not a contradiction. It counts only if the short version leaves the reader believing it.
 For each, copy the exact words from the short version and the exact contradicting words from the full report.
 Set "status" to "checked" if you compared everything, or "unsure" if you could not.
@@ -209,26 +214,69 @@ export async function checkVersions(ask: AskModel, pieces: VersionPiece[], full:
 
 const INTRO_SYSTEM = `${COMMON}
 A new reader sees the title, the intro and the background section under it: the opening of the page. Judge the whole opening.
-Fail an item only if a reader genuinely cannot work it out from the opening:
-- what: what the subject is.
-- who: the main people, groups or institutions involved.
-- when: roughly when. A year, decade, century or era is enough, and a date inside a question still tells the reader when.
-- why: why it matters. Stakes, a controversy or an open question the opening sets up is enough; it need not say "this matters".
-- where: only if place matters to the subject. Set "needed" to false when the subject is not tied to a place.
-For each item that is ok, quote the words that show it, copied from the opening.
-Return {"what":{"ok":true|false,"quote":"..."},"who":{...},"when":{...},"why":{...},"where":{"needed":true|false,"ok":true|false,"quote":"..."}}`;
+First list what the opening gives the reader, each item copied exactly from the opening:
+- who: every named person, people, group or institution ("Plato", "the K'iche' Maya", "a Danish physician named Niels Finsen").
+- when: every date, year, century, era or period ("in 1903", "the late 1800s", "medieval", "the 21st century").
+- where: every named place, region or country ("Malta, Ireland, and Egypt").
+Then judge:
+- what: can a reader tell what the subject is? Quote the words.
+- why: can a reader tell why it matters? Stakes, a controversy or an open question the opening sets up is enough. Quote the words.
+- where_needed: does place matter to this subject? false when the subject is not tied to a place.
+Return {"who":["..."],"when":["..."],"where":["..."],"where_needed":true|false,"what":{"ok":true|false,"quote":"..."},"why":{"ok":true|false,"quote":"..."}}`;
 
-const INTRO_KEYS = ['what', 'who', 'when', 'where', 'why'] as const;
+/** A year, decade, century or BCE/CE date in the opening is "when", whatever the checker says. */
+const DATE_WORDS = /\b(?:1\d{3}|20\d{2})s?\b|\b\d{1,2}(?:st|nd|rd|th)[- ]century\b|\b\d+\s*(?:BCE|BC|CE|AD)\b|\b(?:BCE|AD)\s*\d+/i;
 
-export async function checkIntro(ask: AskModel, title: string, intro: string, background?: string | null): Promise<{ missing: string[] }> {
-  type Reply = Record<string, { ok?: boolean; quote?: string; needed?: boolean }>;
+export interface IntroFound { who: string[]; when: string[]; where: string[] }
+
+/**
+ * The checker must list the who, when and where it found, copied from the
+ * opening, before it can fail an intro (bugs BI01-BI03: Plato, Finsen and Malta
+ * were named but missed). Code keeps only items really in the opening.
+ */
+export async function checkIntro(ask: AskModel, title: string, intro: string, background?: string | null): Promise<{ missing: string[]; found: IntroFound }> {
+  type Item = { ok?: boolean; quote?: string };
+  type Reply = { who?: unknown; when?: unknown; where?: unknown; where_needed?: boolean; what?: Item; why?: Item };
   const user = `TITLE: ${title}\n\nINTRO:\n${intro}${background?.trim() ? `\n\nBACKGROUND:\n${background}` : ''}`;
+  const listed = (r: Reply) => Array.isArray(r.who) && Array.isArray(r.when) && Array.isArray(r.where) && !!r.what && !!r.why;
   let r = await askJSON<Reply>(ask, INTRO_SYSTEM, user);
-  if (INTRO_KEYS.some((k) => !r[k])) r = await askJSON<Reply>(ask, INTRO_SYSTEM, user); // skipped an item: ask once more
+  if (!listed(r)) r = await askJSON<Reply>(ask, INTRO_SYSTEM, user);
+  if (!listed(r)) throw new Error('the checker did not list the who, when and where it found, so it cannot fail the intro');
   const text = `${title}\n${intro}\n${background ?? ''}`;
-  const shown = (k: string) => r[k]?.ok === true && !!r[k]?.quote && quoteFound(r[k].quote!, text, 3);
-  const missing = INTRO_KEYS.filter((k) => (k === 'where' && r.where?.needed === false ? false : !shown(k)));
-  return { missing };
+  const real = (xs: unknown) => (xs as unknown[]).filter((q): q is string => typeof q === 'string' && q.trim().length > 1 && quoteFound(q, text, 2));
+  const found: IntroFound = { who: real(r.who), when: real(r.when), where: real(r.where) };
+  if (!found.when.length) { const m = text.match(DATE_WORDS); if (m) found.when.push(m[0]); }
+  const judged = (k: 'what' | 'why') => r[k]?.ok === true && !!r[k]?.quote && quoteFound(r[k]!.quote!, text, 3);
+  const missing = [
+    ...(judged('what') ? [] : ['what']), ...(found.who.length ? [] : ['who']), ...(found.when.length ? [] : ['when']),
+    ...(r.where_needed === false || found.where.length ? [] : ['where']), ...(judged('why') ? [] : ['why']),
+  ];
+  return { missing, found };
+}
+
+// ── 4b. Dates and numbers across the whole report ──────────────────────────
+
+const NUMBERS_SYSTEM = `${COMMON}
+Check the dates and numbers in this report: the whole report, including the short versions readers see first.
+Find:
+1. Arithmetic or date errors: an interval, age, duration, total or "X before/after Y" that is wrong given dates the report gives or well-known dates ("1200 CE, eight centuries before Columbus" is wrong: Columbus sailed in 1492, about three centuries later).
+2. The same quantity or date given differently in two places (16,000 pages in one place, 20,000 in another), when both refer to the same thing.
+A date can belong to different events: when something was described, written or published is not when it happened. Different things may have different numbers. Approximate figures that agree ("about 1,000" and "1,034") are fine.
+Copy the exact words for each issue; for a disagreement, also copy the other place's exact words.
+Set "status" to "checked" if you went through the whole report, or "unsure".
+Return {"status":"checked|unsure","issues":[{"quote":"...","other_quote":"...","reason":"one short sentence"}]}`;
+
+export interface NumberIssue { quote: string; other_quote: string | null; reason: string; verified: boolean }
+
+export async function checkNumbers(ask: AskModel, report: string): Promise<{ status: 'checked' | 'unsure'; issues: NumberIssue[] }> {
+  type Reply = { status?: string; issues?: { quote?: string; other_quote?: string; reason?: string }[] };
+  let r = await askJSON<Reply>(ask, NUMBERS_SYSTEM, report);
+  if (r.status !== 'checked') r = await askJSON<Reply>(ask, NUMBERS_SYSTEM, report);
+  const issues = (r.issues ?? []).filter((i) => i.quote).map((i) => ({
+    quote: i.quote!, other_quote: i.other_quote?.trim() ? i.other_quote : null, reason: i.reason ?? '',
+    verified: quoteFound(i.quote!, report) && (!i.other_quote?.trim() || quoteFound(i.other_quote, report)),
+  }));
+  return { status: r.status === 'checked' ? 'checked' : 'unsure', issues };
 }
 
 // ── 5. Is each section about this topic? ────────────────────────────────────

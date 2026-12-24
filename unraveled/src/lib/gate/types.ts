@@ -42,7 +42,7 @@ export type CheckId =
   | 'health_unreviewed' | 'reused_text'
   // independent checker
   | 'wrong_source' | 'unsupported_claim' | 'uncited_fact' | 'heading_mismatch'
-  | 'overstated' | 'versions_disagree' | 'unclear_intro' | 'off_topic'
+  | 'overstated' | 'versions_disagree' | 'unclear_intro' | 'off_topic' | 'numbers_wrong'
   // the gate itself
   | 'check_could_not_run';
 
@@ -180,6 +180,12 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     name: 'Intro does not orient a new reader', by: 'checker', status: 'suspected',
     cause: 'Intros written as teasers, assuming the reader already knows the subject.',
     source_fix: 'The overview prompt requires what, who, when, where and why the subject matters, checked by reading only the title and intro.',
+  },
+  numbers_wrong: {
+    name: 'Date or number is wrong or inconsistent', by: 'checker', status: 'suspected',
+    cause: 'Figures and date arithmetic are written separately in each section and never reconciled.',
+    source_fix: 'Each figure comes from one cited source and is reused verbatim; relative dates ("N centuries before") are computed, not written.',
+    example: 'Pre-Columbian contact: 1200 CE "eight centuries before Columbus"; MKUltra: 16,000 vs 20,000 pages.',
   },
   off_topic: {
     name: 'Material not connected to the topic', by: 'checker', status: 'suspected',

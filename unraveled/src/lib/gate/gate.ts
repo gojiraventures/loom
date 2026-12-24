@@ -9,11 +9,11 @@
 import { createHash } from 'node:crypto';
 import { codeChecks, reusedPassages } from './code-checks';
 import { readerFields, type Field } from './fields';
-import { selectPassages } from './passages';
+import { quoteFound, selectPassages } from './passages';
 import { citations, clip, sentences, wordCount } from './text';
-import type { SourceText } from './source-text';
+import { abstractOnly, type SourceText } from './source-text';
 import {
-  CHECKER_MODEL, checkIntro, checkPairs, checkRelevance, checkSupport, checkVersions, classifyUncited,
+  CHECKER_MODEL, checkIntro, checkNumbers, checkPairs, checkRelevance, checkSupport, checkVersions, classifyUncited,
   type AskModel, type ClaimInput, type PairInput,
 } from './checker';
 import type { GateIssue, GateResult, ReportRow } from './types';
@@ -139,7 +139,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
           return { id: c.id, claim: stripMarkers(c.sentence), part, passages: selectPassages(text, part ?? stripMarkers(c.sentence)).map((p) => p.text) };
         });
         try {
-          const res = await checkSupport(ask, { n, title: s.title, author: s.author, year: s.year, page_or_section: s.page_or_section }, `${st.title ?? ''}\n${text.slice(0, 1500)}`, inputs, text);
+          const res = await checkSupport(ask, { n, title: s.title, author: s.author, year: s.year, page_or_section: s.page_or_section, abstract_only: abstractOnly(text) }, `${st.title ?? ''}\n${text.slice(0, 1500)}`, inputs, text);
           if (res.identity !== 'match') wrongSource.add(n);
           if (res.identity !== 'match' && !blockers.some((b) => b.path === `sources.${n - 1}.url` && b.check === 'wrong_source')) {
             blockers.push({ check: 'wrong_source', path: `sources.${n - 1}.url`, where: `Source [${n}]: ${clip(s.title ?? '', 80)}`, reason: res.identity === 'mismatch' ? `The link goes to a different work: ${res.identity_reason}` : `The checker could not confirm the link is the cited work: ${res.identity_reason || 'unsure'}`, excerpt: s.url ?? undefined });
@@ -173,7 +173,9 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   }
 
   // ── Short versions vs the full report ─────────────────────────────────────
-  const shortPieces = fields.filter((f) => f.role === 'intro' || f.path.startsWith('@overview_findings') || f.path === '@quick_brief' || f.path.startsWith('where_it_stands') || f.path.startsWith('key_findings'))
+  // Debate teasers summarise the whole debate, so they are checked against the whole report too (bug BF02).
+  const shortPieces = fields.filter((f) => f.role === 'intro' || f.path.startsWith('@overview_findings') || f.path === '@quick_brief' || f.path.startsWith('where_it_stands') || f.path.startsWith('key_findings')
+    || f.path === '@overview_advocate_summary' || f.path === '@overview_skeptic_summary')
     .map((f) => ({ id: f.path, label: f.where, text: f.text }));
   const full = fields.filter((f) => f.role === 'body' && !f.path.startsWith('@')).map((f) => `[${f.where}]\n${f.text}`).join('\n\n');
   if (shortPieces.length) {
@@ -197,11 +199,27 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   if (intro) {
     tasks.push(async () => {
       try {
-        const { missing } = await checkIntro(ask, title, intro.text, background);
-        if (missing.length) blockers.push({ check: 'unclear_intro', path: intro.path, where: intro.where, reason: `From the opening (title, intro${background ? ' and background' : ''}) a new reader cannot tell ${missing.join(', ').replace('where', 'where (and place matters here)')}.`, excerpt: clip(intro.text) });
+        const { missing, found } = await checkIntro(ask, title, intro.text, background);
+        const shown = (['who', 'when', 'where'] as const).map((k) => (found[k].length ? `${k}: ${found[k].map((q) => `"${clip(q, 60)}"`).join(', ')}` : `nothing for ${k}`)).join('; ');
+        if (missing.length) blockers.push({ check: 'unclear_intro', path: intro.path, where: intro.where, reason: `From the opening (title, intro${background ? ' and background' : ''}) a new reader cannot tell ${missing.join(', ').replace('where', 'where (and place matters here)')}. Found: ${shown}.`, excerpt: clip(intro.text) });
       } catch (e) { couldNot(intro.path, intro.where, `Intro check failed: ${errMsg(e)}`); }
     });
   }
+
+  // ── Dates and numbers, across everything a reader sees ───────────────────
+  const everything = fields.filter((f) => !['title', 'heading'].includes(f.role)).map((f) => `[${f.where}]\n${f.text}`).join('\n\n');
+  tasks.push(async () => {
+    try {
+      const v = await checkNumbers(ask, everything);
+      if (v.status !== 'checked') couldNot('@numbers', 'Dates and numbers', 'The checker could not finish checking the dates and numbers.');
+      for (const i of v.issues) {
+        const f = fields.find((x) => quoteFound(i.quote, x.text)) ?? fields.find((x) => i.other_quote && quoteFound(i.other_quote, x.text));
+        const words = `"${clip(i.quote, 120)}"${i.other_quote ? ` vs "${clip(i.other_quote, 120)}"` : ''}`;
+        if (i.verified) blockers.push({ check: 'numbers_wrong', path: f?.path ?? '@numbers', where: f?.where ?? 'Dates and numbers', reason: `${i.reason} ${words}.` });
+        else couldNot(f?.path ?? '@numbers', f?.where ?? 'Dates and numbers', `The checker reported a date or number problem but its words could not be found in the text: ${i.reason} ${words}`);
+      }
+    } catch (e) { couldNot('@numbers', 'Dates and numbers', `Date and number check failed: ${errMsg(e)}`); }
+  });
 
   // ── Relevance of every finding and culture entry ──────────────────────────
   const topic = `${title}${o.subtitle ? `: ${o.subtitle}` : ''}${r.driving_question ? `\nDriving question: ${r.driving_question}` : ''}`;

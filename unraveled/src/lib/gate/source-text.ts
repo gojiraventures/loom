@@ -170,3 +170,11 @@ export function cachedFetcher(dir: string, maxAgeHours = 72): (url: string) => P
     return s;
   };
 }
+
+/**
+ * A paywalled article page that shows only the abstract (bug BF19: a Nature
+ * paper). Absence of a claim there means "can't confirm", not "not supported".
+ */
+export function abstractOnly(text: string): boolean {
+  return /\bAbstract\b/.test(text) && /\b(?:Access options|Buy (?:this )?article|Rent or buy|Purchase (?:this )?article|Get access|Subscribe to (?:this )?journal|Log in to (?:view|read) the full)/i.test(text);
+}

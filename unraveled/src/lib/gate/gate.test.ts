@@ -37,19 +37,20 @@ function report(): ReportRow {
 const readable = async (url: string): Promise<SourceText> => ({ url, status: 200, verdict: 'ok', text: SOURCE_PAGE, title: 'Subproject 68', via: 'direct' });
 
 /** A checker that approves everything, quoting real source words. Overrides per check. */
-function scripted(over: Partial<Record<'support' | 'pairs' | 'versions' | 'intro' | 'relevance' | 'uncited', (user: string) => unknown>> = {}): AskModel & { prompts: string[] } {
+function scripted(over: Partial<Record<'support' | 'pairs' | 'versions' | 'intro' | 'relevance' | 'uncited' | 'numbers', (user: string) => unknown>> = {}): AskModel & { prompts: string[] } {
   const prompts: string[] = [];
   const ask = (async (system: string, user: string) => {
     prompts.push(system + user);
     const ids = (re: RegExp) => [...user.matchAll(re)].map((m) => m[1]);
-    const kind = system.includes('one cited source') ? 'support' : system.includes('heading, a pull quote') ? 'pairs' : system.includes('short versions') ? 'versions'
+    const kind = system.includes('one cited source') ? 'support' : system.includes('heading, a pull quote') ? 'pairs' : system.includes('dates and numbers') ? 'numbers' : system.includes('short versions') ? 'versions'
       : system.includes('new reader sees') ? 'intro' : system.includes('report has a topic') ? 'relevance' : 'uncited';
     if (over[kind]) return JSON.stringify(over[kind]!(user));
     switch (kind) {
       case 'support': return JSON.stringify({ identity: 'match', claims: ids(/--- claim (\d+):/g).map((id) => ({ id, verdict: 'supported', quote: 'Funding for Subproject 68 at the Allan Memorial Institute began in 1957' })) });
       case 'pairs': return JSON.stringify({ items: ids(/=== item (\S+) \(/g).map((id) => ({ id, verdict: 'matches' })) });
       case 'versions': return JSON.stringify({ status: 'checked', conflicts: [] });
-      case 'intro': return JSON.stringify(Object.fromEntries(['what', 'who', 'when', 'where', 'why'].map((k) => [k, { ok: true, quote: 'the CIA began MKUltra, a secret program' }])));
+      case 'intro': return JSON.stringify(INTRO_OK);
+      case 'numbers': return JSON.stringify({ status: 'checked', issues: [] });
       case 'relevance': return JSON.stringify({ items: ids(/=== (\S+) \(/g).map((id) => ({ id, verdict: 'on_topic' })) });
       default: return JSON.stringify({ items: ids(/=== (u\d+)/g).map((id) => ({ id, kind: 'fine' })) });
     }
@@ -57,6 +58,8 @@ function scripted(over: Partial<Record<'support' | 'pairs' | 'versions' | 'intro
   ask.prompts = prompts;
   return ask;
 }
+
+const INTRO_OK = { who: ['the CIA'], when: ['in 1953'], where: ['the United States and Canada'], where_needed: true, what: { ok: true, quote: 'the CIA began MKUltra, a secret program' }, why: { ok: true, quote: 'a secret program testing drugs on people' } };
 
 const run = (r: ReportRow, ask: AskModel, fetchSource = readable) => runGate(r, { ask, fetchSource });
 const checks = async (p: ReturnType<typeof run>) => (await p).blockers.map((b) => b.check);
@@ -169,23 +172,40 @@ describe('publishing gate: what the checker finds', () => {
     expect(res.blockers.filter((b) => b.check === 'uncited_fact').map((b) => b.excerpt)).toEqual(['Gottlieb destroyed the files in January 1973.']);
   });
 
-  it('an intro that does not say when, or where when place matters, is blocked', async () => {
-    const ask = scripted({ intro: () => ({ what: { ok: true, quote: 'the CIA began MKUltra' }, who: { ok: true, quote: 'the CIA began MKUltra' }, when: { ok: false }, where: { needed: true, ok: false }, why: { ok: true, quote: 'the CIA began MKUltra' } }) });
-    expect((await run(report(), ask)).blockers.find((b) => b.check === 'unclear_intro')?.reason).toMatch(/when.*where/);
+  it('an intro is failed only after the checker lists what it found, and the reason shows it', async () => {
+    const r = report();
+    r.overview_summary = 'Part 1: a secret program tested drugs on people. '.repeat(20);
+    const ask = scripted({ intro: () => ({ ...INTRO_OK, who: [], when: [], where: [], where_needed: true }) });
+    const reason = (await run(r, ask)).blockers.find((b) => b.check === 'unclear_intro')?.reason ?? '';
+    expect(reason).toMatch(/who, when, where/);
+    expect(reason).toMatch(/Found: nothing for who; nothing for when; nothing for where/);
   });
 
-  it('"where" is required only when place matters', async () => {
-    const ok = { ok: true, quote: 'the CIA began MKUltra' };
-    const ask = scripted({ intro: () => ({ what: ok, who: ok, when: ok, why: ok, where: { needed: false, ok: false } }) });
+  it('BI03 Resonant temple: "Malta, Ireland, and Egypt" counts as where', async () => {
+    const ask = scripted({ intro: () => ({ ...INTRO_OK, where: ['United States and Canada'], where_needed: true }) });
     expect(await checks(run(report(), ask))).not.toContain('unclear_intro');
   });
 
-  it('I2 Philadelphia: "1943" inside the opening question counts as when (short quotes are fine)', async () => {
-    const r = report();
-    r.overview_summary = 'Did the U.S. Navy really make a warship invisible in 1943? ' + INTRO;
-    const ok = { ok: true, quote: 'the CIA began MKUltra' };
-    const ask = scripted({ intro: () => ({ what: ok, who: ok, why: ok, where: ok, when: { ok: true, quote: '1943' } }) });
-    expect(await checks(run(r, ask))).not.toContain('unclear_intro');
+  it('BI01/BI02: a name the checker lists is checked against the text; one it invents does not count', async () => {
+    const ask = scripted({ intro: () => ({ ...INTRO_OK, who: ['Niels Finsen'] }) });
+    expect((await run(report(), ask)).blockers.find((b) => b.check === 'unclear_intro')?.reason).toMatch(/who/);
+  });
+
+  it('a year in the opening is "when", whatever the checker says', async () => {
+    const ask = scripted({ intro: () => ({ ...INTRO_OK, when: [] }) });
+    expect(await checks(run(report(), ask))).not.toContain('unclear_intro');
+  });
+
+  it('a checker that does not list what it found cannot fail the intro: the check could not run', async () => {
+    const ask = scripted({ intro: () => ({ what: { ok: false }, who: { ok: false }, when: { ok: false }, where: { ok: false }, why: { ok: false } }) });
+    const res = await run(report(), ask);
+    expect(res.blockers.map((b) => b.check)).not.toContain('unclear_intro');
+    expect(res.blockers.some((b) => b.check === 'check_could_not_run' && /did not list/.test(b.reason))).toBe(true);
+  });
+
+  it('"where" is required only when place matters', async () => {
+    const ask = scripted({ intro: () => ({ ...INTRO_OK, where: [], where_needed: false }) });
+    expect(await checks(run(report(), ask))).not.toContain('unclear_intro');
   });
 
   it('I4 Sitchin: the intro check sees the background section shown under the intro', async () => {
@@ -257,6 +277,47 @@ describe('publishing gate: rules from the 24 Dec review of 50 flags', () => {
     const ask = scripted({ relevance: () => ({ items: [] }) });
     const res = await run(report(), ask);
     expect(res.blockers.some((b) => b.check === 'check_could_not_run' && /did not answer/.test(b.reason))).toBe(true);
+  });
+});
+
+describe('publishing gate: rules from the round-2 review', () => {
+  it('BF02 Paperclip: debate teasers are checked against the whole report, not only their section', async () => {
+    const r = report();
+    r.overview_advocate_summary = 'The Saturn V traces to a weapon built by slave labor.';
+    const ask = scripted();
+    await run(r, ask);
+    expect(ask.prompts.find((p) => p.includes('short versions') && !p.includes('dates and numbers'))).toContain('The Saturn V traces to a weapon built by slave labor.');
+    expect(ask.prompts.find((p) => p.includes('heading, a pull quote') && p.includes('slave labor'))).toMatch(/same subject/);
+  });
+
+  it('BF09 Lion attack: the version check is told "described in" is not "happened in"', async () => {
+    const ask = scripted();
+    await run(report(), ask);
+    expect(ask.prompts.find((p) => p.includes('short versions') && !p.includes('dates and numbers'))).toMatch(/described.*is not when it happened/i);
+  });
+
+  it('BF19 Polynesia: when only the abstract is readable, "does not support" becomes "can\'t confirm"', async () => {
+    const abstractPage = async (url: string): Promise<SourceText> => ({ url, status: 200, verdict: 'ok', title: 'Subproject 68 | Nature', via: 'direct',
+      text: `Advertisement Abstract ${SOURCE_PAGE} Access options Subscribe to this journal Receive 51 print issues. References 1. Smith.` });
+    const ask = scripted({ support: (u) => ({ identity: 'match', claims: [...u.matchAll(/--- claim (\d+):/g)].map((m) => ({ id: m[1], verdict: 'not_supported', reason: 'not in the passages' })) }) });
+    const res = await run(report(), ask, abstractPage);
+    expect(res.blockers.map((b) => b.check)).not.toContain('unsupported_claim');
+    expect(res.blockers.some((b) => b.check === 'check_could_not_run' && /only the abstract.*can't confirm/i.test(b.reason))).toBe(true);
+    expect(ask.prompts.find((p) => p.includes('one cited source'))).toMatch(/ONLY THE ABSTRACT/);
+  });
+
+  it('BF17/BF19: dates and numbers are checked across the whole report, quotes verified', async () => {
+    const r = report();
+    r.quick_brief = 'About 20,000 pages survived.';
+    r.synthesized_output.jaw_drop_layers[0].content = 'Some 16,000 pages survived the purge.[1]';
+    const ask = scripted({ numbers: (u) => ({ status: 'checked', issues: [
+      { quote: 'About 20,000 pages survived.', other_quote: 'Some 16,000 pages survived the purge.', reason: 'Two different page counts.' },
+      { quote: 'eight centuries before Columbus', reason: 'not in the text' },
+    ], echo: u.length }) });
+    const res = await run(r, ask);
+    expect(res.blockers.filter((b) => b.check === 'numbers_wrong').map((b) => b.reason)).toEqual([expect.stringMatching(/Two different page counts/)]);
+    expect(res.blockers.some((b) => b.check === 'check_could_not_run' && /could not be found/.test(b.reason))).toBe(true);
+    expect(ask.prompts.find((p) => p.includes('dates and numbers'))).toContain('About 20,000 pages survived.');
   });
 });
 
