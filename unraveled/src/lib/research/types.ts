@@ -164,6 +164,7 @@ export interface SynthesizedOutput {
     would_settle: string[];  // what evidence would actually settle it
   };
   health_sensitive?: boolean;         // Phase 4: shows a 'not medical advice / not reviewed' disclaimer
+  debate_note?: string;               // Phase 4: honest caveat when the debate isn't a genuine 50/50
   convergence_score: number;          // 0–100 (0 when not applicable)
   convergence_breakdown?: import('./scoring/convergence').ConvergenceBreakdown; // countable methodology
   key_findings: {

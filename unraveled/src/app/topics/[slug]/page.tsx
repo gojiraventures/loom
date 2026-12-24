@@ -716,7 +716,12 @@ export default async function TopicPage({
           <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
             The Debate
           </span>
-          <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-8">Two Cases. You Decide.</h2>
+          <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-4">Two Cases. You Decide.</h2>
+          {output.debate_note && (
+            <p className="text-sm text-text-secondary leading-relaxed max-w-2xl mb-8 border-l-2 border-gold/40 pl-4">
+              {output.debate_note}
+            </p>
+          )}
           <div className="grid sm:grid-cols-2 gap-px border border-border">
             <div className="p-6 bg-ground-light/20">
               <div className="flex items-center gap-2 mb-4">
