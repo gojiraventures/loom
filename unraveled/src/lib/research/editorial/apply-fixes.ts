@@ -8,6 +8,7 @@
  * left untouched and reported, never guessed.
  */
 import { stripTypographicDashes } from '@/lib/text-sanitize';
+import { REPAIR_INSTRUCTION } from '@/lib/gate/text';
 
 export interface TriageVerdictRow {
   id: string;
@@ -57,6 +58,9 @@ export function applyTriagedFixes(
   for (const v of verdicts) {
     if (v.verdict === 'reject') { dismissed.add(v.id); continue; }
     if (!v.triaged_fix) { unmatched.push(`${v.id} (no fix)`); continue; }
+    // An instruction ("Correct reference [12] to…") is not replacement text; splicing it in
+    // is how editor notes reached four live reports on Dec 22. Never paste it.
+    if (REPAIR_INSTRUCTION.test(v.triaged_fix)) { unmatched.push(`${v.id} (fix is an instruction, not replacement text)`); continue; }
     const pk = parentAndKey(synth, v.section);
     const cur = pk ? pk.parent?.[pk.key] : undefined;
     if (typeof cur !== 'string') { unmatched.push(`${v.id} (${v.section}: field missing/not text)`); continue; }

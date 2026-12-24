@@ -53,6 +53,35 @@ export function pageShowsCitation(citationTitle: string, page: string): boolean 
 }
 
 const stripMarkers = (s: string) => s.replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, '').trim();
+
+/**
+ * The words a source's marker is attached to, when a sentence cites different
+ * sources for different parts: "Funes's 2008 statement [3] and the 2014 book [4]
+ * are primary sources." gives [3] "Funes's 2008 statement" and [4] "and the 2014
+ * book are primary sources." (the last group also owns the rest of the sentence).
+ * Null when every marker sits at the end: then each source answers for the whole.
+ * Bug F09: both sources were asked to support the whole sentence. Exported for tests.
+ */
+export function citedPart(sentence: string, n: number): string | null {
+  const groups: { nums: number[]; text: string }[] = [];
+  let last = 0;
+  let pending = '';
+  for (const m of sentence.matchAll(/\s*\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g)) {
+    const seg = sentence.slice(last, m.index).trim();
+    last = (m.index ?? 0) + m[0].length;
+    const nums = citations(m[0]);
+    if (seg || !groups.length) groups.push({ nums, text: `${pending}${seg}` }); else groups[groups.length - 1].nums.push(...nums);
+    pending = '';
+  }
+  const tail = sentence.slice(last).trim();
+  if (groups.length < 2 && !/[a-z0-9]/i.test(tail)) return null;
+  if (groups.length < 2) return null;
+  const tailText = /[a-z0-9]/i.test(tail) ? tail : '';
+  const i = groups.findIndex((g) => g.nums.includes(n));
+  if (i < 0) return null;
+  const part = i === groups.length - 1 ? `${groups[i].text} ${tailText}`.trim() : groups[i].text;
+  return part.replace(/^[,;:]\s*/, '').replace(/\s+([.,;:!?])/g, '$1').trim() || null;
+}
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
 
 export function contentHash(r: ReportRow): string {
@@ -105,7 +134,10 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     const text = st.text;
     for (const batch of chunk(mine, 6)) {
       tasks.push(async () => {
-        const inputs: ClaimInput[] = batch.map((c) => ({ id: c.id, claim: stripMarkers(c.sentence), passages: selectPassages(text, stripMarkers(c.sentence)).map((p) => p.text) }));
+        const inputs: ClaimInput[] = batch.map((c) => {
+          const part = citedPart(c.sentence, n);
+          return { id: c.id, claim: stripMarkers(c.sentence), part, passages: selectPassages(text, part ?? stripMarkers(c.sentence)).map((p) => p.text) };
+        });
         try {
           const res = await checkSupport(ask, { n, title: s.title, author: s.author, year: s.year, page_or_section: s.page_or_section }, `${st.title ?? ''}\n${text.slice(0, 1500)}`, inputs, text);
           if (res.identity !== 'match') wrongSource.add(n);
@@ -159,12 +191,14 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   }
 
   // ── Intro clarity ─────────────────────────────────────────────────────────
+  // The opening a reader sees: title, intro and the background section under it (bug I4).
   const intro = fields.find((f) => f.role === 'intro');
+  const background = fields.find((f) => f.path === '@origin_context')?.text ?? null;
   if (intro) {
     tasks.push(async () => {
       try {
-        const { missing } = await checkIntro(ask, title, intro.text);
-        if (missing.length) blockers.push({ check: 'unclear_intro', path: intro.path, where: intro.where, reason: `From the title and intro alone a new reader cannot tell ${missing.join(', ')}.`, excerpt: clip(intro.text) });
+        const { missing } = await checkIntro(ask, title, intro.text, background);
+        if (missing.length) blockers.push({ check: 'unclear_intro', path: intro.path, where: intro.where, reason: `From the opening (title, intro${background ? ' and background' : ''}) a new reader cannot tell ${missing.join(', ').replace('where', 'where (and place matters here)')}.`, excerpt: clip(intro.text) });
       } catch (e) { couldNot(intro.path, intro.where, `Intro check failed: ${errMsg(e)}`); }
     });
   }
@@ -190,11 +224,13 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   // Culture entries are already blocked wholesale when uncited (no source, no perspective).
   const uncited: { id: string; field: Field; sentence: string; context: string }[] = [];
   for (const f of fields.filter((f) => f.role === 'body' || f.path.startsWith('key_findings'))) {
-    const ss = sentences(f.text);
-    ss.forEach((s, i) => {
-      if (citations(s).length || wordCount(s) < 6) return;
-      uncited.push({ id: `u${uncited.length + 1}`, field: f, sentence: s, context: clip(ss.slice(Math.max(0, i - 2), i + 3).join(' '), 900) });
-    });
+    // Context is the whole paragraph, so a summary line is read with the cited lines it introduces (bug F06).
+    for (const para of f.text.split(/\n\s*\n/)) {
+      for (const s of sentences(para)) {
+        if (citations(s).length || wordCount(s) < 6) continue;
+        uncited.push({ id: `u${uncited.length + 1}`, field: f, sentence: s, context: clip(para, 1800) });
+      }
+    }
   }
   for (const batch of chunk(uncited, 40)) {
     tasks.push(async () => {
@@ -202,7 +238,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
         for (const c of await classifyUncited(ask, batch.map(({ id, sentence, context }) => ({ id, sentence, context })))) {
           if (c.kind === 'interpretation') continue;
           const u = batch.find((x) => x.id === c.id)!;
-          if (c.kind === 'fact') blockers.push({ check: 'uncited_fact', path: u.field.path, where: u.field.where, reason: 'States a fact with no citation.', excerpt: clip(u.sentence) });
+          if (c.kind === 'fact') blockers.push({ check: 'uncited_fact', path: u.field.path, where: u.field.where, reason: 'Makes a specific claim a reader would rely on, with no citation.', excerpt: clip(u.sentence) });
           else couldNot(u.field.path, u.field.where, 'The checker could not tell whether this uncited sentence is a factual claim.', u.sentence);
         }
       } catch (e) { couldNot('@uncited', 'Uncited sentences', `Uncited-sentence check failed for ${batch.length} sentences: ${errMsg(e)}`); }

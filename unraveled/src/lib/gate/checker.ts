@@ -56,13 +56,34 @@ function parse<T>(raw: string): T {
   return JSON.parse(m[0]) as T;
 }
 
+/** Asks and parses; an empty or unreadable reply is asked once more before it counts as a failure. */
+async function askJSON<T>(ask: AskModel, system: string, user: string): Promise<T> {
+  try { return parse<T>(await ask(system, user)); } catch { return parse<T>(await ask(system, user)); }
+}
+
+/**
+ * Runs a per-item check; items the checker skipped are asked again, once, on
+ * their own, before they count as "the checker did not answer".
+ */
+async function answerAll<I extends { id: string }, A>(items: I[], call: (subset: I[]) => Promise<Map<string, A>>): Promise<Map<string, A>> {
+  const got = await call(items);
+  const missing = items.filter((i) => !got.has(i.id));
+  if (missing.length) for (const [k, v] of await call(missing).catch(() => new Map<string, A>())) got.set(k, v);
+  return got;
+}
+const byId = <A extends { id?: unknown }>(xs: A[] | undefined) => new Map((xs ?? []).filter((x) => x.id != null).map((x) => [String(x.id), x] as const));
+
 const COMMON = `You are an independent fact checker for a research publication. You did not write this text.
 Judge truth and clarity only. Never judge style, tone, word choice or voice. Interpretation, argument and rhetorical framing are allowed when they are not presented as established fact.
 If you cannot tell, answer "unsure". Never guess. Reply in JSON only.`;
 
 // ── 1. Does the source support the claim? Is the link the cited work? ──────
 
-export interface ClaimInput { id: string; claim: string; passages: string[] }
+export interface ClaimInput {
+  id: string; claim: string; passages: string[];
+  /** When the sentence cites several sources mid-sentence: the words this source's marker is attached to. */
+  part?: string | null;
+}
 export interface SourceMeta { n: number; title: string; author?: string | null; year?: number | null; page_or_section?: string | null }
 export type SupportVerdict = 'supported' | 'not_supported' | 'unsure';
 export interface SupportResult {
@@ -75,24 +96,34 @@ const SUPPORT_SYSTEM = `${COMMON}
 You get one cited source: its bibliographic details, the opening of the page found at its link, and for each claim the passages of that page most related to the claim. All page text was fetched from the link; nobody summarised it.
 1. identity: is the page the cited work, or does it host or describe that exact work? "match", "mismatch" (a different work or subject, e.g. a music album when the citation is a Bible chapter), or "unsure".
 2. For each claim: does the page text state it? "supported" only if the passages state every factual part of the claim (names, dates, numbers, who did what, causation). Quote the exact words that support it, copied character for character from the passages. "not_supported" if the passages do not state it, state something different, or support only part of it. "unsure" if the passages are not enough to tell.
+When a claim shows PART CITED TO THIS SOURCE, the sentence cites other sources for its other parts: judge only that part, using the sentence to understand it.
+A claim may mix facts with the author's own reasoning: what the evidence does or does not show, what remains unknown, how to weigh it. The source must state the factual parts. The reasoning needs no source unless it slips in a new fact.
 Return {"identity":"match|mismatch|unsure","identity_reason":"...","claims":[{"id":"...","verdict":"supported|not_supported|unsure","quote":"...","reason":"one short sentence"}]}`;
 
 export async function checkSupport(ask: AskModel, src: SourceMeta, opening: string, claims: ClaimInput[], fullText: string): Promise<SupportResult> {
-  const user = `CITED SOURCE [${src.n}]: ${src.title}${src.author ? ` by ${src.author}` : ''}${src.year ? ` (${src.year})` : ''}${src.page_or_section ? `, ${src.page_or_section}` : ''}
+  const userFor = (claims: ClaimInput[]) => `CITED SOURCE [${src.n}]: ${src.title}${src.author ? ` by ${src.author}` : ''}${src.year ? ` (${src.year})` : ''}${src.page_or_section ? `, ${src.page_or_section}` : ''}
 
 OPENING OF THE PAGE AT THE LINK:
 """${opening.slice(0, 1500)}"""
 
 CLAIMS:
-${claims.map((c) => `--- claim ${c.id}: ${c.claim}\nPASSAGES:\n${c.passages.length ? c.passages.map((p, i) => `(${i + 1}) """${p}"""`).join('\n') : '(no related passage found on the page)'}`).join('\n\n')}`;
-  const r = parse<{ identity?: string; identity_reason?: string; claims?: { id?: string; verdict?: string; quote?: string; reason?: string }[] }>(await ask(SUPPORT_SYSTEM, user));
+${claims.map((c) => `--- claim ${c.id}: ${c.claim}${c.part ? `\nPART CITED TO THIS SOURCE: ${c.part}` : ''}\nPASSAGES:\n${c.passages.length ? c.passages.map((p, i) => `(${i + 1}) """${p}"""`).join('\n') : '(no related passage found on the page)'}`).join('\n\n')}`;
+  const user = userFor(claims);
+  type Reply = { identity?: string; identity_reason?: string; claims?: { id?: string; verdict?: string; quote?: string; reason?: string }[] };
+  let first: Reply | null = null;
+  const answers = await answerAll(claims, async (subset) => {
+    const r = await askJSON<Reply>(ask, SUPPORT_SYSTEM, subset === claims ? user : userFor(subset));
+    first ??= r;
+    return byId(r.claims);
+  });
+  const r: Reply = first ?? {};
   const identity = r.identity === 'match' || r.identity === 'mismatch' ? r.identity : 'unsure';
   return {
     identity,
     identity_reason: r.identity_reason ?? '',
     claims: claims.map((c) => {
-      const got = r.claims?.find((x) => String(x.id) === c.id);
-      if (!got) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker did not answer for this claim' };
+      const got = answers.get(c.id);
+      if (!got) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker did not answer for this claim, twice' };
       if (got.verdict === 'supported') {
         // Code confirms the quote is really in the source.
         if (!got.quote || !quoteFound(got.quote, fullText)) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker said supported but its quote is not in the source' };
@@ -115,15 +146,16 @@ Each item is a short piece shown to readers (a heading, a pull quote, an overvie
 - "overstated": same subject, but it claims more than the text does (certainty, scale, intent, timing, "secretly", "proved", "the only", superlatives the text does not support).
 - "unsure": cannot tell.
 A heading may be punchy; it fails only if a reader would come away believing something the text does not say.
+Do not fail a short piece for something that follows plainly from the text or from common knowledge (for example, that ancient tablets are older than a modern author).
 Return {"items":[{"id":"...","verdict":"matches|mismatch|overstated|unsure","reason":"one short sentence naming the exact words at fault"}]}`;
 
 export async function checkPairs(ask: AskModel, pairs: PairInput[]): Promise<{ id: string; verdict: PairVerdict; reason: string }[]> {
-  const user = pairs.map((p) => `=== item ${p.id} (${p.kind})\nSHORT: ${p.short}\nTEXT: ${p.body}`).join('\n\n');
-  const r = parse<{ items?: { id?: string; verdict?: string; reason?: string }[] }>(await ask(PAIRS_SYSTEM, user));
+  const got = await answerAll(pairs, async (subset) =>
+    byId((await askJSON<{ items?: { id?: string; verdict?: string; reason?: string }[] }>(ask, PAIRS_SYSTEM, subset.map((p) => `=== item ${p.id} (${p.kind})\nSHORT: ${p.short}\nTEXT: ${p.body}`).join('\n\n'))).items));
   return pairs.map((p) => {
-    const got = r.items?.find((x) => String(x.id) === p.id);
-    const v = got?.verdict;
-    return { id: p.id, verdict: v === 'matches' || v === 'mismatch' || v === 'overstated' ? v : 'unsure', reason: got?.reason ?? 'the checker did not answer for this item' };
+    const a = got.get(p.id);
+    const v = a?.verdict;
+    return { id: p.id, verdict: v === 'matches' || v === 'mismatch' || v === 'overstated' ? v : 'unsure', reason: a?.reason ?? 'the checker did not answer for this item, twice' };
   });
 }
 
@@ -135,13 +167,16 @@ export interface Conflict { id: string; short_quote: string; full_quote: string;
 const VERSIONS_SYSTEM = `${COMMON}
 You get the short versions of a report that readers see first (intro, overview explanations, quick brief, summary lists) and the full report. Find every place where a short version states a fact that the full report contradicts: a different number, date, name, place, or a claim the full report says is unproven or false.
 Wording differences and omissions are fine. Only real contradictions count.
+Read each short version as a whole. A short version may open with a hook: a popular belief, a common assumption or a provocative line that its own next sentences go on to correct or qualify ("Christianity has one Bible. Everyone knows what is in it. But for the first 250 years, nobody agreed."). A hook that the same short version corrects is not a contradiction. It counts only if the short version leaves the reader believing it.
 For each, copy the exact words from the short version and the exact contradicting words from the full report.
 Set "status" to "checked" if you compared everything, or "unsure" if you could not.
 Return {"status":"checked|unsure","conflicts":[{"id":"<short piece id>","short_quote":"...","full_quote":"...","reason":"one short sentence"}]}`;
 
 export async function checkVersions(ask: AskModel, pieces: VersionPiece[], full: string): Promise<{ status: 'checked' | 'unsure'; conflicts: Conflict[] }> {
   const user = `SHORT VERSIONS:\n${pieces.map((p) => `--- ${p.id} (${p.label}):\n${p.text}`).join('\n\n')}\n\nFULL REPORT:\n"""${full}"""`;
-  const r = parse<{ status?: string; conflicts?: { id?: string; short_quote?: string; full_quote?: string; reason?: string }[] }>(await ask(VERSIONS_SYSTEM, user));
+  type Reply = { status?: string; conflicts?: { id?: string; short_quote?: string; full_quote?: string; reason?: string }[] };
+  let r = await askJSON<Reply>(ask, VERSIONS_SYSTEM, user);
+  if (r.status !== 'checked') r = await askJSON<Reply>(ask, VERSIONS_SYSTEM, user); // unsure: ask once more
   const conflicts = (r.conflicts ?? []).map((c) => {
     const piece = pieces.find((p) => p.id === String(c.id));
     const verified = !!piece && quoteFound(c.short_quote ?? '', piece.text) && quoteFound(c.full_quote ?? '', full);
@@ -150,18 +185,29 @@ export async function checkVersions(ask: AskModel, pieces: VersionPiece[], full:
   return { status: r.status === 'checked' ? 'checked' : 'unsure', conflicts };
 }
 
-// ── 4. Does the intro orient a new reader? ──────────────────────────────────
+// ── 4. Does the opening orient a new reader? ────────────────────────────────
 
 const INTRO_SYSTEM = `${COMMON}
-A new reader sees only this title and intro. From these alone, can they tell:
-what the subject is, who is involved, when it happened, where, and why it matters?
-For each, answer true only if the title or intro states it; quote the words. A question or a teaser that withholds the answer does not count.
-Return {"what":{"ok":true|false,"quote":"..."},"who":{...},"when":{...},"where":{...},"why":{...}}`;
+A new reader sees the title, the intro and the background section under it: the opening of the page. Judge the whole opening.
+Fail an item only if a reader genuinely cannot work it out from the opening:
+- what: what the subject is.
+- who: the main people, groups or institutions involved.
+- when: roughly when. A year, decade, century or era is enough, and a date inside a question still tells the reader when.
+- why: why it matters. Stakes, a controversy or an open question the opening sets up is enough; it need not say "this matters".
+- where: only if place matters to the subject. Set "needed" to false when the subject is not tied to a place.
+For each item that is ok, quote the words that show it, copied from the opening.
+Return {"what":{"ok":true|false,"quote":"..."},"who":{...},"when":{...},"why":{...},"where":{"needed":true|false,"ok":true|false,"quote":"..."}}`;
 
-export async function checkIntro(ask: AskModel, title: string, intro: string): Promise<{ missing: string[] }> {
-  const r = parse<Record<string, { ok?: boolean; quote?: string }>>(await ask(INTRO_SYSTEM, `TITLE: ${title}\n\nINTRO:\n${intro}`));
-  const text = `${title}\n${intro}`;
-  const missing = ['what', 'who', 'when', 'where', 'why'].filter((k) => !(r[k]?.ok === true && r[k]?.quote && quoteFound(r[k].quote!, text)));
+const INTRO_KEYS = ['what', 'who', 'when', 'where', 'why'] as const;
+
+export async function checkIntro(ask: AskModel, title: string, intro: string, background?: string | null): Promise<{ missing: string[] }> {
+  type Reply = Record<string, { ok?: boolean; quote?: string; needed?: boolean }>;
+  const user = `TITLE: ${title}\n\nINTRO:\n${intro}${background?.trim() ? `\n\nBACKGROUND:\n${background}` : ''}`;
+  let r = await askJSON<Reply>(ask, INTRO_SYSTEM, user);
+  if (INTRO_KEYS.some((k) => !r[k])) r = await askJSON<Reply>(ask, INTRO_SYSTEM, user); // skipped an item: ask once more
+  const text = `${title}\n${intro}\n${background ?? ''}`;
+  const shown = (k: string) => r[k]?.ok === true && !!r[k]?.quote && quoteFound(r[k].quote!, text, 3);
+  const missing = INTRO_KEYS.filter((k) => (k === 'where' && r.where?.needed === false ? false : !shown(k)));
   return { missing };
 }
 
@@ -177,29 +223,29 @@ A report has a topic. For each section, decide whether it is about that topic.
 Return {"items":[{"id":"...","verdict":"on_topic|off_topic|unsure","reason":"one short sentence"}]}`;
 
 export async function checkRelevance(ask: AskModel, topic: string, items: RelevanceItem[]): Promise<{ id: string; verdict: 'on_topic' | 'off_topic' | 'unsure'; reason: string }[]> {
-  const user = `TOPIC: ${topic}\n\n${items.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n')}`;
-  const r = parse<{ items?: { id?: string; verdict?: string; reason?: string }[] }>(await ask(RELEVANCE_SYSTEM, user));
+  const got = await answerAll(items, async (subset) =>
+    byId((await askJSON<{ items?: { id?: string; verdict?: string; reason?: string }[] }>(ask, RELEVANCE_SYSTEM, `TOPIC: ${topic}\n\n${subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n')}`)).items));
   return items.map((i) => {
-    const got = r.items?.find((x) => String(x.id) === i.id);
-    const v = got?.verdict;
-    return { id: i.id, verdict: v === 'on_topic' || v === 'off_topic' ? v : 'unsure', reason: got?.reason ?? 'the checker did not answer for this item' };
+    const a = got.get(i.id);
+    const v = a?.verdict;
+    return { id: i.id, verdict: v === 'on_topic' || v === 'off_topic' ? v : 'unsure', reason: a?.reason ?? 'the checker did not answer for this item, twice' };
   });
 }
 
 // ── 6. Uncited sentences: fact or interpretation? ───────────────────────────
 
 const UNCITED_SYSTEM = `${COMMON}
-Each sentence below appears in a report without a citation. Classify it:
-- "fact": it asserts something checkable about the world: a name, date, number, place, event, what a person or organisation did or said, what a document contains, or a scientific result. Any claim about what a living person did or said is a fact.
-- "interpretation": the author's reading, argument, framing, question or transition, which a reader can see is the author's view; or a restatement of something already cited nearby.
+Each sentence below appears in a report without a citation. Only claims that matter need a citation, not every sentence. Classify it:
+- "needs_citation": a specific claim a reader would rely on and could check: a particular name, date, number, place, event or quotation, what a named person or organisation did or said, what a document contains, or a scientific result. Any claim about what a living person did or said. Only if no nearby citation already covers it.
+- "fine": a general summary or topic sentence that previews what cited sentences then show; framing, transitions or questions; the author's own reasoning, judgment or reading; widely known background; or a restatement of something cited nearby.
 - "unsure".
-Return {"items":[{"id":"...","kind":"fact|interpretation|unsure"}]}`;
+Return {"items":[{"id":"...","kind":"needs_citation|fine|unsure"}]}`;
 
 export async function classifyUncited(ask: AskModel, items: { id: string; sentence: string; context: string }[]): Promise<{ id: string; kind: 'fact' | 'interpretation' | 'unsure' }[]> {
-  const user = items.map((i) => `=== ${i.id}\nSENTENCE: ${i.sentence}\nCONTEXT: ${i.context}`).join('\n\n');
-  const r = parse<{ items?: { id?: string; kind?: string }[] }>(await ask(UNCITED_SYSTEM, user));
+  const got = await answerAll(items, async (subset) =>
+    byId((await askJSON<{ items?: { id?: string; kind?: string }[] }>(ask, UNCITED_SYSTEM, subset.map((i) => `=== ${i.id}\nSENTENCE: ${i.sentence}\nCONTEXT: ${i.context}`).join('\n\n'))).items));
   return items.map((i) => {
-    const k = r.items?.find((x) => String(x.id) === i.id)?.kind;
-    return { id: i.id, kind: k === 'fact' || k === 'interpretation' ? k : 'unsure' };
+    const k = got.get(i.id)?.kind;
+    return { id: i.id, kind: k === 'needs_citation' ? 'fact' : k === 'fine' ? 'interpretation' : 'unsure' };
   });
 }

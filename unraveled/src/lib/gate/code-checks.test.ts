@@ -91,6 +91,32 @@ describe('gate code checks: real bugs that reached the live site', () => {
     expect(checksFor(withLayer(text))).toContain('leaked_notes');
   });
 
+  // Repair instructions the Dec 22 bulk auto-fix (scripts/apply-all-fixes.mts, "triage-apply")
+  // pasted into the prose instead of carrying out. Review flags F06, F30, F37. The leaked-notes
+  // check caught none of them in the 24 Dec run.
+  it.each([
+    ['F06 Star People: "Change the year in reference [20]"', 'Wright describes Hopi kachinas,[28] and Change the year in reference [20] to 2003 for the edition titled Zulu Shaman. Neither work independently verifies ancient contact.[3]'],
+    ['Star People: "Correct the title in [10] to"', 'Genomic studies show that Correct the title in [10] to "The nature of Neanderthal introgression revealed by 27,566 Icelandic genomes" and the title in [29] to "Genetic history of an archaic hominin group".[10]'],
+    ['F30 Seat of the Soul: "Remove the unrelated URL from [19]"', "Genesis 32:30 describes Jacob seeing God 'face to face' [9]; Remove the unrelated URL from [19] and retain the bibliographic reference to Elkin's book.. This is confirmation bias.[2]"],
+    ['Seat of the Soul: "In [22], replace"', "DMT produces a recognizable family of experiences, and In [22], replace 'Andrew Newberg (ed.)' with 'Rhawn Joseph (ed.).'. The pineal is not the required explanation.[15]"],
+    ['Seat of the Soul: "Keep the sentence. In reference [2], remove the mismatched DOI"', "Keep the sentence. In reference [2], remove the mismatched DOI and identify Articles 31-32 of Les Passions de l'ame as the relevant passage. Descartes had an anatomical reason.[2]"],
+    ['Seat of the Soul: "Correct the existing reference [26] to"', "The conspiracy claim is not supported by the evidence, but Correct the existing reference [26] to: 'Chlubek D, Sikora M (2020). Fluoride and Pineal Gland.'[1]"],
+    ['Rome: "Delete the sentence and its citation marker."', "Delete the sentence and its citation marker. Ptolemy's Geography was largely unknown in the medieval Latin West.[1]"],
+    ['Rome: "Correct the title in reference [13]"', 'The title became a regular papal honorific only in the Renaissance. Correct the title in reference [13] to Early Christian and Byzantine Architecture. These are not metaphors.[1]'],
+    ['Rome: "Relabel reference [15]"', 'Relabel reference [15] as the linked article, "Geography (Ptolemy)," and remove the attribution to Claudius Ptolemy and the date 150 from the reference entry.[1]'],
+    ['Rome: "Delete the sentence ... Keep the description"', 'Gregory\'s letter documents an instruction to adapt pagan temples [6]. Delete the sentence "The institution was self-conscious about this succession." and the sentence beginning "The papacy did not stumble." Keep the description of Gelasius\'s letter.[1]'],
+    ['Rome: "Correct reference [12] to"', 'Forged documents, including the Donation of Constantine, Correct reference [12] to Klaus Zechiel-Eckes (2001), "Ein Blick in Pseudoisidors Werkstatt," Francia 28(1), 37-90. The forgeries were used.[1]'],
+    ['Enoch: "Delete the iconography clause and end the sentence after"', 'Its 81-book canon includes 1 Enoch as Henok, Delete the iconography clause and end the sentence after "Henok.". The exclusion was specific.[1]'],
+  ])('%s', (_name, text) => {
+    expect(checksFor(withLayer(text))).toContain('leaked_notes');
+  });
+
+  it('F37 Enoch: a replacement spliced into the middle of a sentence is blocked', () => {
+    const r = clean();
+    r.synthesized_output.advocate_case = 'The case for the historical significance of 1 Enoch and Four lines of evidence show how widely Enochic writings circulated and how differently their authority was judged. that together demand explanation.[1]';
+    expect(checksFor(r)).toContain('cut_off');
+  });
+
   it.each([
     ['Templars: "our ancient narratives" (Hopi)', 'Hopi', 'From the Hopi perspective, our ancient narratives and cultural practices are rooted in this land.[1]'],
     ['Templars: "We, the Templars"', 'Templar', 'We, the Templars, were a monastic-military order, and our Rule shaped everything we did.[1]'],
@@ -186,6 +212,15 @@ describe('gate code checks: text that must NOT be blocked', () => {
     expect(codeChecks(withCulture(culture, text)).blockers).toEqual([]);
   });
 
+  it.each([
+    ['Tartaria: correction sheets told subscribers to "cut out and replace"', 'The editors mailed correction sheets instructing subscribers to cut out and replace the Beria entry with an article on the Bering Sea.[1]'],
+    ['Seat of the Soul: spirits "replace the initiate\'s internal organs"', "In one Arrernte account, the Iruntarinia replace the initiate's internal organs and implant sacred stones.[1]"],
+    ['Ainu: spirits "remove their fur coats"', 'They remove their fur coats and return home to the world of the gods.[1]'],
+    ['Sitchin: "would replace empirical falsification"', "Schism dynamics among interpreters would replace empirical falsification as the movement's regulatory mechanism.[1]"],
+  ])('ordinary prose with repair verbs: %s', (_name, text) => {
+    expect(codeChecks(withLayer(text)).blockers).toEqual([]);
+  });
+
   it('"language model" as the subject of a report', () => {
     expect(codeChecks(withLayer('By 2023, large language model output made up a measurable share of new web text.[1]')).blockers).toEqual([]);
   });
@@ -201,6 +236,16 @@ describe('gate text helpers', () => {
   });
   it('ends a sentence after a year (bug: "1956.[1] Gottlieb" was one sentence, hiding an uncited claim)', () => {
     expect(sentences('It ran in 1956.[1] Gottlieb destroyed the files in January 1973. That is the story.')).toEqual(['It ran in 1956.[1]', 'Gottlieb destroyed the files in January 1973.', 'That is the story.']);
+  });
+  it('F09 Vatican: "Br." and "Fr." do not end a sentence (the checker was given half a claim)', () => {
+    const t = "Fr. Funes's 2008 statement in L'Osservatore Romano [3] and the 2014 book coauthored by Br. Guy Consolmagno and Fr. Paul Mueller [4] are primary sources, not leaks. What they represent is open discussion.";
+    expect(sentences(t)).toEqual([
+      "Fr. Funes's 2008 statement in L'Osservatore Romano [3] and the 2014 book coauthored by Br. Guy Consolmagno and Fr. Paul Mueller [4] are primary sources, not leaks.",
+      'What they represent is open discussion.',
+    ]);
+  });
+  it('other titles do not end a sentence', () => {
+    expect(sentences('Sen. Church led it. Gov. Brown, Rep. Ryan, Msgr. Ruiz, Capt. Ruppelt, Lt. Col. Corso and Sr. Lucia testified. Done.')).toHaveLength(3);
   });
   it('reads citation forms', () => {
     expect(citations('a [1] b [2, 3] c [4-6] d [7][8]')).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);

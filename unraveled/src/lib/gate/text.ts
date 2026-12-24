@@ -4,6 +4,9 @@ const ABBREV = new Set([
   'u.s', 'u.k', 'u.n', 'dr', 'mr', 'mrs', 'ms', 'st', 'mt', 'ft', 'vs', 'etc', 'al', 'cf', 'ca', 'c', 'e.g', 'i.e',
   'no', 'nos', 'vol', 'vols', 'pp', 'p', 'ch', 'fig', 'ed', 'eds', 'jr', 'sr', 'gen', 'col', 'lt', 'sgt', 'rev', 'prof',
   'inc', 'ltd', 'co', 'corp', 'dept', 'univ', 'approx', 'est', 'b', 'd', 'fl', 'r', 'a.d', 'b.c', 'b.c.e', 'c.e', 'n.d',
+  // Titles (bug F09: "Br. Guy Consolmagno" cut a claim in half)
+  'br', 'fr', 'bro', 'bros', 'msgr', 'mgr', 'bp', 'abp', 'card', 'ven', 'bl', 'revd', 'sen', 'rep', 'reps', 'gov', 'pres',
+  'hon', 'amb', 'capt', 'cpt', 'maj', 'cmdr', 'cdr', 'adm', 'brig', 'cpl', 'pvt', 'esq', 'mme', 'mlle', 'messrs', 'sts', 'rt',
 ]);
 
 /** True when the word before a period is an abbreviation or an initial, so the period does not end a sentence. */
@@ -58,3 +61,20 @@ export function clip(t: string, n = 160): string {
   const s = t.replace(/\s+/g, ' ').trim();
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
+
+/**
+ * An editor's instruction rather than reader text: "Correct the title in reference [13] to…",
+ * "Delete the sentence and its citation marker.", "In [22], replace X with Y". The Dec 22
+ * bulk auto-fix pasted fixes like these into the prose instead of carrying them out.
+ * Capitalised imperative verbs only, so ordinary prose ("cut out and replace the entry") passes.
+ */
+export const REPAIR_INSTRUCTION = new RegExp([
+  String.raw`\b(?:Delete|Remove|Correct|Change|Replace|Relabel|Retain|Insert|Rewrite|Revise|Amend|Update|Restore|Reword|Rephrase)\b(?: the| this| that| its)?(?: existing)? (?:sentence|clause|citation|title|year|date|URL|link|DOI|reference|attribution|entry|author|iconography clause|opening sentence|unrelated URL)\b`,
+  String.raw`\b(?:Correct|Change|Replace|Relabel|Update|Fix|Amend) reference \[\d+\]`,
+  String.raw`\bIn (?:reference )?\[\d+\], (?:replace|remove|change|correct|delete|identify)\b`,
+  String.raw`\b(?:title|year|date|author|URL|DOI) in (?:reference )?\[\d+\] to\b`,
+  String.raw`\bend the sentence (?:after|at|with)\b`,
+  String.raw`(?:^|[.!?]\s+)Keep the (?:sentence|text|clause|description)\b`,
+  String.raw`\bretain the bibliographic reference\b`,
+  String.raw`\bits citation marker\b`,
+].join('|'));

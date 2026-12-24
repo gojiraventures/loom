@@ -43,7 +43,7 @@ function scripted(over: Partial<Record<'support' | 'pairs' | 'versions' | 'intro
     prompts.push(system + user);
     const ids = (re: RegExp) => [...user.matchAll(re)].map((m) => m[1]);
     const kind = system.includes('one cited source') ? 'support' : system.includes('heading, a pull quote') ? 'pairs' : system.includes('short versions') ? 'versions'
-      : system.includes('new reader sees only') ? 'intro' : system.includes('report has a topic') ? 'relevance' : 'uncited';
+      : system.includes('new reader sees') ? 'intro' : system.includes('report has a topic') ? 'relevance' : 'uncited';
     if (over[kind]) return JSON.stringify(over[kind]!(user));
     switch (kind) {
       case 'support': return JSON.stringify({ identity: 'match', claims: ids(/--- claim (\d+):/g).map((id) => ({ id, verdict: 'supported', quote: 'Funding for Subproject 68 at the Allan Memorial Institute began in 1957' })) });
@@ -51,7 +51,7 @@ function scripted(over: Partial<Record<'support' | 'pairs' | 'versions' | 'intro
       case 'versions': return JSON.stringify({ status: 'checked', conflicts: [] });
       case 'intro': return JSON.stringify(Object.fromEntries(['what', 'who', 'when', 'where', 'why'].map((k) => [k, { ok: true, quote: 'the CIA began MKUltra, a secret program' }])));
       case 'relevance': return JSON.stringify({ items: ids(/=== (\S+) \(/g).map((id) => ({ id, verdict: 'on_topic' })) });
-      default: return JSON.stringify({ items: ids(/=== (u\d+)/g).map((id) => ({ id, kind: 'interpretation' })) });
+      default: return JSON.stringify({ items: ids(/=== (u\d+)/g).map((id) => ({ id, kind: 'fine' })) });
     }
   }) as AskModel & { prompts: string[] };
   ask.prompts = prompts;
@@ -154,14 +154,99 @@ describe('publishing gate: what the checker finds', () => {
   it('an uncited factual sentence is blocked; interpretation is not', async () => {
     const r = report();
     r.synthesized_output.jaw_drop_layers[0].content = 'Cameron described psychic driving in a journal in 1956.[1] Gottlieb destroyed the files in January 1973. That silence is the story.';
-    const ask = scripted({ uncited: (u) => ({ items: [...u.matchAll(/=== (u\d+)\nSENTENCE: ([^\n]*)/g)].map((m) => ({ id: m[1], kind: /1973/.test(m[2]) ? 'fact' : 'interpretation' })) }) });
+    const ask = scripted({ uncited: (u) => ({ items: [...u.matchAll(/=== (u\d+)\nSENTENCE: ([^\n]*)/g)].map((m) => ({ id: m[1], kind: /1973/.test(m[2]) ? 'needs_citation' : 'fine' })) }) });
     const res = await run(r, ask);
     expect(res.blockers.filter((b) => b.check === 'uncited_fact').map((b) => b.excerpt)).toEqual(['Gottlieb destroyed the files in January 1973.']);
   });
 
-  it('an intro that does not say when or where is blocked', async () => {
-    const ask = scripted({ intro: () => ({ what: { ok: true, quote: 'the CIA began MKUltra' }, who: { ok: true, quote: 'the CIA began MKUltra' }, when: { ok: false }, where: { ok: false }, why: { ok: true, quote: 'the CIA began MKUltra' } }) });
-    expect((await run(report(), ask)).blockers.find((b) => b.check === 'unclear_intro')?.reason).toMatch(/when, where/);
+  it('an intro that does not say when, or where when place matters, is blocked', async () => {
+    const ask = scripted({ intro: () => ({ what: { ok: true, quote: 'the CIA began MKUltra' }, who: { ok: true, quote: 'the CIA began MKUltra' }, when: { ok: false }, where: { needed: true, ok: false }, why: { ok: true, quote: 'the CIA began MKUltra' } }) });
+    expect((await run(report(), ask)).blockers.find((b) => b.check === 'unclear_intro')?.reason).toMatch(/when.*where/);
+  });
+
+  it('"where" is required only when place matters', async () => {
+    const ok = { ok: true, quote: 'the CIA began MKUltra' };
+    const ask = scripted({ intro: () => ({ what: ok, who: ok, when: ok, why: ok, where: { needed: false, ok: false } }) });
+    expect(await checks(run(report(), ask))).not.toContain('unclear_intro');
+  });
+
+  it('I2 Philadelphia: "1943" inside the opening question counts as when (short quotes are fine)', async () => {
+    const r = report();
+    r.overview_summary = 'Did the U.S. Navy really make a warship invisible in 1943? ' + INTRO;
+    const ok = { ok: true, quote: 'the CIA began MKUltra' };
+    const ask = scripted({ intro: () => ({ what: ok, who: ok, why: ok, where: ok, when: { ok: true, quote: '1943' } }) });
+    expect(await checks(run(r, ask))).not.toContain('unclear_intro');
+  });
+
+  it('I4 Sitchin: the intro check sees the background section shown under the intro', async () => {
+    const r = report();
+    r.origin_context = 'In 1976 he published The 12th Planet. BACKGROUND_SENTINEL';
+    const ask = scripted();
+    await run(r, ask);
+    expect(ask.prompts.find((p) => p.includes('new reader sees'))).toContain('BACKGROUND_SENTINEL');
+  });
+});
+
+describe('publishing gate: rules from the 24 Dec review of 50 flags', () => {
+  it('F01 Christianity: the version check is told a hook the next lines correct is not a contradiction', async () => {
+    const ask = scripted();
+    await run(report(), ask);
+    expect(ask.prompts.find((p) => p.includes('short versions'))).toMatch(/hook/i);
+  });
+
+  it('F06 Sky beings: the citation check asks only about claims that matter, with the whole paragraph as context', async () => {
+    const r = report();
+    r.synthesized_output.executive_summary = 'Sky-being narratives from different traditions feature motifs such as descent from the sky and unusual offspring. These motifs do not always occur together. Nunn and Reid present stories from 21 locations.[1]';
+    const ask = scripted();
+    await run(r, ask);
+    const p = ask.prompts.find((x) => x.includes('without a citation'))!;
+    expect(p).toMatch(/claims? that matters?/i);
+    expect(p).toContain('Nunn and Reid present stories from 21 locations');
+  });
+
+  it('F09 Vatican: each source is checked against the words its marker is attached to', async () => {
+    const r = report();
+    r.synthesized_output.sources.push({ title: 'Brother Astronomer', author: 'Consolmagno', year: 2014, source_type: 'book', url: 'https://example.org/b', credibility_tier: 2 } as never);
+    r.synthesized_output.jaw_drop_layers[0].content = "Fr. Funes's 2008 statement in L'Osservatore Romano [1] and the 2014 book coauthored by Br. Guy Consolmagno and Fr. Paul Mueller [2] are primary sources, not leaks.";
+    const ask = scripted();
+    await run(r, ask, async (url) => ({ url, status: 200, verdict: 'ok', text: url.endsWith('/b') ? 'Brother Astronomer by Guy Consolmagno. '.repeat(30) : SOURCE_PAGE, title: url.endsWith('/b') ? 'Brother Astronomer' : 'Subproject 68', via: 'direct' }));
+    const p1 = ask.prompts.find((p) => p.includes('CITED SOURCE [1]') && p.includes('Funes'))!;
+    expect(p1).toMatch(/PART CITED TO THIS SOURCE: Fr\. Funes's 2008 statement in L'Osservatore Romano\n/);
+    expect(p1).toContain('Br. Guy Consolmagno and Fr. Paul Mueller'); // the whole sentence is still shown
+    const p2 = ask.prompts.find((p) => p.includes('CITED SOURCE [2]') && p.includes('Funes'))!;
+    expect(p2).toMatch(/PART CITED TO THIS SOURCE: and the 2014 book coauthored by Br\. Guy Consolmagno and Fr\. Paul Mueller are primary sources, not leaks\./);
+  });
+
+  it('F10 Giza: passages are whole sentences with the sentences around them', () => {
+    const filler = Array.from({ length: 60 }, (_, i) => `Filler sentence number ${i} about stone blocks and survey teams.`).join(' ');
+    const doc = `${filler} Here we report the discovery of a large void above the Grand Gallery using three muon detection technologies. The void's structure and function remain unknown and need further study. ${filler}`;
+    const [p] = selectPassages(doc, 'Three detector technologies confirm the void measurement; they do not confirm the interpretation.');
+    expect(p.text).toMatch(/^[A-Z]/);
+    expect(p.text).toMatch(/[.!?]$/);
+    expect(p.text).toContain('remain unknown and need further study.');
+  });
+
+  it('a checker that skips an item is asked again before anything fails', async () => {
+    let calls = 0;
+    const ask = scripted({ pairs: (u) => { calls++; const ids = [...u.matchAll(/=== item (\S+) \(/g)].map((m) => m[1]); return { items: (calls === 1 ? ids.slice(1) : ids).map((id) => ({ id, verdict: 'matches' })) }; } });
+    const res = await run(report(), ask);
+    expect(calls).toBe(2);
+    expect(res.blockers).toEqual([]);
+  });
+
+  it('a reply that is not JSON is retried before anything fails', async () => {
+    let calls = 0;
+    const base = scripted();
+    const ask = (async (system: string, user: string) => (system.includes('report has a topic') && ++calls === 1 ? 'sorry, no' : base(system, user))) as AskModel;
+    const res = await run(report(), ask);
+    expect(calls).toBe(2);
+    expect(res.blockers).toEqual([]);
+  });
+
+  it('a checker that still does not answer after the rerun blocks, with a plain reason', async () => {
+    const ask = scripted({ relevance: () => ({ items: [] }) });
+    const res = await run(report(), ask);
+    expect(res.blockers.some((b) => b.check === 'check_could_not_run' && /did not answer/.test(b.reason))).toBe(true);
   });
 });
 

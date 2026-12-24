@@ -68,8 +68,12 @@ async function repairAll() {
   return { ok: true, repaired_fields: total, articles: results };
 }
 
+/** Off for good: see src/lib/gate/tools-off.test.ts. Repairs go through the publishing gate. */
+const DISABLED = 'Disabled on 24 Dec 2026: automated flag fixes pasted editor instructions into live reports. Repairs now go through the publishing gate.';
+
 async function handle(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (DISABLED) return NextResponse.json({ error: DISABLED }, { status: 410 });
   if (await switchOn('content_freeze')) return NextResponse.json({ ok: true, skipped: PAUSED_MESSAGES.content_freeze }, { status: 423 });
   const sp = new URL(req.url).searchParams;
   // ?repair=1 strips leaked editor commentary from content (pure regex, no model calls).

@@ -3,13 +3,14 @@
  * No network, no model. Each finding is a blocker unless listed as a note.
  */
 import { readerFields, type Field } from './fields';
-import { citations, clip, isAbbreviation, normalize, sentences, withoutQuotes, wordCount } from './text';
+import { citations, clip, isAbbreviation, normalize, REPAIR_INSTRUCTION, sentences, withoutQuotes, wordCount } from './text';
 import type { GateIssue, ReportRow } from './types';
 
 // ── Patterns ────────────────────────────────────────────────────────────────
 
 /** Editor-model chatter, AI self-talk, internal numbers and process talk. */
 const LEAKS: [RegExp, string][] = [
+  [REPAIR_INSTRUCTION, 'an editor\'s repair instruction pasted into the text'],
   [/\bcorrections?\s+(?:\d+\s+)?(?:is|are|has|have|was|were)\s+already\b|\bcorrection\s+\d+\b|\bcorrection (?:requested|doesn'?t apply|does not apply)\b/i, 'an editor\'s note about corrections'],
   [/\b(?:the )?(?:current )?(?:text|field) already (?:reads|says|contains)\b|\bno change (?:is )?needed\b|\blooking at the corrections\b/i, 'an editor\'s note about the edit'],
   [/\bas an AI\b|\b(?:an?|the) AI (?:research )?(?:tool|model|system|assistant) (?:was|that|has|had|refused|declined|reported|found)\b|\b(?:as|I am) an? (?:large )?language model\b|\bI (?:cannot|can't|am unable to|apologi[sz]e|did not apply)\b/i, 'the AI talking about itself'],

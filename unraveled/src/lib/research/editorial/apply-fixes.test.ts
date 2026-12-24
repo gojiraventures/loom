@@ -69,3 +69,17 @@ it('matches excerpts whitespace-tolerantly', () => {
   expect(r.applied).toEqual(['w']);
   expect(s.executive_summary).toContain('first American aloft');
 });
+
+it('refuses a "fix" that is an instruction, not replacement text (Dec 22: pasted into 4 live reports)', () => {
+  const s = synth();
+  const before = s.advocate_case;
+  const er = { flags: [{ id: 'qa18', status: 'pending' }, { id: 'qa19', status: 'pending' }] };
+  const r = applyTriagedFixes(s, er, [
+    { id: 'qa18', section: 'advocate_case', verdict: 'apply', excerpt: 'through the 1950s', triaged_fix: 'Correct reference [12] to Klaus Zechiel-Eckes (2001), Francia 28(1), 37-90.' },
+    { id: 'qa19', section: 'advocate_case', verdict: 'apply', excerpt: 'mixed results', triaged_fix: 'Delete the iconography clause and end the sentence after "Henok."' },
+  ]);
+  expect(r.applied).toEqual([]);
+  expect(r.unmatched.join(' ')).toMatch(/instruction/);
+  expect(s.advocate_case).toBe(before);
+  expect(er.flags.every((f) => f.status === 'pending')).toBe(true);
+});

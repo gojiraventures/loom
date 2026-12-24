@@ -15,6 +15,12 @@ import { applyTriagedFixes } from '../src/lib/research/editorial/apply-fixes';
 const dir = process.argv[2];
 const APPLY = process.argv.includes('--apply');
 if (!dir || dir.startsWith('--')) { console.error('usage: apply-all-fixes.mts <triagedir> [--apply]'); process.exit(1); }
+// DISABLED_SINCE_2026_12_24: this splice pasted editor instructions ("Correct reference [12] to…")
+// into four live reports on Dec 22. Repairs go through the publishing gate. Dry runs still work.
+if (process.argv.includes('--apply')) {
+  console.error('Refused: --apply is disabled. Automated fixes pasted editor instructions into live reports on Dec 22; repairs now go through the publishing gate.');
+  process.exit(1);
+}
 const sb = createServerSupabaseClient();
 
 async function main() {
