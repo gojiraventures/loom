@@ -371,7 +371,7 @@ export function ConvergenceMap({ narratives }: { narratives: VizNarrative[] }) {
             ))}
           </div>
           <span className="font-mono text-[11px] text-text-secondary">
-            {visibleCount} narrative{visibleCount !== 1 ? 's' : ''} visible
+            {visibleCount} of {narratives.length} marker{narratives.length !== 1 ? 's' : ''} shown
           </span>
         </div>
       </div>

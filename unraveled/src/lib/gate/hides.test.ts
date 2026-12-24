@@ -202,3 +202,15 @@ describe('round 4 (24 Dec)', () => {
     expect(Object.keys(out.synthesized_output.how_cultures_describe)[0]).toBe('Zulu');
   });
 });
+
+describe('permanent check: a removed finding takes its linking lines with it (24 Dec)', () => {
+  it('Tartaria: hiding finding 2 drops the connectors into and out of it', () => {
+    const r = row();
+    r.synthesized_output.jaw_drop_layers = ['Maps', 'Aboriginal memory', 'Mongols'].map((t, i) => ({ level: i, title: t, content: `${t}.[1]`, evidence_hook: 'Hook.' }));
+    r.finding_connectors = ['So the maps fail the theory. But real ancient memory is far stranger.', 'That finding redefines what oral traditions can preserve.'];
+    r.overview_findings = ['A', 'B', 'C'];
+    const out = applyEdits(r, [{ kind: 'hide_finding', index: 1 }]);
+    expect(out.finding_connectors).toEqual(['', '']);
+    expect(out.synthesized_output.jaw_drop_layers.map((l) => l.title)).toEqual(['Maps', 'Mongols']);
+  });
+});

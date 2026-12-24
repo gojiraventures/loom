@@ -192,7 +192,7 @@ describe('gate code checks: real bugs that reached the live site', () => {
     expect(page.indexOf('id="quick-brief"')).toBeGreaterThan(deep);
     expect(page.indexOf('id="quick-brief"')).toBeLessThan(page.indexOf('id="the-evidence"'));
     expect(page.indexOf('Entities In This Report')).toBeGreaterThan(page.indexOf('id="sources"'));
-    expect(page).toMatch(/const shown = applyHides\(/);
+    expect(page).toMatch(/shown = applyHides\(/);
     expect(page).toMatch(/re-checking every source in this report/);
     expect(readFileSync('src/components/topic/SignupCTA.tsx', 'utf8')).not.toMatch(/credibility rating/);
     // Round 4 (24 Dec): no account pitch, one primary button to the full research; culture entries are paraphrases.

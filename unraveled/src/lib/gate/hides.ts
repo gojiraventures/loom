@@ -23,6 +23,12 @@ export interface Hide {
   reason: string;
 }
 
+/** Same filter as the overview (TopFindings): these findings are never shown there. */
+function isMetaToolFinding(l: { title?: string; evidence_hook?: string }): boolean {
+  const n = `${l.title ?? ''} ${l.evidence_hook ?? ''}`.toLowerCase();
+  return ['research tool', 'automated research', 'refused the assignment', 'formal refusal', 'mythology cluster'].some((s) => n.includes(s));
+}
+
 /** A tradition's name without its bracketed detail, for matching across lists. */
 export const baseName = (t: string) => t.replace(/\s*\(.*\)\s*$/, '').trim().toLowerCase();
 
@@ -245,6 +251,19 @@ export function applyEdits(r: ReportRow, edits: Edit[]): ReportRow {
     }
   }
   if (goneFindings.size) {
+    // Permanent check (24 Dec): the overview's linking lines into and out of a removed
+    // finding go too. Connector n sits after the n-th overview finding.
+    const top = o().jaw_drop_layers.map((l, i) => ({ l, i })).filter(({ l }) => !isMetaToolFinding(l)).slice(0, 3).map(({ i }) => i);
+    if (c.finding_connectors) {
+      const conn = [...c.finding_connectors];
+      for (const gi of goneFindings) {
+        const p = top.indexOf(gi);
+        if (p < 0) continue;
+        if (p > 0 && conn[p - 1] != null) conn[p - 1] = '';
+        if (conn[p] != null) conn[p] = '';
+      }
+      c.finding_connectors = conn;
+    }
     o().jaw_drop_layers = o().jaw_drop_layers.filter((_, i) => !goneFindings.has(i));
     if (c.overview_findings) c.overview_findings = c.overview_findings.filter((_, i) => !goneFindings.has(i));
   }

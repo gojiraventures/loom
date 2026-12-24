@@ -9,7 +9,7 @@ import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
 import { applyEdits, applyHides, baseName, hiddenCultureBases } from '@/lib/gate/hides';
 import { Prose } from '@/components/topic/Prose';
-import { previewPlan } from '@/lib/gate/preview-hides';
+import { readerPlan } from '@/lib/gate/reader-plan';
 import type { ReportRow } from '@/lib/gate/types';
 import { slugToTopic, getTopicEntities } from '@/lib/topics';
 import { FLOOD_NARRATIVES } from '@/lib/viz/topics/flood';
@@ -180,9 +180,16 @@ export default async function TopicPage({
   // Safe removals: hide, never delete. The page renders a filtered copy, so a
   // hidden section leaves no gap. Only a local preview supplies hides for now.
   // Always rendered through applyHides: it also strips raw markdown and scores.
-  const plan = await previewPlan(slug, preview);
+  const plan = await readerPlan(dossier.id, slug, preview);
   const stored = { ...(storedMeta ?? {}), id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: storedOutput } as unknown as ReportRow;
-  const shown = applyHides(plan.edits.length ? applyEdits(stored, plan.edits) : stored, plan.hides);
+  let shown: ReportRow;
+  try {
+    shown = applyHides(plan.edits.length ? applyEdits(stored, plan.edits) : stored, plan.hides);
+  } catch (err) {
+    // A plan that no longer fits the stored report is ignored, never half-applied.
+    console.error(`[topic] reader plan for ${slug} could not be applied:`, err);
+    shown = applyHides(stored, []);
+  }
   const output = shown.synthesized_output;
   const hiddenBases = hiddenCultureBases(plan.hides);
   const entities = allEntities.filter((e) => !plan.hideEntities.includes(e.slug));
@@ -194,7 +201,8 @@ export default async function TopicPage({
   const heroImage = placement.hero;
   const galleryImages = [placement.inline1, placement.inline2, placement.inline3, ...placement.gallery]
     .filter((i) => i !== null);
-  const audioUrl = dossierMeta?.audio_url ?? null;
+  // Audio is hidden when the report's text has changed, until it is re-recorded (24 Dec).
+  const audioUrl = plan.hideAudio ? null : (dossierMeta?.audio_url ?? null);
   const quickBrief = (dossierMeta?.quick_brief as string | null) ?? null;
   const drivingQuestion = (dossierMeta?.driving_question as string | null) ?? null;
   const publishedAt = (dossierMeta?.published_at as string | null) ?? null;
@@ -286,7 +294,8 @@ export default async function TopicPage({
   const vizNarratives = mapEnabled || timelineEnabled
     ? (FLOOD_SLUGS.has(slug)
       // Hand-curated map data: a culture whose entry is hidden leaves the map and timeline too.
-      ? FLOOD_NARRATIVES.filter((n) => !hiddenBases.has(baseName(n.tradition)) && (/Record$/.test(n.tradition) || shownCultureBases.some((b) => baseName(n.tradition) === b || baseName(n.tradition).split("/").includes(b))))
+      // Only markers whose date was checked against a readable source (24 Dec), for traditions shown on the page.
+      ? FLOOD_NARRATIVES.filter((n) => n.verified && !hiddenBases.has(baseName(n.tradition)) && (/Record$/.test(n.tradition) || shownCultureBases.some((b) => baseName(n.tradition) === b || baseName(n.tradition).split("/").includes(b))))
       : synthesisToVizNarratives(output))
     : [];
 
@@ -295,7 +304,7 @@ export default async function TopicPage({
   const gridTraditions = new Set(output.shared_elements_matrix.flatMap((e) => Object.entries(e.traditions ?? {}).filter(([, v]) => v).map(([t]) => t)));
   const showGrid = output.shared_elements_matrix.length > 0 && gridTraditions.size >= MIN_GRID_TRADITIONS;
 
-  const mapTraditions = new Set(vizNarratives.map((n) => n.tradition).filter((t) => !/Record$/.test(t))).size;
+  const mapMarkers = vizNarratives.length;
 
   // ── Table of Contents ──────────────────────────────────────────────────────
   const tocSections: TocSection[] = [
@@ -517,7 +526,7 @@ export default async function TopicPage({
               Watch the Narratives Light Up Across the Globe
             </h2>
             <p className="text-sm text-text-secondary leading-relaxed max-w-2xl mb-6">
-              Each marker is a tradition described on this page{mapTraditions ? ` (${mapTraditions} shown)` : ''}, placed where it was recorded. Drag the time scrubber to see when each was first documented. Click any marker for its source.
+              {mapMarkers} marker{mapMarkers === 1 ? '' : 's'}: traditions described on this page and dated geological events, each placed where it was recorded. Drag the time scrubber to see when each was documented. Click any marker for its source.
             </p>
           </div>
           <div className="max-w-5xl mx-auto px-6 pb-12">

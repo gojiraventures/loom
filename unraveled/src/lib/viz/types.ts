@@ -11,4 +11,6 @@ export interface VizNarrative {
   source: string;
   radius?: number;
   spread?: { to: string; year: number }[];
+  /** Date and description checked against a readable source (24 Dec). Only verified markers are shown on flood pages. */
+  verified?: { source: string; url: string };
 }

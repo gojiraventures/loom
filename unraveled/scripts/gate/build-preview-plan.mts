@@ -10,6 +10,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { codeChecks } from '../../src/lib/gate/code-checks';
 import { applyEdits, applyHides, planHides, visibleWords, type Edit, type Hide } from '../../src/lib/gate/hides';
+import { readerFields } from '../../src/lib/gate/fields';
+import { sweepRemoved, type Place, type Removal } from '../../src/lib/gate/sweep';
+import { FLOOD_NARRATIVES } from '../../src/lib/viz/topics/flood';
 import type { GateResult, ReportRow } from '../../src/lib/gate/types';
 
 const run = JSON.parse(readFileSync(process.argv[2], 'utf8')) as { results: GateResult[] };
@@ -20,6 +23,14 @@ const round4 = JSON.parse(readFileSync('.gate/round4-edits.json', 'utf8')) as Re
 const links = (JSON.parse(readFileSync('.gate/links-verified.json', 'utf8')) as { slug: string; n: number; title: string; author?: string; year?: number; url: string; ok: boolean }[]).filter((l) => l.ok);
 
 const FLOOD = 'the-great-flood-cross-civilizational-evidence';
+const extras = JSON.parse(readFileSync('.gate/extras.json', 'utf8')) as { dossiers: { slug: string; audio_url: string | null; audio_script: string | null; summary: string | null; topic: string }[]; pieces: { id: string; topic: string; platform: string; status: string; text_content: string }[] };
+
+// Claims removed this round, searched for everywhere a reader or listener could still meet them (Mike, 24 Dec).
+const CLAIM_PATTERNS: Record<string, RegExp[]> = {
+  'mkultra-institutional-psychiatry-documentary-record': [/16,000 pages/i, /20,000 pages/i, /simultaneously (conducting|leading)/i, /secretly billing/i, /sitting president/i, /clerical error/i, /synthesi[sz]es MKUltra/i, /reshaped American psychiatry/i, /World Psychiatric Association/i, /records clerk/i, /wrong warehouse/i, /1977 FOIA request/i],
+  'tartaria-the-empire-that-never-was-and-the-real-history-that-made-the-myth-possible': [/Aborigin/i, /rival zones/i, /mutually hostile/i, /150 findings/i, /indigenous oral (history|tradition)/i, /only (known|documented) (example|case)/i, /Tartaria (Magna|Parva)/i, /political fragmentation/i, /\b0\.(11|97)\b/, /eight independent disciplines/i, /Timurid Renaissance: Royal/i, /Budj Bim/i],
+  'the-great-flood-cross-civilizational-evidence': [/mostly skip floods/i, /no flood stories at all/i, /seven-day (wait|waiting)/i, /largely (absent|lacks)/i, /lacks flood myths/i, /\d+\+? structural parallels/i, /90\/100|convergence score/i, /\b29 (cultural |flood )?traditions/i],
+};
 const MK = 'mkultra-institutional-psychiatry-documentary-record';
 const TART = 'tartaria-the-empire-that-never-was-and-the-real-history-that-made-the-myth-possible';
 
@@ -94,15 +105,54 @@ for (const slug of [MK, TART, FLOOD]) {
   const done = new Set(early.filter((e) => e.kind === 'text').map((e) => `${(e as { path: string }).path}|${(e as { from: string }).from}`));
   edits.push(...(round4[slug] ?? []).filter((e) => !(e.kind === 'text' && e.to === '' && done.has(`${e.path}|${e.from}`))));
   const edited = applyEdits(r, edits);
+
+  // ── Permanent check: removed claims are gone from every place a reader or listener meets them ──
+  const shownRow = applyHides(edited, hides);
+  const x = extras.dossiers.find((d) => d.slug === slug);
+  const hideAudio = true; // text changed: audio hidden until re-recorded (Mike, 24 Dec)
+  const removals: Removal[] = [
+    ...edits.filter((e) => e.kind === 'text').map((e) => ({ removed: (e as { from: string }).from })),
+    { removed: '', patterns: CLAIM_PATTERNS[slug] ?? [] },
+  ];
+  const mapPlaces: Place[] = slug === FLOOD ? FLOOD_NARRATIVES.filter((n) => n.verified).map((n) => ({ where: `Map/timeline: ${n.title}`, text: `${n.title}. ${n.desc}` })) : [];
+  const pagePlaces: Place[] = [
+    ...readerFields(shownRow).map((f) => ({ where: f.where, text: f.text })),
+    ...mapPlaces,
+    ...(x?.summary ? [{ where: 'Share description', text: x.summary }] : []),
+    ...(!hideAudio && x?.audio_script ? [{ where: 'Audio script', text: x.audio_script }] : []),
+  ];
+  const pageHits = sweepRemoved(pagePlaces, removals);
+  // Social copy: unposted pieces that repeat a removed claim go back to draft; posted ones are listed.
+  const pieces = extras.pieces.filter((pc) => pc.topic === x?.topic);
+  const pieceHits = pieces.map((pc) => ({ pc, hits: sweepRemoved([{ where: `${pc.platform} ${pc.status}`, text: pc.text_content }], removals) })).filter((h) => h.hits.length);
+  // Rule (24 Dec): social copy written from the old text goes back to draft until it is rewritten
+  // from the corrected report, like the audio. Posted copy can't be hidden; it is listed for Mike.
+  const hiddenNames = hides.filter((h) => h.path.startsWith('how_cultures_describe.')).map((h) => h.path.slice(22).replace(/\s*\(.*\)\s*$/, ''));
+  const socialRemovals: Removal[] = [...removals, { removed: '', patterns: [
+    ...hiddenNames.filter((n) => n.length > 3).map((n) => new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')),
+    /Sub-Saharan (gap|absence)|largely does not|notably rare|verified against modern bathymetric/i,
+  ] }];
+  const socialHits = pieces.map((pc) => ({ pc, hits: sweepRemoved([{ where: pc.platform, text: pc.text_content }], socialRemovals) }));
+  const holdSocial = pieces.filter((pc) => pc.status !== 'published').map((pc) => ({ id: pc.id, platform: pc.platform, status: pc.status, hits: socialHits.find((h) => h.pc === pc)!.hits.map((x) => x.match) }));
+  const postedWithRemoved = socialHits.filter((h) => h.pc.status === 'published' && h.hits.length).map((h) => ({ id: h.pc.id, platform: h.pc.platform, hits: h.hits.map((x) => x.match), text: h.pc.text_content }));
+  void pieceHits;
+  if (pageHits.length) {
+    console.error(`\n${slug}: removed claims still shown:`);
+    for (const h of pageHits) console.error(`  ${h.where}: ${h.match.slice(0, 160)}`);
+  }
   const before = visibleWords(r);
   const after = visibleWords(applyHides(edited, hides));
   out[slug] = {
     title: r.synthesized_output.title, words_before: before, words_after: after, left_pct: Math.round((after / before) * 100),
     hides, edits, removed: removedAsHides,
     hide_entities: slug === TART ? ['patrick-nunn', 'journal-of-quaternary-science'] : [],
+    hide_audio: hideAudio && !!x?.audio_url,
+    sweep: { page_hits: pageHits, hold_social: holdSocial, posted_with_removed: postedWithRemoved },
     restored: [...restored].map((name) => ({ name, sentences: verifiedFlood.find((v) => v.name === name)?.sentences })),
     core: core[slug].entries.filter((e) => e.kind === 'core').map((e) => e.name),
   };
   console.error(`${slug.slice(0, 20)}: ${before} -> ${after} words (${Math.round((after / before) * 100)}%), ${hides.length} hides, ${edits.length} repairs`);
 }
 writeFileSync('.gate/hides-preview.json', JSON.stringify(out, null, 1));
+const failing = Object.entries(out).filter(([, v]) => (v as { sweep: { page_hits: unknown[] } }).sweep.page_hits.length);
+if (failing.length) { console.error(`\nSWEEP FAILED: removed claims still shown on ${failing.map(([k]) => k).join(', ')}`); process.exit(1); }
