@@ -93,6 +93,16 @@ describe('publishing gate: fail closed', () => {
     expect(await checks(run(report(), ask))).toContain('check_could_not_run');
   });
 
+  it('F09 Vatican: support drawn from two places on the page passes when each quote is really there', async () => {
+    const ask = scripted({ support: (u) => ({ identity: 'match', claims: [...u.matchAll(/--- claim (\d+):/g)].map((m) => ({ id: m[1], verdict: 'supported', quotes: ['Ewen Cameron served as president of the American Psychiatric Association', 'Funding for Subproject 68 at the Allan Memorial Institute began in 1957'] })) }) });
+    expect((await run(report(), ask)).blockers).toEqual([]);
+  });
+
+  it('…and is not trusted when any one of the quotes is not on the page', async () => {
+    const ask = scripted({ support: (u) => ({ identity: 'match', claims: [...u.matchAll(/--- claim (\d+):/g)].map((m) => ({ id: m[1], verdict: 'supported', quotes: ['Funding for Subproject 68 at the Allan Memorial Institute began in 1957', 'Cameron knew the CIA was paying him'] })) }) });
+    expect(await checks(run(report(), ask))).toContain('check_could_not_run');
+  });
+
   it('blocks when the checker call fails, with a plain reason', async () => {
     const ask = (async () => { throw new Error('checker call failed (HTTP 500)'); }) as AskModel;
     const res = await run(report(), ask);

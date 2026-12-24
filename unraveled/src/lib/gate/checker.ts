@@ -114,10 +114,10 @@ export interface SupportResult {
 const SUPPORT_SYSTEM = `${COMMON}
 You get one cited source: its bibliographic details, the opening of the page found at its link, and for each claim the passages of that page most related to the claim. All page text was fetched from the link; nobody summarised it.
 1. identity: is the page the cited work, or does it host or describe that exact work? "match", "mismatch" (a different work or subject, e.g. a music album when the citation is a Bible chapter), or "unsure".
-2. For each claim: does the page text state it? "supported" only if the passages state every factual part of the claim (names, dates, numbers, who did what, causation). Quote the exact words that support it, copied character for character from the passages. "not_supported" if the passages do not state it, state something different, or support only part of it. "unsure" if the passages are not enough to tell.
+2. For each claim: does the page text state it? "supported" only if the passages state every factual part of the claim (names, dates, numbers, who did what, causation). Quote the exact words that support it, copied character for character from the passages. If the support is in more than one place, give each piece as a separate quote; never join pieces into one. "not_supported" if the passages do not state it, state something different, or support only part of it. "unsure" if the passages are not enough to tell.
 When a claim shows PART CITED TO THIS SOURCE, the sentence cites other sources for its other parts: judge only that part, using the sentence to understand it.
 A claim may mix facts with the author's own reasoning: what the evidence does or does not show, what remains unknown, how to weigh it. The source must state the factual parts. The reasoning needs no source unless it slips in a new fact.
-Return {"identity":"match|mismatch|unsure","identity_reason":"...","claims":[{"id":"...","verdict":"supported|not_supported|unsure","quote":"...","reason":"one short sentence"}]}`;
+Return {"identity":"match|mismatch|unsure","identity_reason":"...","claims":[{"id":"...","verdict":"supported|not_supported|unsure","quotes":["exact words", "..."],"reason":"one short sentence"}]}`;
 
 export async function checkSupport(ask: AskModel, src: SourceMeta, opening: string, claims: ClaimInput[], fullText: string): Promise<SupportResult> {
   const userFor = (claims: ClaimInput[]) => `CITED SOURCE [${src.n}]: ${src.title}${src.author ? ` by ${src.author}` : ''}${src.year ? ` (${src.year})` : ''}${src.page_or_section ? `, ${src.page_or_section}` : ''}
@@ -128,7 +128,7 @@ OPENING OF THE PAGE AT THE LINK:
 CLAIMS:
 ${claims.map((c) => `--- claim ${c.id}: ${c.claim}${c.part ? `\nPART CITED TO THIS SOURCE: ${c.part}` : ''}\nPASSAGES:\n${c.passages.length ? c.passages.map((p, i) => `(${i + 1}) """${p}"""`).join('\n') : '(no related passage found on the page)'}`).join('\n\n')}`;
   const user = userFor(claims);
-  type Reply = { identity?: string; identity_reason?: string; claims?: { id?: string; verdict?: string; quote?: string; reason?: string }[] };
+  type Reply = { identity?: string; identity_reason?: string; claims?: { id?: string; verdict?: string; quote?: string; quotes?: string[]; reason?: string }[] };
   let first: Reply | null = null;
   const answers = await answerAll(claims, async (subset) => {
     const r = await askJSON<Reply>(ask, SUPPORT_SYSTEM, subset === claims ? user : userFor(subset));
@@ -144,8 +144,9 @@ ${claims.map((c) => `--- claim ${c.id}: ${c.claim}${c.part ? `\nPART CITED TO TH
       const got = answers.get(c.id);
       if (!got) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker did not answer for this claim, twice' };
       if (got.verdict === 'supported') {
-        // Code confirms the quote is really in the source.
-        if (!got.quote || !quoteFound(got.quote, fullText)) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker said supported but its quote is not in the source' };
+        // Code confirms every quote is really in the source (bug F09: two passages joined into one quote).
+        const quotes = [...(Array.isArray(got.quotes) ? got.quotes : []), ...(got.quote ? [got.quote] : [])].filter((q) => typeof q === 'string' && q.trim());
+        if (!quotes.length || !quotes.every((q) => quoteFound(q, fullText))) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker said supported but its quote is not in the source' };
         return { id: c.id, verdict: 'supported' as const, reason: got.reason ?? '' };
       }
       return { id: c.id, verdict: got.verdict === 'not_supported' ? 'not_supported' as const : 'unsure' as const, reason: got.reason ?? '' };
