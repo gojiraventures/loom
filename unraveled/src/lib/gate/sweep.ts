@@ -12,6 +12,19 @@ export interface Hit { where: string; match: string }
 
 const norm = (t: string) => t.toLowerCase().replace(/\[\d+[^\]]*\]/g, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 
+/**
+ * What an edit actually removes: the sentences of the old text that the new
+ * text no longer contains, questions aside. A change of citation number or a reworded clause
+ * keeps the rest of the sentence, so only genuinely dropped wording is swept.
+ */
+export function removedBy(from: string, to: string): string[] {
+  const kept = norm(to);
+  const parts = from.split('\n').flatMap((l) => sentences(l)).map((x) => x.trim()).filter(Boolean);
+  const whole = parts.length ? parts : [from];
+  // A question asserts nothing, so dropping one from an intro leaves no claim to chase.
+  return whole.filter((x) => { const k = norm(x); return k && !x.endsWith('?') && !kept.includes(k); });
+}
+
 export function sweepRemoved(places: Place[], removals: Removal[]): Hit[] {
   const hits: Hit[] = [];
   for (const p of places) {

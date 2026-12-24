@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { codeChecks } from '../../src/lib/gate/code-checks';
 import { applyEdits, applyHides, planHides, visibleWords, type Edit, type Hide } from '../../src/lib/gate/hides';
 import { readerFields } from '../../src/lib/gate/fields';
-import { sweepRemoved, type Place, type Removal } from '../../src/lib/gate/sweep';
+import { removedBy, sweepRemoved, type Place, type Removal } from '../../src/lib/gate/sweep';
 import { FLOOD_NARRATIVES } from '../../src/lib/viz/topics/flood';
 import type { GateResult, ReportRow } from '../../src/lib/gate/types';
 
@@ -29,7 +29,7 @@ const extras = JSON.parse(readFileSync('.gate/extras.json', 'utf8')) as { dossie
 const CLAIM_PATTERNS: Record<string, RegExp[]> = {
   'mkultra-institutional-psychiatry-documentary-record': [/16,000 pages/i, /20,000 pages/i, /simultaneously (conducting|leading)/i, /secretly billing/i, /sitting president/i, /clerical error/i, /synthesi[sz]es MKUltra/i, /reshaped American psychiatry/i, /World Psychiatric Association/i, /records clerk/i, /wrong warehouse/i, /1977 FOIA request/i],
   'tartaria-the-empire-that-never-was-and-the-real-history-that-made-the-myth-possible': [/Aborigin/i, /rival zones/i, /mutually hostile/i, /150 findings/i, /indigenous oral (history|tradition)/i, /only (known|documented) (example|case)/i, /Tartaria (Magna|Parva)/i, /political fragmentation/i, /\b0\.(11|97)\b/, /eight independent disciplines/i, /Timurid Renaissance: Royal/i, /Budj Bim/i],
-  'the-great-flood-cross-civilizational-evidence': [/mostly skip floods/i, /no flood stories at all/i, /seven-day (wait|waiting)/i, /largely (absent|lacks)/i, /lacks flood myths/i, /\d+\+? structural parallels/i, /90\/100|convergence score/i, /\b29 (cultural |flood )?traditions/i],
+  'the-great-flood-cross-civilizational-evidence': [/match modern seafloor maps/i, /Aboriginal Australians prove/i, /found everywhere else/i, /surprising accuracy/i, /Nobody independently invents/i, /mostly skip floods/i, /no flood stories at all/i, /seven-day (wait|waiting)/i, /largely (absent|lacks)/i, /lacks flood myths/i, /\d+\+? structural parallels/i, /90\/100|convergence score/i, /\b29 (cultural |flood )?traditions/i],
 };
 const MK = 'mkultra-institutional-psychiatry-documentary-record';
 const TART = 'tartaria-the-empire-that-never-was-and-the-real-history-that-made-the-myth-possible';
@@ -111,7 +111,7 @@ for (const slug of [MK, TART, FLOOD]) {
   const x = extras.dossiers.find((d) => d.slug === slug);
   const hideAudio = true; // text changed: audio hidden until re-recorded (Mike, 24 Dec)
   const removals: Removal[] = [
-    ...edits.filter((e) => e.kind === 'text').map((e) => ({ removed: (e as { from: string }).from })),
+    ...edits.filter((e) => e.kind === 'text').flatMap((e) => removedBy((e as { from: string }).from, (e as { to: string }).to).map((removed) => ({ removed }))),
     { removed: '', patterns: CLAIM_PATTERNS[slug] ?? [] },
   ];
   const mapPlaces: Place[] = slug === FLOOD ? FLOOD_NARRATIVES.filter((n) => n.verified).map((n) => ({ where: `Map/timeline: ${n.title}`, text: `${n.title}. ${n.desc}` })) : [];
