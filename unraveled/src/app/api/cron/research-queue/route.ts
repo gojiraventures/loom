@@ -14,6 +14,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { switchOn, PAUSED_MESSAGES } from '@/lib/ops-switches';
 import { getSession } from '@/lib/research/storage/sessions';
 import { launchResearchSession, TopicHeldError } from '@/lib/research/launch';
 
@@ -45,6 +46,9 @@ export async function POST(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  if (await switchOn('research_queue_paused')) {
+    return NextResponse.json({ ok: true, skipped: PAUSED_MESSAGES.research_queue_paused }, { status: 423 });
   }
 
   const supabase = createServerSupabaseClient();

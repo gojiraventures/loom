@@ -12,6 +12,7 @@
  *   X_ACCESS_TOKEN       — Access Token
  *   X_ACCESS_TOKEN_SECRET — Access Token Secret
  */
+import { switchOn, PAUSED_MESSAGES } from '@/lib/ops-switches';
 
 import { createHmac, randomBytes } from 'crypto';
 
@@ -296,6 +297,7 @@ export async function postTweet(
   text: string,
   opts: PostTweetOptions = {},
 ): Promise<TweetResult> {
+  if (await switchOn('social_posting_paused')) throw new Error(PAUSED_MESSAGES.social_posting_paused);
   const creds = loadCreds();
   const url = 'https://api.twitter.com/2/tweets';
 

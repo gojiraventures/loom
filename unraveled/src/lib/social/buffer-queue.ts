@@ -9,6 +9,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { bufferAvailable, deleteBufferPost, postViaBuffer, type BufferPlatform } from '@/lib/external/buffer-api';
+import { switchOn, PAUSED_MESSAGES } from '@/lib/ops-switches';
 
 export const BUFFER_PLATFORMS = new Set(['instagram', 'facebook']);
 
@@ -124,6 +125,7 @@ export async function queuePieceInBuffer(
   scheduledAt: string,
   articleUrl: string,
 ): Promise<string> {
+  if (await switchOn('social_posting_paused')) throw new Error(PAUSED_MESSAGES.social_posting_paused);
   if (!bufferAvailable(piece.platform as BufferPlatform)) {
     throw new Error(`Buffer not configured for ${piece.platform} (token or channel ID missing)`);
   }

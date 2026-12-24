@@ -19,6 +19,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { switchOn, PAUSED_MESSAGES } from '@/lib/ops-switches';
 
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
@@ -110,6 +111,7 @@ async function researchOne(
 
 async function handle(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (await switchOn('research_queue_paused')) return NextResponse.json({ ok: true, skipped: PAUSED_MESSAGES.research_queue_paused }, { status: 423 });
   if (!process.env.ADMIN_SCRIPT_SECRET) {
     return NextResponse.json({ error: 'ADMIN_SCRIPT_SECRET not set (needed for server-to-server research calls)' }, { status: 500 });
   }

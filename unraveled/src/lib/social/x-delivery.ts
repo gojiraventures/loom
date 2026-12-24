@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { postTweet, TweetRejected, uploadMedia } from '@/lib/external/x-api';
 import { articleUrlFor, selectedImageUrls, tagArticleLinks, type QueueablePiece } from './buffer-queue';
 import { recordPublishedPost } from './published-posts';
+import { switchOn, PAUSED_MESSAGES } from '@/lib/ops-switches';
 
 const MAX_ATTEMPTS = 3;
 const X_MAX_CHARS = 280;
@@ -73,6 +74,7 @@ function failure(error: string, status = 502) {
 // Both send paths use the same receipts. An unresolved in-flight marker blocks
 // replay after an interrupted request until the actual X account is reconciled.
 export async function deliverX(db: SupabaseClient, piece: Piece, mode: 'manual' | 'scheduled') {
+  if (await switchOn('social_posting_paused')) return failure(PAUSED_MESSAGES.social_posting_paused, 423);
   if (
     piece.platform !== 'x' ||
     !(piece.status === 'scheduled' || (mode === 'manual' && piece.status === 'approved'))

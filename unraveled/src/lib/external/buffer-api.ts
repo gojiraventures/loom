@@ -10,6 +10,7 @@
  *   BUFFER_FACEBOOK_CHANNEL_ID   — Buffer channel ID for Facebook page
  *   BUFFER_TWITTER_CHANNEL_ID    — Buffer channel ID for X / Twitter
  */
+import { switchOn, PAUSED_MESSAGES } from '@/lib/ops-switches';
 
 const BUFFER_GRAPHQL = 'https://api.buffer.com/graphql';
 
@@ -103,6 +104,7 @@ export async function postViaBuffer(
   images?: string | (string | { url: string; altText?: string })[],
   scheduledAt?: string,
 ): Promise<string> {
+  if (await switchOn('social_posting_paused')) throw new Error(PAUSED_MESSAGES.social_posting_paused);
   const chId = channelId(platform);
 
   const input: Record<string, unknown> = {

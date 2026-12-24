@@ -2,6 +2,7 @@ import { after } from 'next/server';
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth';
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { switchOn } from '@/lib/ops-switches';
 import { pending, type Flag } from '../edit';
 import { enqueue, keyOf, progress, stopBatch } from './runner';
 import { batchStore, runEditorialBatch } from './store';
@@ -32,6 +33,10 @@ export async function POST(req:Request) {
       const result = await stopBatch(store,body.stop);
       return result ? Response.json(progress(result)) : fail('Batch changed. Refresh to check.',409);
     }
+    // Batch auto-fix rewrote live articles with no independent check (23 Dec).
+    // It stays off until fixes go through the publishing gate.
+    if (await switchOn('content_freeze'))
+      return fail('Batch auto-fix is switched off while published content is frozen.',423);
     const parsed = input.safeParse(body.items);
     if (!parsed.success) return fail('Select between 1 and 1,000 pending issues.',400);
     const items = parsed.data;

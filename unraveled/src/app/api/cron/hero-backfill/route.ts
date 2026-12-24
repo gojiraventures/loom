@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { generateHeroesForTopic } from '@/lib/media/hero-generator';
+import { switchOn, PAUSED_MESSAGES } from '@/lib/ops-switches';
 
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
@@ -23,6 +24,7 @@ function authorized(req: NextRequest): boolean {
 }
 
 async function run() {
+  if (await switchOn('image_jobs_paused')) return { ok: true, skipped: true, reason: PAUSED_MESSAGES.image_jobs_paused };
   const perRun = Number(process.env.HERO_BACKFILL_PER_RUN ?? 0) || 0;
   if (perRun <= 0) return { ok: true, skipped: true, reason: 'HERO_BACKFILL_PER_RUN not set (>0 to enable)' };
 

@@ -9,6 +9,7 @@
  * auto-featured — a human or visual-QA promotes one).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { switchOn, PAUSED_MESSAGES } from '@/lib/ops-switches';
 import { generateHeroPrompts } from '@/lib/media/hero-prompt-generator';
 import { generateGeminiImage, isGeminiImageAvailable, type ReferenceImage } from '@/lib/external/gemini-image';
 import { generateImage as generateGrokImage, isGrokAvailable } from '@/lib/external/grok-image';
@@ -75,9 +76,13 @@ export async function generateHeroesForTopic(
 
   const { data: dossier, error: dossierError } = await supabase
     .from('topic_dossiers')
-    .select('title, driving_question, synthesized_output, summary')
+    .select('title, driving_question, synthesized_output, summary, published')
     .eq('topic', topic)
     .single();
+  // The database would reject the new images anyway; stop before paying for them.
+  if (dossier?.published && await switchOn('content_freeze')) {
+    return { ...empty, errors: [PAUSED_MESSAGES.content_freeze] };
+  }
   if (dossierError || !dossier) return { ...empty, error: 'Dossier not found' };
 
   const title = (dossier.title as string | null) ?? topic;

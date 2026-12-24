@@ -1,4 +1,5 @@
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { switchOn } from '@/lib/ops-switches';
 
 export type JobStatus = 'pending' | 'running' | 'complete' | 'failed' | 'awaiting_approval';
 
@@ -102,6 +103,9 @@ export async function getJobsForSession(sessionId: string): Promise<ResearchJob[
 
 /** Returns runnable pending jobs (deps complete, unlocked). Uses DB function. */
 export async function getRunnableJobs(limit = 10, sessionId?: string): Promise<ResearchJob[]> {
+  // Every runner (cron tick, admin tick) picks work through here, so pausing
+  // here pauses the whole queue without failing or re-queuing any job.
+  if (await switchOn('research_queue_paused')) return [];
   const supabase = createServerSupabaseClient();
   const { data, error } = await supabase.rpc('get_runnable_jobs', {
     p_limit: limit,

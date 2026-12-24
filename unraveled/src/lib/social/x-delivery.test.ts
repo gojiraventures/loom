@@ -1,12 +1,15 @@
 import { createClient } from '@supabase/supabase-js';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { postTweet, TweetRejected, uploadMedia } from '@/lib/external/x-api';
+import { switchOn } from '@/lib/ops-switches';
 import { deliverX } from './x-delivery';
 
 vi.mock('@/lib/external/x-api', () => ({
   postTweet: vi.fn(), uploadMedia: vi.fn(), TweetRejected: class extends Error {},
 }));
 vi.mock('./published-posts', () => ({ recordPublishedPost: vi.fn() }));
+vi.mock('@/lib/ops-switches', () => ({ switchOn: vi.fn(), PAUSED_MESSAGES: { social_posting_paused: 'Social posting is paused.' } }));
+beforeEach(() => { vi.mocked(switchOn).mockResolvedValue(false); });
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
 const piece = {
@@ -93,4 +96,13 @@ it('blocks automatic replay when X may have accepted a request', async () => {
   expect(supplementary.x_sending).toBeTruthy();
   expect(await deliverX(db, { ...piece, supplementary }, 'manual')).toMatchObject({ status: 409 });
   expect(postTweet).toHaveBeenCalledTimes(1);
+});
+
+it('sends nothing while social posting is paused', async () => {
+  vi.mocked(switchOn).mockResolvedValue(true);
+  const { db, writes } = setup();
+  const result = await deliverX(db, piece, 'manual');
+  expect(result).toMatchObject({ ok: false, status: 423, error: 'Social posting is paused.' });
+  expect(postTweet).not.toHaveBeenCalled();
+  expect(writes).toEqual([]);
 });

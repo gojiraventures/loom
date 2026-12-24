@@ -22,6 +22,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { xApiAvailable } from '@/lib/external/x-api';
 import { deliverX } from '@/lib/social/x-delivery';
+import { switchOn } from '@/lib/ops-switches';
 
 export const maxDuration = 60;
 
@@ -30,6 +31,8 @@ export async function GET(req: NextRequest) {
   if (!cronSecret || req.headers.get('authorization') !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+
+  if (await switchOn('social_posting_paused')) return NextResponse.json({ ok: true, paused: true, posted: 0 });
 
   const supabase = createServerSupabaseClient();
   const now = new Date();

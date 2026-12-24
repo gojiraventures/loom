@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
+import { createServerSupabaseClient } from '@/lib/supabase';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -16,18 +17,32 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Valid email required' }, { status: 400 });
   }
 
+  const address = email.trim().toLowerCase();
+
+  // Our own record first, so signups can be counted even if Resend is down or
+  // misconfigured. (Before 24 Dec 2026 nothing was stored here.)
+  const { error: saveError } = await createServerSupabaseClient()
+    .from('newsletter_subscribers')
+    .upsert({ email: address, subscribed_at: new Date().toISOString(), unsubscribed_at: null }, { onConflict: 'email' });
+  if (saveError) {
+    console.error('Newsletter signup not saved:', saveError.message);
+    return NextResponse.json({ error: 'Subscription failed' }, { status: 500 });
+  }
+
   try {
-    // Add contact to Resend audience
-    await resend.contacts.create({
-      email,
+    // The Resend SDK reports failures in `error` instead of throwing, so check it:
+    // previously a failed add still answered "ok".
+    const contact = await resend.contacts.create({
+      email: address,
       audienceId: process.env.RESEND_AUDIENCE_ID ?? '',
       unsubscribed: false,
     });
+    if (contact.error) console.error('Newsletter: Resend contact not added:', contact.error.message);
 
     // Send welcome email
-    await resend.emails.send({
+    const sent = await resend.emails.send({
       from: 'UnraveledTruth <team@research.unraveledtruth.com>',
-      to: email,
+      to: address,
       subject: 'You\'re on the list — UnraveledTruth',
       html: `
         <div style="font-family: Georgia, serif; max-width: 560px; margin: 0 auto; padding: 48px 24px; background: #0a0a0b; color: #e8e0d4;">
@@ -49,6 +64,8 @@ export async function POST(req: NextRequest) {
         </div>
       `,
     });
+
+    if (sent.error) console.error('Newsletter: welcome email not sent:', sent.error.message);
 
     return NextResponse.json({ ok: true });
   } catch (err) {

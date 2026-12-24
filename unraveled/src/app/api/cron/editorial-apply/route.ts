@@ -9,6 +9,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { switchOn, PAUSED_MESSAGES } from '@/lib/ops-switches';
 import { applyFlagsSemantic, repairPollutedFields } from '@/lib/research/editorial/apply-flags-semantic';
 
 export const maxDuration = 300;
@@ -69,6 +70,7 @@ async function repairAll() {
 
 async function handle(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (await switchOn('content_freeze')) return NextResponse.json({ ok: true, skipped: PAUSED_MESSAGES.content_freeze }, { status: 423 });
   const sp = new URL(req.url).searchParams;
   // ?repair=1 strips leaked editor commentary from content (pure regex, no model calls).
   if (sp.get('repair') === '1') return NextResponse.json(await repairAll());
