@@ -34,6 +34,7 @@ interface GraphEdge {
   strength: number;
   description: string | null;
   epistemic_status: string | null;
+  provenance: string | null;
 }
 
 // ── Colour maps ───────────────────────────────────────────────────────────────
@@ -1074,6 +1075,12 @@ export default function GraphExplorer() {
                     {edge.description && (
                       <p className="text-[11px] text-text-tertiary mt-1.5 leading-relaxed line-clamp-2">
                         {edge.description}
+                      </p>
+                    )}
+                    {edge.provenance && edge.provenance !== edge.description && (
+                      <p className="text-[10px] text-text-tertiary/70 mt-1 leading-relaxed line-clamp-2">
+                        <span className="font-mono uppercase tracking-wider text-text-tertiary/50">Source: </span>
+                        {edge.provenance}
                       </p>
                     )}
                   </div>

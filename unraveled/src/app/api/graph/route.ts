@@ -9,6 +9,20 @@ function parseYear(val: string | null | undefined): number | null {
   return isNaN(n) ? null : n;
 }
 
+// "Mentioned in the same report" is not a relationship (Phase 5) — these edge
+// types are co-occurrence, not documented connections, and are dropped from the map.
+const CO_MENTION_RE = /mention|co.?appear|^associated$|^related$|same.?report|appears.?with/i;
+
+// Turn a connection's evidence/description into a short human source string so the
+// map can show where a line came from. jsonb evidence may be a string or array.
+function edgeSource(evidence: unknown, description: string | null): string | null {
+  if (typeof evidence === 'string' && evidence.trim()) return evidence.trim();
+  if (Array.isArray(evidence) && evidence.length) {
+    return evidence.map((x) => (typeof x === 'string' ? x : (x as { quote?: string; text?: string })?.quote ?? (x as { text?: string })?.text ?? '')).filter(Boolean).join(' · ') || (description ?? null);
+  }
+  return description && description.trim() ? description.trim() : null;
+}
+
 export async function GET() {
   const supabase = createServerSupabaseClient();
 
@@ -29,7 +43,7 @@ export async function GET() {
       .eq('status', 'published'),
     supabase
       .from('people_connections')
-      .select('id, source_id, target_id, relationship_type, start_year, end_year, strength, bidirectional, description, epistemic_status'),
+      .select('id, source_id, target_id, relationship_type, start_year, end_year, strength, bidirectional, description, epistemic_status, evidence'),
     supabase
       .from('people_institutions')
       .select('id, person_id, institution_id, relationship, start_year, end_year, covert, declassified, membership_status, role_title, description, epistemic_status')
@@ -85,6 +99,7 @@ export async function GET() {
       strength: (e.strength as number) ?? 3,
       description: e.description as string | null,
       epistemic_status: (e.epistemic_status as string | null) ?? null,
+      provenance: edgeSource(e.evidence, e.description as string | null),
     })),
     ...(piEdges ?? []).map((e: Record<string, unknown>) => ({
       id: e.id as string,
@@ -99,6 +114,7 @@ export async function GET() {
       strength: 3,
       description: e.description as string | null,
       epistemic_status: (e.epistemic_status as string | null) ?? null,
+      provenance: edgeSource(null, e.description as string | null),
     })),
     ...(iiEdges ?? []).map((e: Record<string, unknown>) => ({
       id: e.id as string,
@@ -113,8 +129,12 @@ export async function GET() {
       strength: 3,
       description: e.description as string | null,
       epistemic_status: (e.epistemic_status as string | null) ?? null,
+      provenance: edgeSource(null, e.description as string | null),
     })),
-  ];
+  ]
+    // Phase 5: every line must be a real, sourced relationship — drop co-mention
+    // pseudo-relationships and anything with no source to point to.
+    .filter((e) => e.type && !CO_MENTION_RE.test(e.type) && !!e.provenance);
 
   // Return all published nodes — isolates are still useful to see in the graph
   return NextResponse.json({ nodes, edges });
