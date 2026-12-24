@@ -10,6 +10,9 @@ const TYPE_COLORS: Record<string, string> = {
   oral_tradition: '#8B7EC8',
 };
 
+/** Up to this many markers are shown all at once, with no scroll bar. */
+export const FIT_WITHOUT_SCROLL = 6;
+
 function yearLabel(y: number) {
   return y < 0 ? `${Math.abs(y).toLocaleString()} BCE` : `${y} CE`;
 }
@@ -27,9 +30,10 @@ export function NarrativeTimeline({ narratives }: { narratives: VizNarrative[] }
 
   const MIN = Math.min(...events.map(e => e.year));
   const MAX = Math.max(...events.map(e => e.year));
-  const RANGE = MAX - MIN || 1;
+  const RANGE = MAX - MIN;
 
-  const xPct = (year: number) => ((year - MIN) / RANGE) * 100;
+  // A single date sits in the middle; otherwise the earliest and latest sit at the ends.
+  const xPct = (year: number) => (RANGE === 0 ? 50 : ((year - MIN) / RANGE) * 100);
 
   const selected = selectedId ? events.find(e => e.id === selectedId) : null;
 
@@ -72,8 +76,10 @@ export function NarrativeTimeline({ narratives }: { narratives: VizNarrative[] }
   ].filter(e => e.year >= MIN - 500 && e.year <= MAX + 500);
 
   // SVG uses a fixed logical width of 1200; viewBox window (VISIBLE_W) slides via scrollPct
+  // A few markers all fit at once; only a crowded timeline pans.
   const SVG_W = 1200;
-  const VISIBLE_W = 820;
+  const scrolls = events.length > FIT_WITHOUT_SCROLL;
+  const VISIBLE_W = scrolls ? 820 : SVG_W;
   const PAD = 40;
   const maxScrollX = SVG_W - VISIBLE_W;
   const viewX = (scrollPct / 100) * maxScrollX;
@@ -163,6 +169,7 @@ export function NarrativeTimeline({ narratives }: { narratives: VizNarrative[] }
       </div>
 
       {/* Pan slider */}
+      {scrolls && (
       <div className="border-t border-border px-5 py-3 flex items-center gap-3">
         <span className="font-mono text-[9px] text-text-tertiary shrink-0 tabular-nums w-20">
           {yearLabel(MIN)}
@@ -180,6 +187,7 @@ export function NarrativeTimeline({ narratives }: { narratives: VizNarrative[] }
           {yearLabel(MAX)}
         </span>
       </div>
+      )}
 
       {/* Selected detail */}
       {selected && (

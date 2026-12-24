@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { ConvergenceMap } from '@/components/viz/ConvergenceMap';
-import { NarrativeTimeline } from '@/components/viz/NarrativeTimeline';
+import { FIT_WITHOUT_SCROLL, NarrativeTimeline } from '@/components/viz/NarrativeTimeline';
 import { SharedElementsGrid } from '@/components/viz/SharedElementsGrid';
 import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
@@ -321,12 +321,15 @@ export default async function TopicPage({
   const showGrid = output.shared_elements_matrix.length > 0 && gridTraditions.size >= MIN_GRID_TRADITIONS;
 
   const mapMarkers = vizNarratives.length;
+  // The timeline leaves out geological events; with fewer than two dated traditions it says nothing (24 Dec).
+  const timelineDates = vizNarratives.filter((n) => n.type !== 'geological').length;
+  const showTimeline = timelineEnabled && timelineDates >= 2;
 
   // ── Table of Contents ──────────────────────────────────────────────────────
   const tocSections: TocSection[] = [
     ...(quickBrief || output.executive_summary ? [{ id: 'quick-brief', label: 'Quick Brief' }] : []),
     ...(mapEnabled && vizNarratives.length > 0 ? [{ id: 'geographic-spread', label: 'Geographic Spread' }] : []),
-    ...(timelineEnabled && vizNarratives.length > 0 ? [{ id: 'chronology', label: 'Chronology' }] : []),
+    ...(showTimeline ? [{ id: 'chronology', label: 'Chronology' }] : []),
     { id: 'the-evidence', label: 'The Evidence' },
     ...(showResearchSummary ? [{ id: 'research-summary', label: 'Summary' }] : []),
     { id: 'the-debate', label: 'The Debate' },
@@ -552,7 +555,7 @@ export default async function TopicPage({
       )}
 
       {/* ── Timeline ────────────────────────────────────────────────────── */}
-      {timelineEnabled && vizNarratives.length > 0 && (
+      {showTimeline && (
         <section id="chronology" className="border-b border-border" data-dark>
           <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-6">
             <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
@@ -562,7 +565,7 @@ export default async function TopicPage({
               When Each Tradition Documented the Event
             </h2>
             <p className="text-sm text-text-secondary leading-relaxed max-w-2xl mb-6">
-              The documented dates for each tradition described on this page. Scroll right for the full picture. Click any marker to see its source.
+              The documented dates for each tradition described on this page.{timelineDates > FIT_WITHOUT_SCROLL ? ' Scroll right for the full picture.' : ''} Click any marker to see its source.
             </p>
           </div>
           <div className="max-w-5xl mx-auto px-6 pb-12">
