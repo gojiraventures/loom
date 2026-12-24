@@ -152,13 +152,13 @@ create trigger content_freeze before insert or update or delete on public.topic_
   for each row execute function public.enforce_content_freeze(
     'published_flag', 'updated_at', 'editorial_review', 'link_checked_at', 'last_researched_at', 'pinecone_id');
 
-drop trigger if exists content_freeze on public.people_cards;
-create trigger content_freeze before insert or update or delete on public.people_cards
+drop trigger if exists content_freeze on public.people;
+create trigger content_freeze before insert or update or delete on public.people
   for each row execute function public.enforce_content_freeze(
     'status', 'updated_at', 'last_researched_at', 'pinecone_id');
 
-drop trigger if exists content_freeze on public.institution_cards;
-create trigger content_freeze before insert or update or delete on public.institution_cards
+drop trigger if exists content_freeze on public.institutions;
+create trigger content_freeze before insert or update or delete on public.institutions
   for each row execute function public.enforce_content_freeze(
     'status', 'updated_at', 'last_researched_at', 'pinecone_id');
 
@@ -169,11 +169,11 @@ create trigger content_freeze before insert or update or delete on public.topic_
 drop trigger if exists content_freeze_truncate on public.topic_dossiers;
 create trigger content_freeze_truncate before truncate on public.topic_dossiers
   for each statement execute function public.block_truncate_when_frozen();
-drop trigger if exists content_freeze_truncate on public.people_cards;
-create trigger content_freeze_truncate before truncate on public.people_cards
+drop trigger if exists content_freeze_truncate on public.people;
+create trigger content_freeze_truncate before truncate on public.people
   for each statement execute function public.block_truncate_when_frozen();
-drop trigger if exists content_freeze_truncate on public.institution_cards;
-create trigger content_freeze_truncate before truncate on public.institution_cards
+drop trigger if exists content_freeze_truncate on public.institutions;
+create trigger content_freeze_truncate before truncate on public.institutions
   for each statement execute function public.block_truncate_when_frozen();
 drop trigger if exists content_freeze_truncate on public.topic_images;
 create trigger content_freeze_truncate before truncate on public.topic_images

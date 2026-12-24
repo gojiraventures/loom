@@ -3,12 +3,12 @@
 --   update public.ops_switches set enabled = false, changed_at = now() where key = 'content_freeze';
 begin;
 drop trigger if exists content_freeze on public.topic_dossiers;
-drop trigger if exists content_freeze on public.people_cards;
-drop trigger if exists content_freeze on public.institution_cards;
+drop trigger if exists content_freeze on public.people;
+drop trigger if exists content_freeze on public.institutions;
 drop trigger if exists content_freeze on public.topic_images;
 drop trigger if exists content_freeze_truncate on public.topic_dossiers;
-drop trigger if exists content_freeze_truncate on public.people_cards;
-drop trigger if exists content_freeze_truncate on public.institution_cards;
+drop trigger if exists content_freeze_truncate on public.people;
+drop trigger if exists content_freeze_truncate on public.institutions;
 drop trigger if exists content_freeze_truncate on public.topic_images;
 drop function if exists public.enforce_content_freeze();
 drop function if exists public.enforce_image_freeze();
