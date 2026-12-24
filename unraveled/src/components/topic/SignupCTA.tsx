@@ -31,30 +31,22 @@ export function SignupCTA({ topicTitle, slug, findingsCount, traditionsCount }: 
             className="font-serif text-xl sm:text-2xl mb-3"
             style={{ color: '#1A1712' }}
           >
-            The full picture on {topicTitle} is free.
+            The full picture on {topicTitle}.
           </h2>
           <p
             className="text-sm leading-[1.8] mb-6 max-w-xl"
             style={{ color: '#4A3F35' }}
           >
-            {bullets.join(', ')} — everything, free with an account. No ads, no sponsors.
+            {bullets.join(', ')}. No ads, no sponsors.
           </p>
           <div className="flex flex-col sm:flex-row gap-3">
-            {/* Primary — sign up first (the conversion action) */}
+            {/* One button: the full research (24 Dec: no account pitch). */}
             <Link
-              href="/signup"
+              href={`/topics/${slug}?view=deep`}
               className="font-mono text-[10px] tracking-[0.15em] uppercase px-5 py-3 text-center transition-opacity hover:opacity-90"
               style={{ background: '#9A6235', color: '#FFF8F0' }}
             >
-              Create Free Account
-            </Link>
-            {/* Secondary — already signed in, just go to deep dive */}
-            <Link
-              href={`/topics/${slug}?view=deep`}
-              className="font-mono text-[10px] tracking-[0.15em] uppercase px-5 py-3 text-center transition-colors"
-              style={{ border: '1px solid rgba(26,23,18,0.25)', color: '#4A3F35' }}
-            >
-              Read the Full Research
+              Read the full research
             </Link>
           </div>
         </div>

@@ -157,3 +157,48 @@ describe('hidden cultures leave every list (round 3)', () => {
     expect(out.synthesized_output.shared_elements_matrix[0].traditions).toEqual({ 'Sumerian (King List)': true, Hopi: true });
   });
 });
+
+describe('round 4 (24 Dec)', () => {
+  it('a culture entry backed by one source throughout cites it once, at the end', () => {
+    const r = row();
+    r.synthesized_output.how_cultures_describe = { Israelite: 'Noah found grace.[2] The rain fell forty days.[2] The ark rested on Ararat.[2]', Mixed: 'One.[1] Two.[2]' };
+    const out = applyHides(r, []).synthesized_output.how_cultures_describe;
+    expect(out.Israelite).toBe('Noah found grace. The rain fell forty days. The ark rested on Ararat.[2]');
+    expect(out.Mixed).toBe('One.[1] Two.[2]');
+  });
+
+  it('a text correction replaces exact words; a missing target is an error, never a guess', () => {
+    const r = row();
+    const out = applyEdits(r, [{ kind: 'text', path: 'advocate_case', from: 'A.[1]', to: 'A, corrected.[1]' }]);
+    expect(out.synthesized_output.advocate_case).toBe('A, corrected.[1]');
+    expect(() => applyEdits(r, [{ kind: 'text', path: 'advocate_case', from: 'not there', to: '' }])).toThrow(/not found/);
+  });
+
+  it('removing a source drops its markers and renumbers the later ones everywhere', () => {
+    const r = row();
+    r.synthesized_output.sources.push({ title: 'Third', source_type: 'book', url: null, credibility_tier: 2 } as never);
+    r.synthesized_output.executive_summary = 'A.[1] B.[2] C.[3] D.[2][3]';
+    const out = applyEdits(r, [{ kind: 'remove_source', index: 1 }]);
+    expect(out.synthesized_output.sources.map((s) => s.title)).toEqual(['Right book', 'Third']);
+    expect(out.synthesized_output.executive_summary).toBe('A.[1] B. C.[2] D.[2]');
+    // A removed marker takes its leading space with it (bug: "the Timurid Empire , Samarkand").
+    r.synthesized_output.advocate_case = 'Civilizations - the Timurid Empire [2], Samarkand, Bukhara [1, 2] - are underrepresented.';
+    expect(applyEdits(r, [{ kind: 'remove_source', index: 1 }]).synthesized_output.advocate_case).toBe('Civilizations - the Timurid Empire, Samarkand, Bukhara [1] - are underrepresented.');
+  });
+
+  it('an emptied list item or finding is dropped, with its overview explanation', () => {
+    const r = row();
+    r.synthesized_output.open_questions = ['Keep?', 'Drop?'];
+    r.synthesized_output.jaw_drop_layers.push({ level: 2, title: 'Second', content: 'Two.[1]', evidence_hook: 'Hook two.' });
+    r.overview_findings = ['Expl one', 'Expl two'];
+    const out = applyEdits(r, [{ kind: 'text', path: 'open_questions.1', from: 'Drop?', to: '' }, { kind: 'hide_finding', index: 0 }]);
+    expect(out.synthesized_output.open_questions).toEqual(['Keep?']);
+    expect(out.synthesized_output.jaw_drop_layers.map((l) => l.title)).toEqual(['Second']);
+    expect(out.overview_findings).toEqual(['Expl two']);
+  });
+
+  it('a culture entry can be moved first (Gilgamesh on the short page)', () => {
+    const out = applyEdits(row(), [{ kind: 'culture', from: 'Zulu', text: 'Zulu stories.[1]', first: true }]);
+    expect(Object.keys(out.synthesized_output.how_cultures_describe)[0]).toBe('Zulu');
+  });
+});

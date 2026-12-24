@@ -82,9 +82,11 @@ export function TopFindings({
                   <p className="text-sm text-text-secondary leading-[1.85] mb-3">
                     {explanation}
                   </p>
-                  <p className="font-mono text-[10px] text-gold/70 border-l border-gold/20 pl-3 italic leading-relaxed">
-                    {layer.evidence_hook}
-                  </p>
+                  {layer.evidence_hook?.trim() && (
+                    <p className="font-mono text-[10px] text-gold/70 border-l border-gold/20 pl-3 italic leading-relaxed">
+                      {layer.evidence_hook}
+                    </p>
+                  )}
                 </div>
 
                 {/* Connector between findings, or subtle rule as fallback */}

@@ -19,7 +19,7 @@ export function TraditionSamples({ traditions, slug, totalCount, transitionIn }:
           </p>
         )}
         <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary block mb-2">
-          In Their Own Words
+          Paraphrased from the sources
         </span>
         <h2 className="font-serif text-xl sm:text-2xl mb-6">How Different Cultures Tell It</h2>
         <div className={`grid gap-px border border-border ${traditions.length > 1 ? 'sm:grid-cols-2' : ''}`}>

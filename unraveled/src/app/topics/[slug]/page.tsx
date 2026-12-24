@@ -8,6 +8,7 @@ import { SharedElementsGrid } from '@/components/viz/SharedElementsGrid';
 import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
 import { applyEdits, applyHides, baseName, hiddenCultureBases } from '@/lib/gate/hides';
+import { Prose } from '@/components/topic/Prose';
 import { previewPlan } from '@/lib/gate/preview-hides';
 import type { ReportRow } from '@/lib/gate/types';
 import { slugToTopic, getTopicEntities } from '@/lib/topics';
@@ -121,6 +122,9 @@ const FLOOD_SLUGS = new Set([
 /** Scores are hidden from readers (Mike, 24 Dec). Kept in the data; flip only with a decision on record. */
 const SHOW_SCORES = false;
 
+/** Fewer traditions than this and the shared-elements grid and its diagram are hidden (24 Dec). */
+const MIN_GRID_TRADITIONS = 4;
+
 export default async function TopicPage({
   params,
   searchParams,
@@ -181,6 +185,7 @@ export default async function TopicPage({
   const shown = applyHides(plan.edits.length ? applyEdits(stored, plan.edits) : stored, plan.hides);
   const output = shown.synthesized_output;
   const hiddenBases = hiddenCultureBases(plan.hides);
+  const shownCultureBases = Object.keys(output.how_cultures_describe).map(baseName);
   const dossierMeta = { ...storedMeta, ...Object.fromEntries(Object.entries(shown).filter(([k]) => storedMeta && k in storedMeta)) } as typeof storedMeta;
 
   // Hero, inline images and gallery; same placement the admin Media tab shows.
@@ -280,9 +285,16 @@ export default async function TopicPage({
   const vizNarratives = mapEnabled || timelineEnabled
     ? (FLOOD_SLUGS.has(slug)
       // Hand-curated map data: a culture whose entry is hidden leaves the map and timeline too.
-      ? FLOOD_NARRATIVES.filter((n) => !hiddenBases.has(baseName(n.tradition)))
+      ? FLOOD_NARRATIVES.filter((n) => !hiddenBases.has(baseName(n.tradition)) && (/Record$/.test(n.tradition) || shownCultureBases.some((b) => baseName(n.tradition) === b || baseName(n.tradition).split("/").includes(b))))
       : synthesisToVizNarratives(output))
     : [];
+
+  const showResearchSummary = !!quickBrief;
+  // A comparison grid (and its connection diagram) needs enough traditions to compare.
+  const gridTraditions = new Set(output.shared_elements_matrix.flatMap((e) => Object.entries(e.traditions ?? {}).filter(([, v]) => v).map(([t]) => t)));
+  const showGrid = output.shared_elements_matrix.length > 0 && gridTraditions.size >= MIN_GRID_TRADITIONS;
+
+  const mapTraditions = new Set(vizNarratives.map((n) => n.tradition).filter((t) => !/Record$/.test(t))).size;
 
   // ── Table of Contents ──────────────────────────────────────────────────────
   const tocSections: TocSection[] = [
@@ -290,10 +302,10 @@ export default async function TopicPage({
     ...(mapEnabled && vizNarratives.length > 0 ? [{ id: 'geographic-spread', label: 'Geographic Spread' }] : []),
     ...(timelineEnabled && vizNarratives.length > 0 ? [{ id: 'chronology', label: 'Chronology' }] : []),
     { id: 'the-evidence', label: 'The Evidence' },
-    { id: 'research-summary', label: 'Summary' },
+    ...(showResearchSummary ? [{ id: 'research-summary', label: 'Summary' }] : []),
     { id: 'the-debate', label: 'The Debate' },
-    ...(output.shared_elements_matrix.length > 0 ? [{ id: 'shared-elements', label: 'Shared Elements' }] : []),
-    ...(Object.keys(output.how_cultures_describe).length > 0 ? [{ id: 'in-their-own-words', label: 'In Their Own Words' }] : []),
+    ...(showGrid ? [{ id: 'shared-elements', label: 'Shared Elements' }] : []),
+    ...(Object.keys(output.how_cultures_describe).length > 0 ? [{ id: 'in-their-own-words', label: 'How Traditions Tell It' }] : []),
     { id: 'open-questions', label: 'Open Questions' },
     ...(output.sources.length > 0 ? [{ id: 'sources', label: 'Sources' }] : []),
   ];
@@ -467,11 +479,7 @@ export default async function TopicPage({
               Quick Brief
             </span>
             <div className="prose-sm max-w-2xl">
-              {(quickBrief ?? output.executive_summary).split('\n\n').map((para, i) => (
-                <p key={i} className={`text-text-secondary leading-relaxed ${i > 0 ? 'mt-4' : ''}`}>
-                  <CitedText text={para} />
-                </p>
-              ))}
+              <Prose text={quickBrief ?? output.executive_summary} />
             </div>
           </div>
         </section>
@@ -508,7 +516,7 @@ export default async function TopicPage({
               Watch the Narratives Light Up Across the Globe
             </h2>
             <p className="text-sm text-text-secondary leading-relaxed max-w-2xl mb-6">
-              If flood narratives spread by cultural contact, they should cluster along known trade and migration routes. Instead they appear in geographically isolated populations — Aboriginal Australia, the American Southwest, sub-Saharan Africa, and the Andes — separated by oceans and millennia. Drag the time scrubber to watch when each tradition first documented the event. Click any marker for the source.
+              Each marker is a tradition described on this page{mapTraditions ? ` (${mapTraditions} shown)` : ''}, placed where it was recorded. Drag the time scrubber to see when each was first documented. Click any marker for its source.
             </p>
           </div>
           <div className="max-w-5xl mx-auto px-6 pb-12">
@@ -528,7 +536,7 @@ export default async function TopicPage({
               When Each Tradition Documented the Event
             </h2>
             <p className="text-sm text-text-secondary leading-relaxed max-w-2xl mb-6">
-              For diffusion to explain shared narrative structure, the story must travel before it&apos;s recorded. This timeline shows the documented dates for each tradition — including oral traditions whose geological corroboration allows independent dating. Scroll right for the full picture. Click any marker to see the source.
+              The documented dates for each tradition described on this page. Scroll right for the full picture. Click any marker to see its source.
             </p>
           </div>
           <div className="max-w-5xl mx-auto px-6 pb-12">
@@ -566,9 +574,11 @@ export default async function TopicPage({
                       <p className="text-sm text-text-secondary leading-[1.8] mb-3">
                         <CitedText text={layer.content} />
                       </p>
-                      <p className="font-mono text-[11px] text-gold/80 border-l-2 border-gold/25 pl-3 italic">
-                        {layer.evidence_hook}
-                      </p>
+                      {layer.evidence_hook?.trim() && (
+                        <p className="font-mono text-[11px] text-gold/80 border-l-2 border-gold/25 pl-3 italic">
+                          {layer.evidence_hook}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -614,7 +624,9 @@ export default async function TopicPage({
         </figure>
       )}
 
-      {/* ── Executive Summary ────────────────────────────────────────────── */}
+      {/* ── Executive Summary — only when a separate brief exists; otherwise the
+           brief above already showed it (24 Dec: Tartaria showed it twice) ── */}
+      {showResearchSummary && (
       <section id="research-summary" className="border-b border-border">
         <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
           <h2 className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary font-normal mb-6">
@@ -629,6 +641,7 @@ export default async function TopicPage({
           </div>
         </div>
       </section>
+      )}
 
       {/* ── Inline image 2 — after Summary ──────────────────────────────── */}
       {galleryImages[1] && (
@@ -767,7 +780,7 @@ export default async function TopicPage({
       )}
 
       {/* ── Shared Elements + Network ─────────────────────────────────────── */}
-      {output.shared_elements_matrix.length > 0 && (
+      {showGrid && (
         <section id="shared-elements" className="border-b border-border">
           <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
             <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
@@ -826,7 +839,7 @@ export default async function TopicPage({
         <section id="in-their-own-words" className="border-b border-border">
           <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
             <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
-              In Their Own Words
+              Paraphrased from the sources
             </span>
             <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-8">How Each Tradition Tells It</h2>
             <div className="grid sm:grid-cols-2 gap-px border border-border">

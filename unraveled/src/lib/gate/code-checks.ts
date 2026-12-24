@@ -197,8 +197,7 @@ function hasHealthReview(r: ReportRow): boolean {
 export function countConflicts(r: ReportRow, fields: Field[] = readerFields(r)): GateIssue[] {
   const o = r.synthesized_output;
   const shown: Record<'traditions' | 'findings', { n: number; where: string }[]> = { traditions: [], findings: [] };
-  const tags = realTraditions(o.traditions_analyzed);
-  if (o.report_type === 'cross_cultural' && tags.length) shown.traditions.push({ n: tags.length, where: 'header list of traditions analyzed' });
+  // The header list of traditions is no longer shown (24 Dec), so it is not a count readers see.
   const perspectives = Object.keys(o.how_cultures_describe ?? {}).length;
   if (perspectives) shown.traditions.push({ n: perspectives, where: `"${perspectives} cultural perspectives" (overview)` });
   const layers = (o.jaw_drop_layers ?? []).length;

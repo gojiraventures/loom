@@ -144,7 +144,20 @@ export function applyHides(r: ReportRow, hides: Hide[]): ReportRow {
     const s = c.synthesized_output.sources?.[i];
     if (s) s.url = null;
   }
+  // One source behind a whole culture entry: cite it once, at the end.
+  const cultureMap = c.synthesized_output.how_cultures_describe;
+  for (const [k, v] of Object.entries(cultureMap)) cultureMap[k] = citeOnce(v);
   return cleanAll(c) as ReportRow;
+}
+
+const MARKERS = /\s*\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g;
+
+/** "A.[2] B.[2] C.[2]" becomes "A. B. C.[2]" when every sentence cites the same single source. */
+export function citeOnce(text: string): string {
+  const ss = sentences(text);
+  const sets = ss.map((x) => [...x.matchAll(MARKERS)].map((m) => m[1]).join('|'));
+  if (ss.length < 2 || sets.some((m) => !m) || new Set(sets).size !== 1 || sets[0].includes('|') || /[,–-]/.test(sets[0])) return text;
+  return `${ss.map((x) => x.replace(MARKERS, '')).join(' ')}[${sets[0]}]`;
 }
 
 /** Text at a gate field path, or null. */
@@ -191,26 +204,70 @@ export function visibleWords(r: ReportRow): number {
  * None of this is live until it passes the gate and Mike approves it.
  */
 export type Edit =
-  | { kind: 'culture'; from: string; to?: string; text: string }
+  | { kind: 'culture'; from: string; to?: string; text: string; first?: boolean }
+  /** Exact words in one field replaced (or removed when `to` is ''). The target must exist. */
+  | { kind: 'text'; path: string; from: string; to: string }
+  /** A source removed; its markers go and later markers are renumbered everywhere. */
+  | { kind: 'remove_source'; index: number }
+  /** A whole finding hidden, with its overview explanation. */
+  | { kind: 'hide_finding'; index: number }
   | { kind: 'source'; index: number; set: Partial<ReportRow['synthesized_output']['sources'][number]> }
   | { kind: 'add_source'; source: ReportRow['synthesized_output']['sources'][number] };
 
 export function applyEdits(r: ReportRow, edits: Edit[]): ReportRow {
-  const c = structuredClone(r);
-  const o = c.synthesized_output;
+  let c = structuredClone(r);
+  const o = () => c.synthesized_output;
+  const goneFindings = new Set<number>();
   for (const e of edits) {
     if (e.kind === 'culture') {
-      o.how_cultures_describe = Object.fromEntries(Object.entries(o.how_cultures_describe).map(([k, v]) => (k === e.from ? [e.to ?? k, e.text] : [k, v])));
+      let entries = Object.entries(o().how_cultures_describe).map(([k, v]) => (k === e.from ? [e.to ?? k, e.text] as [string, string] : [k, v] as [string, string]));
+      if (e.first) entries = [...entries.filter(([k]) => k === (e.to ?? e.from)), ...entries.filter(([k]) => k !== (e.to ?? e.from))];
+      o().how_cultures_describe = Object.fromEntries(entries);
       if (e.to && e.to !== e.from) {
         const to = e.to;
-        o.traditions_analyzed = (o.traditions_analyzed ?? []).map((t) => (t === e.from ? to : t));
-        o.shared_elements_matrix = (o.shared_elements_matrix ?? []).map((m) => ({ ...m, traditions: Object.fromEntries(Object.entries(m.traditions ?? {}).map(([t, v]) => [t === e.from ? to : t, v])) }));
+        o().traditions_analyzed = (o().traditions_analyzed ?? []).map((t) => (t === e.from ? to : t));
+        o().shared_elements_matrix = (o().shared_elements_matrix ?? []).map((m) => ({ ...m, traditions: Object.fromEntries(Object.entries(m.traditions ?? {}).map(([t, v]) => [t === e.from ? to : t, v])) }));
       }
     } else if (e.kind === 'source') {
-      if (o.sources[e.index]) o.sources[e.index] = { ...o.sources[e.index], ...e.set };
-    } else {
-      o.sources = [...o.sources, e.source];
+      if (o().sources[e.index]) o().sources[e.index] = { ...o().sources[e.index], ...e.set };
+    } else if (e.kind === 'add_source') {
+      o().sources = [...o().sources, e.source];
+    } else if (e.kind === 'text') {
+      const cur = textAt(c, e.path);
+      if (cur == null || !cur.includes(e.from)) throw new Error(`text edit target not found in ${e.path}: "${e.from.slice(0, 80)}"`);
+      setTextAt(c, e.path, cur.replace(e.from, e.to).replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim());
+    } else if (e.kind === 'remove_source') {
+      const n = e.index + 1;
+      o().sources = o().sources.filter((_, i) => i !== e.index);
+      c = renumber(c, n);
+    } else if (e.kind === 'hide_finding') {
+      goneFindings.add(e.index);
     }
   }
+  if (goneFindings.size) {
+    o().jaw_drop_layers = o().jaw_drop_layers.filter((_, i) => !goneFindings.has(i));
+    if (c.overview_findings) c.overview_findings = c.overview_findings.filter((_, i) => !goneFindings.has(i));
+  }
+  // Emptied list items are dropped.
+  o().open_questions = (o().open_questions ?? []).filter((q) => q.trim());
+  o().key_findings = (o().key_findings ?? []).filter((k) => k?.finding?.trim());
+  const wis = o().where_it_stands;
+  if (wis) for (const k of ['agreed', 'disputed', 'unresolved', 'would_settle'] as const) if (wis[k]) wis[k] = wis[k]!.filter((t) => t.trim());
   return c;
+}
+
+/** Drops citation [n] and shifts every later number down by one, in every string. */
+function renumber(r: ReportRow, n: number): ReportRow {
+  const fix = (t: string) => t.replace(/(\s*)\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g, (_, ws: string, list: string) => {
+    const nums = list.split(/\s*,\s*/).flatMap((p) => { const [a, b] = p.split(/\s*[–-]\s*/).map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; })
+      .filter((x) => x !== n).map((x) => (x > n ? x - 1 : x));
+    return nums.length ? ws + nums.map((x) => `[${x}]`).join('') : '';
+  }).replace(/(\[\d+\])(?=\1)/g, '');
+  const walk = (v: unknown, key?: string): unknown => {
+    if (typeof v === 'string') return key === 'url' ? v : fix(v);
+    if (Array.isArray(v)) return v.map((x) => walk(x));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'sources' ? x : walk(x, k)]));
+    return v;
+  };
+  return walk(r) as ReportRow;
 }

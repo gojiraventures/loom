@@ -16,6 +16,7 @@ const run = JSON.parse(readFileSync(process.argv[2], 'utf8')) as { results: Gate
 const { reports } = JSON.parse(readFileSync('.gate/snapshot.json', 'utf8')) as { reports: ReportRow[] };
 const core = JSON.parse(readFileSync('.gate/core.json', 'utf8')) as Record<string, { entries: { name: string; path: string; kind: string; reason: string }[] }>;
 const verifiedFlood = JSON.parse(readFileSync('.gate/verify-flood-2.json', 'utf8')) as { name: string; sentences: number; supported: number; keep: { sentence: string; supported_by: (number | string)[] }[] }[];
+const round4 = JSON.parse(readFileSync('.gate/round4-edits.json', 'utf8')) as Record<string, Edit[]>;
 const links = (JSON.parse(readFileSync('.gate/links-verified.json', 'utf8')) as { slug: string; n: number; title: string; author?: string; year?: number; url: string; ok: boolean }[]).filter((l) => l.ok);
 
 const FLOOD = 'the-great-flood-cross-civilizational-evidence';
@@ -40,7 +41,7 @@ const CORE_NOT_VERIFIED: Record<string, string> = {
 const withMarkers = (name: string, n: number) => verifiedFlood.find((v) => v.name === name)!.keep.map((k) => `${k.sentence}[${n}]`).join(' ');
 const EDITS: Record<string, Edit[]> = {
   [FLOOD]: [
-    { kind: 'culture', from: 'Babylonian (Atrahasis/Gilgamesh)', to: 'Babylonian (Gilgamesh)', text: withMarkers('Babylonian (Atrahasis/Gilgamesh)', 1) },
+    { kind: 'culture', from: 'Babylonian (Atrahasis/Gilgamesh)', to: 'Babylonian (Gilgamesh)', text: withMarkers('Babylonian (Atrahasis/Gilgamesh)', 1), first: true },
     { kind: 'culture', from: 'Israelite (Genesis)', text: withMarkers('Israelite (Genesis)', 2) },
     { kind: 'culture', from: 'Quiché Maya (Popol Vuh)', text: withMarkers('Quiché Maya (Popol Vuh)', 19) },
     { kind: 'source', index: 1, set: { title: 'The Book of Genesis (King James Version)' } },
@@ -70,9 +71,16 @@ for (const slug of [MK, TART, FLOOD]) {
   const notWrong = slug === MK ? new Set([8]) : new Set<number>();
   const fresh = { ...g, blockers: [...g.blockers, ...codeChecks(r).blockers.filter((b) => b.check === 'cut_off' && b.reason.startsWith('The text starts mid-sentence'))] };
   const kinds = new Map(core[slug].entries.map((e) => [e.name, e]));
-  const hides: (Hide & { decision?: string })[] = planHides(r, fresh)
+  const planned = planHides(r, fresh)
     .filter((h) => !(h.path.startsWith('how_cultures_describe.') && restored.has(h.path.slice(22))))
-    .filter((h) => !(h.kind === 'link' && (relinked.has(Number(h.path.split('.')[1])) || notWrong.has(Number(h.path.split('.')[1])))))
+    .filter((h) => !(h.kind === 'link' && (relinked.has(Number(h.path.split('.')[1])) || notWrong.has(Number(h.path.split('.')[1])))));
+  // Sentence and link hides become exact edits applied first, so later structural edits
+  // (a hidden finding, a removed source) can't shift what they point at.
+  const early: Edit[] = [
+    ...planned.filter((h) => h.kind === 'sentence').map((h): Edit => ({ kind: 'text', path: h.path, from: h.text!, to: '' })),
+    ...planned.filter((h) => h.kind === 'link').map((h): Edit => ({ kind: 'source', index: Number(h.path.split('.')[1]), set: { url: null } })),
+  ];
+  const hides: (Hide & { decision?: string })[] = planned.filter((h) => h.kind === 'field')
     .map((h) => {
       if (!h.path.startsWith('how_cultures_describe.')) return h;
       const name = h.path.slice(22);
@@ -80,12 +88,17 @@ for (const slug of [MK, TART, FLOOD]) {
       const decision = CORE_NOT_VERIFIED[name] ?? (k?.kind === 'filler' ? `Filler: ${k.reason}` : k?.kind === 'not_a_culture' ? `Not a culture: ${k.reason}` : k?.kind === 'core' ? 'Core: source not yet verified.' : `Unclassified: ${k?.reason ?? ''}`);
       return { ...h, decision };
     });
+  const removedAsHides = planned.filter((h) => h.kind !== 'field');
+  edits.unshift(...early);
+  // A round-4 removal of a sentence the leaked-note rule already removed is the same edit: skip it.
+  const done = new Set(early.filter((e) => e.kind === 'text').map((e) => `${(e as { path: string }).path}|${(e as { from: string }).from}`));
+  edits.push(...(round4[slug] ?? []).filter((e) => !(e.kind === 'text' && e.to === '' && done.has(`${e.path}|${e.from}`))));
   const edited = applyEdits(r, edits);
   const before = visibleWords(r);
   const after = visibleWords(applyHides(edited, hides));
   out[slug] = {
     title: r.synthesized_output.title, words_before: before, words_after: after, left_pct: Math.round((after / before) * 100),
-    hides, edits,
+    hides, edits, removed: removedAsHides,
     restored: [...restored].map((name) => ({ name, sentences: verifiedFlood.find((v) => v.name === name)?.sentences })),
     core: core[slug].entries.filter((e) => e.kind === 'core').map((e) => e.name),
   };

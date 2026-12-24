@@ -141,12 +141,19 @@ describe('gate code checks: real bugs that reached the live site', () => {
     expect(checksFor(withLayer('The JIOA altered dossiers to remove SS membership.'))).toContain('missing_citation');
   });
 
-  it('Great Flood: 24 traditions in the header, 12 cultural perspectives', () => {
+  it('Great Flood: "29 cultural traditions" in the summary when the page shows 12 perspectives', () => {
+    const r = clean();
+    r.synthesized_output.report_type = 'cross_cultural';
+    r.synthesized_output.executive_summary = 'An analysis of flood narratives from 29 cultural traditions.[1]';
+    r.synthesized_output.how_cultures_describe = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`Culture ${i}`, `Culture ${i} has a flood account recorded by Frazer.[1]`]));
+    expect(countConflicts(r)[0]?.reason).toMatch(/29 in Research summary.*12 in "12 cultural perspectives"|12 in "12 cultural perspectives".*29 in Research summary/);
+  });
+
+  it('the header tag list is no longer shown, so it is not a count readers see (24 Dec)', () => {
     const r = clean();
     r.synthesized_output.report_type = 'cross_cultural';
     r.synthesized_output.traditions_analyzed = Array.from({ length: 24 }, (_, i) => `Tradition ${i}`);
-    r.synthesized_output.how_cultures_describe = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`Culture ${i}`, `Culture ${i} has a flood account recorded by Frazer.[1]`]));
-    expect(countConflicts(r)[0]?.reason).toMatch(/24 in header list.*12 in "12 cultural perspectives"/);
+    expect(countConflicts(r)).toEqual([]);
   });
 
   it('Tartaria: "over 150 findings" in the intro when the page shows 6', () => {
@@ -188,6 +195,16 @@ describe('gate code checks: real bugs that reached the live site', () => {
     expect(page).toMatch(/const shown = applyHides\(/);
     expect(page).toMatch(/re-checking every source in this report/);
     expect(readFileSync('src/components/topic/SignupCTA.tsx', 'utf8')).not.toMatch(/credibility rating/);
+    // Round 4 (24 Dec): no account pitch, one primary button to the full research; culture entries are paraphrases.
+    const cta = readFileSync('src/components/topic/SignupCTA.tsx', 'utf8');
+    expect(cta).not.toMatch(/free with an account|Create Free Account|\/signup/);
+    expect(cta).toMatch(/Read the full research/i);
+    for (const f of ['src/components/topic/TraditionSamples.tsx', 'src/app/topics/[slug]/page.tsx']) expect(readFileSync(f, 'utf8')).not.toMatch(/In Their Own Words/i);
+    // The brief is shown once; empty pull quotes and thin comparison grids are not rendered; map captions make no claims.
+    expect(page).toMatch(/\{quickBrief && \(\s*<section id="research-summary"|showResearchSummary/);
+    expect(page).toMatch(/MIN_GRID_TRADITIONS/);
+    expect(page).not.toMatch(/Aboriginal Australia, the American Southwest, sub-Saharan Africa, and the Andes/);
+    expect(page).toMatch(/<Prose /);
     // The stored confidence stays in the data (hidden, not deleted), so it is not a blocker.
     const r = clean();
     r.synthesized_output.key_findings = [{ finding: 'x.[1]', confidence: 0.97, evidence_types: ['textual'] }];

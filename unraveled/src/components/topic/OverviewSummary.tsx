@@ -1,10 +1,10 @@
+import { Prose } from '@/components/topic/Prose';
+
 interface OverviewSummaryProps {
   summary: string;
 }
 
 export function OverviewSummary({ summary }: OverviewSummaryProps) {
-  // Split on double-newlines; cap at 3 paragraphs so fallback content doesn't overflow
-  const paragraphs = summary.split('\n\n').filter(Boolean).slice(0, 3);
 
   return (
     <section className="border-b border-border">
@@ -12,12 +12,9 @@ export function OverviewSummary({ summary }: OverviewSummaryProps) {
         <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-gold block mb-5">
           What This Is About
         </span>
-        <div className="max-w-2xl space-y-4">
-          {paragraphs.map((para, i) => (
-            <p key={i} className="text-base text-text-secondary leading-[1.85]">
-              {para}
-            </p>
-          ))}
+        <div className="max-w-2xl">
+          {/* Cap at 3 blocks so fallback content doesn't overflow. */}
+          <Prose text={summary} max={3} className="text-base text-text-secondary leading-[1.85]" />
         </div>
       </div>
     </section>
