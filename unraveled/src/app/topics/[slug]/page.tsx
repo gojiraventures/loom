@@ -19,7 +19,6 @@ import { MediaSection } from '@/components/media/MediaSection';
 import { TopicTOC } from '@/components/TopicTOC';
 import { RelatedResearch } from '@/components/RelatedResearch';
 import { ComponentRenderer } from '@/components/interactive/ComponentRenderer';
-import { StarRating } from '@/components/StarRating';
 import { FeedbackForm } from '@/components/FeedbackForm';
 import { ContentGate } from '@/components/ContentGate';
 import { ShareButtons } from '@/components/ShareButtons';
@@ -1073,11 +1072,6 @@ export default async function TopicPage({
 
       {/* ── Feedback Form ─────────────────────────────────────────────────── */}
       <FeedbackForm articleId={slug} articleTitle={output.title} />
-
-      {/* ── Star Rating ──────────────────────────────────────────────────── */}
-      <div className="max-w-[var(--spacing-content)] mx-auto px-6 w-full">
-        <StarRating articleId={slug} />
-      </div>
 
         </>
       )}

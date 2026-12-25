@@ -14,6 +14,8 @@ export function pageProblems(html: string): string[] {
   const visible = pageText(main);
   const err = visible.match(ERROR_TEXT);
   if (err) problems.push(`error text "${err[0]}" …${visible.slice(Math.max(0, err.index! - 60), err.index! + 60)}…`);
+  // Rating widgets were removed from every report (Mike, 25 Dec)
+  if (/aria-label="Article rating"|aria-label="Rate \d star|No ratings yet/.test(main)) problems.push('rating widget on the page');
   // Sections with nothing but their headings (an audio player counts as content).
   for (const m of main.matchAll(/<section\b([^>]*)>([\s\S]*?)<\/section>/g)) {
     const id = /id="([^"]+)"/.exec(m[1])?.[1] ?? '(no id)';

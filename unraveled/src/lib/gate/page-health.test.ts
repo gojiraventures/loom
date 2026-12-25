@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { pageProblems } from './page-health';
 
@@ -21,5 +23,15 @@ describe('page health', () => {
   it('flags error and placeholder text', () => {
     expect(pageProblems(p('Application error: a client-side exception has occurred'))[0]).toMatch(/Application error/);
     expect(pageProblems(p('Score: NaN out of 100 for this one'))[0]).toMatch(/NaN/);
+  });
+  it('flags a rating widget (removed from every report, 25 Dec)', () => {
+    expect(pageProblems(`<div aria-label="Article rating"><button aria-label="Rate 1 star">☆</button></div><span>No ratings yet</span>`)).toContain('rating widget on the page');
+  });
+});
+
+describe('report page template', () => {
+  it('renders no star rating', () => {
+    const page = readFileSync(join(__dirname, '../../app/topics/[slug]/page.tsx'), 'utf8');
+    expect(page).not.toMatch(/StarRating/);
   });
 });

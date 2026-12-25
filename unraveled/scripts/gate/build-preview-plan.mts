@@ -12,6 +12,7 @@ import { codeChecks } from '../../src/lib/gate/code-checks';
 import { applyEdits, applyHides, planHides, visibleWords, type Edit, type Hide } from '../../src/lib/gate/hides';
 import { readerFields } from '../../src/lib/gate/fields';
 import { removedBy, sweepRemoved, type Place, type Removal } from '../../src/lib/gate/sweep';
+import { orphanQuestions, sourceDetailConflicts } from '../../src/lib/gate/consistency';
 import { FLOOD_NARRATIVES } from '../../src/lib/viz/topics/flood';
 import type { GateResult, ReportRow } from '../../src/lib/gate/types';
 
@@ -30,7 +31,8 @@ const extras = JSON.parse(readFileSync('.gate/extras.json', 'utf8')) as { entiti
 const HIDE_ENTITIES: Record<string, string[]> = {
   [TART]: ['patrick-nunn', 'journal-of-quaternary-science', 'sigismund-von-herberstein', 'william-of-rubruck', 'denis-diderot', 'great-soviet-encyclopedia', 'jean-le-rond-dalembert', 'russian-imperial-administration'],
   // Hidden traditions leave the cards too; Tiwi and Yidinji cards claim more than the report can source.
-  [FLOOD]: ['klamath-people', 'hopi-people', 'anishinaabe-people', 'tiwi-people', 'yidinji-people'],
+  // The Patrick Nunn card gives the wrong journal (Journal of Quaternary Science) and overstates the study (25 Dec).
+  [FLOOD]: ['klamath-people', 'hopi-people', 'anishinaabe-people', 'tiwi-people', 'yidinji-people', 'patrick-nunn'],
 };
 
 // Grid rows and analysed-tradition names (page keywords and tags) that repeat a removed
@@ -51,9 +53,9 @@ const MANUAL_HIDES: Record<string, Hide[]> = {
 
 // Claims removed this round, searched for everywhere a reader or listener could still meet them (Mike, 24 Dec).
 const CLAIM_PATTERNS: Record<string, RegExp[]> = {
-  'mkultra-institutional-psychiatry-documentary-record': [/16,000 pages/i, /20,000 pages/i, /simultaneously (conducting|leading)/i, /secretly billing/i, /sitting president/i, /clerical error/i, /synthesi[sz]es MKUltra/i, /misfiled/i, /Helms and Gottlieb testified/i, /reshaped American psychiatry/i, /World Psychiatric Association/i, /records clerk/i, /wrong warehouse/i, /1977 FOIA request/i, /clearest surviving (textual )?(bridge|link)/i, /which (explicitly )?drew (on|from) (some knowledge developed through )?MKUltra/i, /answers, at least partially/i, /unusual evidentiary weight/i, /constitutes a fourth/i, /these four strands/i],
+  'mkultra-institutional-psychiatry-documentary-record': [/16,000 pages/i, /20,000 pages/i, /simultaneously (conducting|leading)/i, /secretly billing/i, /sitting president/i, /clerical error/i, /synthesi[sz]es MKUltra/i, /misfiled/i, /Helms and Gottlieb testified/i, /reshaped American psychiatry/i, /World Psychiatric Association/i, /records clerk/i, /wrong warehouse/i, /1977 FOIA request/i, /clearest surviving (textual )?(bridge|link)/i, /which (explicitly )?drew (on|from) (some knowledge developed through )?MKUltra/i, /answers, at least partially/i, /unusual evidentiary weight/i, /constitutes a fourth/i, /these four strands/i, /at least 80 institutions|80-plus institutions|80 or more institutions/i, /indigenous knowledge/i, /Helms testified that the program was over/i],
   'tartaria-the-empire-that-never-was-and-the-real-history-that-made-the-myth-possible': [/Aborigin/i, /rival zones/i, /mutually hostile/i, /150 findings/i, /indigenous oral (history|tradition)/i, /only (known|documented) (example|case)/i, /Tartaria (Magna|Parva)/i, /political fragmentation/i, /\b0\.(11|97)\b/, /eight independent disciplines/i, /Timurid Renaissance: Royal/i, /Budj Bim/i, /geographic label, not a political/i, /tracks precisely/i, /politically fragmented/i, /tribal warfare/i, /zero record/i],
-  'the-great-flood-cross-civilizational-evidence': [/match modern seafloor maps/i, /Klamath of Oregon accurately/i, /corroborate[ds]? (these accounts|by bathymetric)|Bathymetric data corroborate/i, /startling precision/i, /centuries of (Christian )?missionary/i, /verified against (modern )?bathymetric/i, /Aboriginal Australians prove/i, /found everywhere else/i, /surprising accuracy/i, /Nobody independently invents/i, /mostly skip floods/i, /no flood stories at all/i, /seven-day (wait|waiting)/i, /largely (absent|lacks)/i, /lacks flood myths/i, /\d+\+? structural parallels/i, /90\/100|convergence score/i, /\b29 (cultural |flood )?traditions/i, /track so neatly/i, /remember real events/i, /clearly borrowed from each other/i],
+  'the-great-flood-cross-civilizational-evidence': [/match modern seafloor maps/i, /Klamath of Oregon accurately/i, /corroborate[ds]? (these accounts|by bathymetric)|Bathymetric data corroborate/i, /startling precision/i, /centuries of (Christian )?missionary/i, /verified against (modern )?bathymetric/i, /Aboriginal Australians prove/i, /found everywhere else/i, /surprising accuracy/i, /Nobody independently invents/i, /mostly skip floods/i, /no flood stories at all/i, /seven-day (wait|waiting)/i, /largely (absent|lacks)/i, /lacks flood myths/i, /\d+\+? structural parallels/i, /90\/100|convergence score/i, /\b29 (cultural |flood )?traditions/i, /track so neatly/i, /remember real events/i, /clearly borrowed from each other/i, /Journal of Quaternary Science/i, /Atrahasis or Gilgamesh/i],
 };
 const MK = 'mkultra-institutional-psychiatry-documentary-record';
 
@@ -149,6 +151,15 @@ for (const slug of [MK, TART, FLOOD]) {
     ...(!hideAudio && x?.audio_script ? [{ where: 'Audio script', text: x.audio_script }] : []),
   ];
   const pageHits = sweepRemoved(pagePlaces, removals);
+  // Permanent checks (25 Dec): one citation, one set of details, in the text and on the cards; no open question about hidden material.
+  const fieldsShown = readerFields(shownRow);
+  const cardPlaces = (extras.entities[slug] ?? []).filter((e) => !HIDE_ENTITIES[slug]?.includes(e.slug)).map((e) => ({ where: `Card: ${e.name}`, subject: e.name, text: `${e.context ?? ''} ${e.bio ?? ''}` }));
+  const questions = fieldsShown.filter((f) => /^open_questions\./.test(f.path)).map((f) => ({ where: f.where, path: f.path, text: f.text }));
+  const consistency = [
+    ...sourceDetailConflicts(shownRow.synthesized_output.sources ?? [], [...fieldsShown.map((f) => ({ where: f.where, text: f.text })), ...cardPlaces]),
+    ...orphanQuestions(r, shownRow, fieldsShown.filter((f) => !/^open_questions\./.test(f.path)).map((f) => f.text).join(' '), questions),
+  ];
+  for (const c of consistency) pageHits.push({ where: c.where, match: c.reason } as (typeof pageHits)[number]);
   // Social copy: unposted pieces that repeat a removed claim go back to draft; posted ones are listed.
   const pieces = extras.pieces.filter((pc) => pc.topic === x?.topic);
   const pieceHits = pieces.map((pc) => ({ pc, hits: sweepRemoved([{ where: `${pc.platform} ${pc.status}`, text: pc.text_content }], removals) })).filter((h) => h.hits.length);

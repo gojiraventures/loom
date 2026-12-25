@@ -19,6 +19,9 @@ describe('flood map data', () => {
     expect(v.map((n) => n.id).sort()).toEqual(['meltwater', 'popolv', 'yellowriver']);
     for (const n of v) expect(n.verified!.url).toMatch(/^https:\/\//);
   });
+  it('Nunn and Reid is cited as the 2016 Australian Geographer paper (47(1), January 2016 issue), as the source list gives it', () => {
+    for (const n of FLOOD_NARRATIVES.filter((x) => /Nunn/.test(x.source) && x.region.includes('Australia'))) expect(n.source).toBe('Nunn & Reid, 2016');
+  });
   it('no description claims more parallels than the report (bug: "12+ structural parallels")', () => {
     for (const n of FLOOD_NARRATIVES.filter((x) => x.verified)) expect(n.desc).not.toMatch(/\d+\+? structural (elements|parallels)/);
   });

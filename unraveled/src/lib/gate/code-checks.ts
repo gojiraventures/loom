@@ -5,6 +5,7 @@
 import { readerFields, type Field } from './fields';
 import { citations, clip, isAbbreviation, normalize, REPAIR_INSTRUCTION, sentences, withoutQuotes, wordCount } from './text';
 import type { GateIssue, ReportRow } from './types';
+import { orphanQuestions, sourceDetailConflicts, unmatchedNames } from './consistency';
 
 // ── Patterns ────────────────────────────────────────────────────────────────
 
@@ -54,7 +55,6 @@ export const realTraditions = (list: string[] | undefined) =>
 const ONLINE_TYPES = new Set(['website', 'newspaper', 'government_record', 'archive', 'museum_db', 'journal']);
 
 export const INTRO_MIN_WORDS = 100;
-
 // ── Checks ──────────────────────────────────────────────────────────────────
 
 const issue = (check: GateIssue['check'], f: Pick<Field, 'path' | 'where'>, reason: string, excerpt?: string): GateIssue =>
@@ -71,7 +71,8 @@ function splice(text: string): string | null {
   return null;
 }
 
-export function codeChecks(r: ReportRow): { blockers: GateIssue[]; notes: GateIssue[] } {
+/** `stored`: the report before hides and edits, so a question about hidden material is caught. */
+export function codeChecks(r: ReportRow, stored: ReportRow = r): { blockers: GateIssue[]; notes: GateIssue[] } {
   const blockers: GateIssue[] = [];
   const notes: GateIssue[] = [];
   const o = r.synthesized_output;
@@ -170,6 +171,13 @@ export function codeChecks(r: ReportRow): { blockers: GateIssue[]; notes: GateIs
       blockers.push({ check: 'dead_link', path: `sources.${i}.url`, where, reason: `The link is not a web address: "${clip(s.url, 60)}".` });
     }
   });
+
+  // Same source cited with different details; open questions about what the page no longer covers (25 Dec)
+  blockers.push(...sourceDetailConflicts(o.sources ?? [], fields.map((f) => ({ where: f.where, path: f.path, text: f.text }))));
+  const questions = fields.filter((f) => f.role === 'question' && /^open_questions\./.test(f.path)).map((f) => ({ where: f.where, path: f.path, text: f.text }));
+  const body = fields.filter((f) => !/^open_questions\./.test(f.path)).map((f) => f.text).join(' ');
+  blockers.push(...orphanQuestions(stored, r, body, questions));
+  notes.push(...unmatchedNames(body, questions));
 
   // Health
   if (o.health_sensitive && !hasHealthReview(r)) {

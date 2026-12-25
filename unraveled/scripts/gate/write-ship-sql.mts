@@ -11,18 +11,20 @@
  *   4. writes one plan per report,
  *   5. checks that the content freeze and the other switches are still on.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const [outDir, approvedBy, gateRun] = process.argv.slice(2);
-if (!outDir || !approvedBy || !gateRun) throw new Error('usage: write-ship-sql.mts <out-dir> <approved_by> <gate_run>');
+const [outDir, approvedBy, gateRun, round = 'r5'] = process.argv.slice(2);
+if (!outDir || !approvedBy || !gateRun) throw new Error('usage: write-ship-sql.mts <out-dir> <approved_by> <gate_run> [round label, e.g. r7]');
 
 const plans = JSON.parse(readFileSync('.gate/hides-preview.json', 'utf8')) as Record<string, {
   hides: unknown[]; edits: unknown[]; hide_entities: string[]; hide_audio: boolean;
   sweep: { page_hits: unknown[]; hold_social: { id: string }[] };
 }>;
 const extras = JSON.parse(readFileSync('.gate/extras.json', 'utf8')) as { dossiers: { id: string; slug: string }[] };
-const TAG = 'r5_' + new Date().toISOString().slice(0, 10).replace(/-/g, '');
+const TAG = `${round}_` + new Date().toISOString().slice(0, 10).replace(/-/g, '');
+// A shipped file is the record of what ran; never overwrite one.
+if (existsSync(join(outDir, `${TAG}-content.sql`))) throw new Error(`${TAG}-content.sql already exists; use a new round label`);
 
 // Dollar-quote with a tag that cannot occur in the payload.
 const dq = (s: string) => { let t = 'p'; while (s.includes(`$${t}$`)) t += 'x'; return `$${t}$${s}$${t}$`; };
@@ -37,7 +39,7 @@ const rows = Object.entries(plans).map(([slug, p]) => {
 const ids = rows.map((r) => lit(r.id)).join(', ');
 const holdIds = rows.flatMap((r) => r.hold).map(lit).join(', ');
 
-const content = `-- Round 5 content file: reader plans for ${rows.map((r) => r.slug).join(', ')}.
+const content = `-- ${round} content file: reader plans for ${rows.map((r) => r.slug).join(', ')}.
 -- Written ${new Date().toISOString()} from .gate/hides-preview.json. Gate run: ${gateRun}.
 -- DO NOT RUN until Mike says go. Undo: ${TAG}-undo.sql (same folder).
 -- The stored reports are not changed. The content freeze and the other switches stay on.
@@ -75,7 +77,7 @@ commit;
 select note as report, jsonb_array_length(plan->'hides') as hides, jsonb_array_length(plan->'edits') as repairs, plan->'hide_audio' as audio_hidden from public.report_reader_plans where dossier_id in (${ids}) order by note;
 `;
 
-const undo = `-- Undo for the round 5 content file (${TAG}). Restores exactly what was there before.
+const undo = `-- Undo for the ${round} content file (${TAG}). Restores exactly what was there before.
 -- The stored reports were never changed, so there is nothing to restore for them.
 
 begin;

@@ -39,7 +39,7 @@ export type CheckId =
   | 'cut_off' | 'duplicate_text' | 'leaked_notes' | 'score_shown' | 'count_mismatch'
   | 'missing_citation' | 'bad_citation_number' | 'dead_link' | 'missing_link'
   | 'unverified_without_search' | 'intro_too_short' | 'first_person' | 'missing_field'
-  | 'health_unreviewed' | 'reused_text'
+  | 'health_unreviewed' | 'reused_text' | 'source_mismatch' | 'orphan_question'
   // an approved removal (Mike's decision on record), not a check result
   | 'removed_claim'
   // independent checker
@@ -142,7 +142,20 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     cause: 'Research findings are pooled across topics, and section writers pick them up regardless of topic.',
     source_fix: 'Findings are tagged with the topic they were researched for; writers only receive findings for this topic or ones the checker has tied to it.',
     example: 'Aboriginal coastline memory appears in Giza, Tartaria, Great Flood and Star People.',
-  },  removed_claim: {
+  },
+  source_mismatch: {
+    name: 'Same source cited with different details', by: 'code', status: 'proven',
+    cause: 'Writers and card generators restate a citation from memory instead of from the source list, so years and journals drift.',
+    source_fix: 'Prose and cards take a citation\'s year and journal from the source list entry; a mismatch blocks the report.',
+    example: 'Great Flood: Nunn & Reid listed as 2015, Australian Geographer; the Patrick Nunn card says "2016 Journal of Quaternary Science".',
+  },
+  orphan_question: {
+    name: 'Open question about something the page does not cover', by: 'code', status: 'proven',
+    cause: 'Open questions are written from the full research before hides and edits, so they can ask about material the page no longer shows.',
+    source_fix: 'Open questions are written after hides and edits, and only about topics the page covers.',
+    example: 'MKUltra open question 5 asked about indigenous knowledge after every culture entry was hidden.',
+  },
+  removed_claim: {
     name: 'Removed by decision', by: 'code', status: 'proven',
     cause: 'A claim Mike removed, or one that repeats it, still appeared in another part of the page.',
     source_fix: 'The removed-claim sweep searches every field, card, grid row, tag, audio script and social post before a plan ships.',
