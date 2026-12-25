@@ -12,7 +12,7 @@ import { Prose } from '@/components/topic/Prose';
 import { readerPlan } from '@/lib/gate/reader-plan';
 import type { ReportRow } from '@/lib/gate/types';
 import { slugToTopic, getTopicEntities } from '@/lib/topics';
-import { FLOOD_NARRATIVES } from '@/lib/viz/topics/flood';
+import { FLOOD_NARRATIVES, MIN_MAP_TRADITIONS, sourcedTraditions } from '@/lib/viz/topics/flood';
 import { synthesisToVizNarratives } from '@/lib/viz/transform';
 import { getTopicMedia } from '@/lib/research/intelligence/gatherer';
 import { MediaSection } from '@/components/media/MediaSection';
@@ -321,6 +321,8 @@ export default async function TopicPage({
   const showGrid = output.shared_elements_matrix.length > 0 && gridTraditions.size >= MIN_GRID_TRADITIONS;
 
   const mapMarkers = vizNarratives.length;
+  // The flood map waits for enough sourced traditions to show a spread (Mike, 25 Dec).
+  const showMap = mapEnabled && vizNarratives.length > 0 && (!FLOOD_SLUGS.has(slug) || sourcedTraditions(vizNarratives) >= MIN_MAP_TRADITIONS);
   // The timeline leaves out geological events; with fewer than two dated traditions it says nothing (24 Dec).
   const timelineDates = vizNarratives.filter((n) => n.type !== 'geological').length;
   const showTimeline = timelineEnabled && timelineDates >= 2;
@@ -328,7 +330,7 @@ export default async function TopicPage({
   // ── Table of Contents ──────────────────────────────────────────────────────
   const tocSections: TocSection[] = [
     ...(quickBrief || output.executive_summary ? [{ id: 'quick-brief', label: 'Quick Brief' }] : []),
-    ...(mapEnabled && vizNarratives.length > 0 ? [{ id: 'geographic-spread', label: 'Geographic Spread' }] : []),
+    ...(showMap ? [{ id: 'geographic-spread', label: 'Geographic Spread' }] : []),
     ...(showTimeline ? [{ id: 'chronology', label: 'Chronology' }] : []),
     { id: 'the-evidence', label: 'The Evidence' },
     ...(showResearchSummary ? [{ id: 'research-summary', label: 'Summary' }] : []),
@@ -535,7 +537,7 @@ export default async function TopicPage({
       {/* Images are distributed inline between content sections below */}
 
       {/* ── World Map ─────────────────────────────────────────────────────── */}
-      {mapEnabled && vizNarratives.length > 0 && (
+      {showMap && (
         <section id="geographic-spread" className="border-b border-border" data-dark>
           <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-6">
             <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">

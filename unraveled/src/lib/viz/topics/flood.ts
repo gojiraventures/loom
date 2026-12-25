@@ -51,3 +51,11 @@ export const FLOOD_NARRATIVES: VizNarrative[] = [
   // ── Islamic ───────────────────────────────────────────────────────────────
   { id: 'quran', lat: 21.42, lng: 39.82, year: 632, title: 'Surah Nuh — Quran', region: 'Mecca / Medina', type: 'textual', tradition: 'Israelite (Genesis)', desc: "Surah 71 is entirely dedicated to Noah (Nuh). Key difference from Genesis: Noah's own son refuses to board the ark and drowns. The Quran's version explicitly diverges from the Hebrew account.", source: 'Quran, Surah 71; Surah Hud 11:25–49', radius: 4 },
 ];
+
+/** The flood map stays hidden until it shows at least this many sourced traditions (Mike, 25 Dec). */
+export const MIN_MAP_TRADITIONS = 5;
+
+/** Distinct traditions among the markers; geological events and archaeological records are not traditions. */
+export function sourcedTraditions(narratives: VizNarrative[]): number {
+  return new Set(narratives.filter((n) => n.type !== 'geological' && !/Record$/.test(n.tradition)).map((n) => n.tradition)).size;
+}
