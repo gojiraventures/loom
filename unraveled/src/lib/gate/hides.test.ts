@@ -232,3 +232,12 @@ describe('permanent check: a removed finding takes its linking lines with it (24
     expect(out.synthesized_output.jaw_drop_layers.map((l) => l.title)).toEqual(['Maps', 'Mongols']);
   });
 });
+
+describe('fill an empty field (25 Dec)', () => {
+  it('sets a field that is empty, and refuses to overwrite one that has text', () => {
+    const r = { synthesized_output: { sources: [], jaw_drop_layers: [], how_cultures_describe: {} }, overview_advocate_summary: null, overview_skeptic_summary: 'Already written.' } as unknown as ReportRow;
+    const out = applyEdits(r, [{ kind: 'set', path: '@overview_advocate_summary', to: 'New summary.' }]);
+    expect(out.overview_advocate_summary).toBe('New summary.');
+    expect(() => applyEdits(r, [{ kind: 'set', path: '@overview_skeptic_summary', to: 'x' }])).toThrow(/not empty/);
+  });
+});

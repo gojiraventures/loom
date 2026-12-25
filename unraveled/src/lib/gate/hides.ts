@@ -172,7 +172,7 @@ export function citeOnce(text: string): string {
 }
 
 /** Text at a gate field path, or null. */
-function textAt(r: ReportRow, path: string): string | null {
+export function textAt(r: ReportRow, path: string): string | null {
   const o = r.synthesized_output as unknown as Obj;
   if (path.startsWith('@')) {
     const m = /^@([a-z_]+)(?:\.(\d+))?$/.exec(path);
@@ -218,6 +218,8 @@ export type Edit =
   | { kind: 'culture'; from: string; to?: string; text: string; first?: boolean }
   /** Exact words in one field replaced (or removed when `to` is ''). The target must exist. */
   | { kind: 'text'; path: string; from: string; to: string }
+  /** Text written into a field that is empty (e.g. a missing short-page summary). Refuses to overwrite. */
+  | { kind: 'set'; path: string; to: string }
   /** A source removed; its markers go and later markers are renumbered everywhere. */
   | { kind: 'remove_source'; index: number }
   /** A whole finding hidden, with its overview explanation. */
@@ -225,7 +227,8 @@ export type Edit =
   | { kind: 'source'; index: number; set: Partial<ReportRow['synthesized_output']['sources'][number]> }
   | { kind: 'add_source'; source: ReportRow['synthesized_output']['sources'][number] };
 
-export function applyEdits(r: ReportRow, edits: Edit[]): ReportRow {
+/** `keepEmpty`: leave emptied list items in place (for applying edits one at a time without shifting indexes). */
+export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = {}): ReportRow {
   let c = structuredClone(r);
   const o = () => c.synthesized_output;
   const goneFindings = new Set<number>();
@@ -247,6 +250,10 @@ export function applyEdits(r: ReportRow, edits: Edit[]): ReportRow {
       const cur = textAt(c, e.path);
       if (cur == null || !cur.includes(e.from)) throw new Error(`text edit target not found in ${e.path}: "${e.from.slice(0, 80)}"`);
       setTextAt(c, e.path, cur.replace(e.from, e.to).replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim());
+    } else if (e.kind === 'set') {
+      const cur = textAt(c, e.path);
+      if (cur != null && cur.trim()) throw new Error(`set: ${e.path} is not empty; use a text edit`);
+      setTextAt(c, e.path, e.to.trim());
     } else if (e.kind === 'remove_source') {
       const n = e.index + 1;
       o().sources = o().sources.filter((_, i) => i !== e.index);
@@ -272,6 +279,7 @@ export function applyEdits(r: ReportRow, edits: Edit[]): ReportRow {
     o().jaw_drop_layers = o().jaw_drop_layers.filter((_, i) => !goneFindings.has(i));
     if (c.overview_findings) c.overview_findings = c.overview_findings.filter((_, i) => !goneFindings.has(i));
   }
+  if (keepEmpty) return c;
   // Emptied list items are dropped.
   o().open_questions = (o().open_questions ?? []).filter((q) => q.trim());
   o().key_findings = (o().key_findings ?? []).filter((k) => k?.finding?.trim());

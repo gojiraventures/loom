@@ -44,3 +44,19 @@ export function sweepRemoved(places: Place[], removals: Removal[]): Hit[] {
   }
   return hits.filter((h, i) => hits.findIndex((x) => x.where === h.where && x.match === h.match) === i);
 }
+
+/**
+ * Permanent check (25 Dec): a removed sentence takes with it the next sentence when
+ * that sentence points back at it ("That combination…", "This means…"). Returns
+ * such sentences that are still in `after`.
+ */
+export function danglingReferences(before: string, removed: string, after: string): string[] {
+  const out: string[] = [];
+  for (const gone of removed.split(/(?<=[.!?])\s+(?=[A-Z])/).map((s) => s.trim()).filter(Boolean)) {
+    const at = before.indexOf(gone);
+    if (at < 0) continue;
+    const next = before.slice(at + gone.length).trim().split(/(?<=[.!?])\s+(?=[A-Z"'])/)[0]?.trim();
+    if (next && /^(That|This|These|Those|Such|It|Its|He|She|They|Their)\b/.test(next) && after.includes(next) && !removed.includes(next)) out.push(next);
+  }
+  return out;
+}

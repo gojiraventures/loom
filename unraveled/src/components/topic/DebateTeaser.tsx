@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 interface DebateTeaserProps {
+  /** The full cases (no longer excerpted here; kept for callers). */
   advocateCase: string;
   skepticCase: string;
   slug: string;
@@ -10,25 +11,18 @@ interface DebateTeaserProps {
   transitionIn?: string | null;
 }
 
-function twoSentences(text: string): string {
-  const clean = text.replace(/\*\*(.*?)\*\*/g, '$1').replace(/\n\n/g, ' ');
-  const sentences = clean.match(/[^.!?]+[.!?]+/g) ?? [];
-  return sentences.slice(0, 2).join(' ').trim();
-}
-
 export function DebateTeaser({
-  advocateCase,
-  skepticCase,
   slug,
   advocateSummary,
   skepticSummary,
   debateIntro,
   transitionIn,
 }: DebateTeaserProps) {
-  const advocateText = advocateSummary ?? twoSentences(advocateCase);
-  const skepticText = skepticSummary ?? twoSentences(skepticCase);
-
-  if (!advocateText && !skepticText) return null;
+  // Only written summaries are shown. An excerpt cut from the full case stopped
+  // mid-argument (25 Dec); without both summaries the full debate stays one click away.
+  const advocateText = advocateSummary?.trim();
+  const skepticText = skepticSummary?.trim();
+  if (!advocateText || !skepticText) return null;
 
   return (
     <section className="border-b border-border">

@@ -154,6 +154,9 @@ export function codeChecks(r: ReportRow, stored: ReportRow = r): { blockers: Gat
   if (!o.executive_summary?.trim()) blockers.push({ check: 'missing_field', path: 'executive_summary', where: 'Research summary', reason: 'The research summary is empty.' });
   if (!(o.jaw_drop_layers ?? []).length) blockers.push({ check: 'missing_field', path: 'jaw_drop_layers', where: 'Findings', reason: 'The report has no findings.' });
   if (!nSources) blockers.push({ check: 'missing_field', path: 'sources', where: 'Sources', reason: 'The report lists no sources.' });
+  // The short page shows only written summaries of each side (25 Dec); without them it has no debate.
+  if (!r.overview_advocate_summary?.trim()) blockers.push({ check: 'missing_field', path: '@overview_advocate_summary', where: 'Debate teaser: case for', reason: 'The short page has no summary of the case for.' });
+  if (!r.overview_skeptic_summary?.trim()) blockers.push({ check: 'missing_field', path: '@overview_skeptic_summary', where: 'Debate teaser: case against', reason: 'The short page has no summary of the case against.' });
 
   // Scores: the page renders none (24 Dec); the stored numbers stay hidden in the data.
   // A test fails if any score display returns to the page.

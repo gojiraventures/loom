@@ -37,7 +37,7 @@ function clean(): ReportRow {
         { title: 'The Search for the Manchurian Candidate', author: 'John Marks', year: 1979, source_type: 'book', url: 'https://example.org/b', credibility_tier: 2 },
       ],
     },
-    quick_brief: null, driving_question: 'What survived?', overview_summary: INTRO, overview_advocate_summary: null, overview_skeptic_summary: null,
+    quick_brief: null, driving_question: 'What survived?', overview_summary: INTRO, overview_advocate_summary: 'The records show deliberate concealment.', overview_skeptic_summary: 'Much of the record was lost, so the scale is uncertain.',
     overview_findings: null, narrative_bridge: null, finding_connectors: null, debate_intro: null, section_transitions: null, origin_context: null,
     selected_components: [],
   };
@@ -74,6 +74,12 @@ describe('gate code checks: real bugs that reached the live site', () => {
   it('Star People: a narrative cut off after "The"', () => {
     const r = withCulture('Lakota / Sioux', 'The Lakota tradition, as recorded by Ronald Goodman, links the people to the Pleiades, Tayamni.[1] The');
     expect(checksFor(r)).toContain('cut_off');
+  });
+
+  it('MKUltra (25 Dec): no short-page case for or against, so the page cut an excerpt that stopped mid-argument', () => {
+    const r = clean();
+    r.overview_advocate_summary = null;
+    expect(codeChecks(r).blockers.find((b) => b.path === '@overview_advocate_summary')?.check).toBe('missing_field');
   });
 
   it('MKUltra: a 29-word intro', () => {

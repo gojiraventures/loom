@@ -29,7 +29,7 @@ function report(): ReportRow {
       how_cultures_describe: {},
       sources: [{ title: 'MKUltra Subproject 68 records', author: 'CIA', year: 1977, source_type: 'government_record', url: 'https://example.org/sp68', credibility_tier: 1, annotation: 'WRITER_SUMMARY_SENTINEL' } as never],
     },
-    quick_brief: null, driving_question: null, overview_summary: INTRO, overview_advocate_summary: null, overview_skeptic_summary: null,
+    quick_brief: null, driving_question: null, overview_summary: INTRO, overview_advocate_summary: 'Funding began in 1957.', overview_skeptic_summary: 'Cameron published psychic driving in 1956.',
     overview_findings: null, narrative_bridge: null, finding_connectors: null, debate_intro: null, section_transitions: null, origin_context: null, selected_components: [],
   };
 }

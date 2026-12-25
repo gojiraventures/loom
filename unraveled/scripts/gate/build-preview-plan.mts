@@ -9,9 +9,9 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { codeChecks } from '../../src/lib/gate/code-checks';
-import { applyEdits, applyHides, planHides, visibleWords, type Edit, type Hide } from '../../src/lib/gate/hides';
+import { applyEdits, applyHides, planHides, textAt, visibleWords, type Edit, type Hide } from '../../src/lib/gate/hides';
 import { readerFields } from '../../src/lib/gate/fields';
-import { removedBy, sweepRemoved, type Place, type Removal } from '../../src/lib/gate/sweep';
+import { danglingReferences, removedBy, sweepRemoved, type Place, type Removal } from '../../src/lib/gate/sweep';
 import { orphanQuestions, sourceDetailConflicts } from '../../src/lib/gate/consistency';
 import { FLOOD_NARRATIVES } from '../../src/lib/viz/topics/flood';
 import type { GateResult, ReportRow } from '../../src/lib/gate/types';
@@ -161,6 +161,21 @@ for (const slug of [MK, TART, FLOOD]) {
     ...orphanQuestions(r, shownRow, fieldsShown.filter((f) => !/^open_questions\./.test(f.path)).map((f) => f.text).join(' '), questions),
   ];
   for (const c of consistency) pageHits.push({ where: c.where, match: c.reason } as (typeof pageHits)[number]);
+  // Permanent check (25 Dec): a removed sentence takes the sentence that points back at it.
+  {
+    let step = r;
+    for (const e of edits) {
+      const next = applyEdits(step, [e], { keepEmpty: true });
+      if (e.kind === 'text' && !e.to.trim()) {
+        // Deletions only: a rewrite stays in place, and the next sentence now points at the new wording.
+        const gone = removedBy(e.from, e.to).join(' ');
+        const before = textAt(step, e.path) ?? '';
+        const after = textAt(edited, e.path) ?? '';
+        for (const d of gone ? danglingReferences(before, gone, after) : []) pageHits.push({ where: `${e.path} (left pointing at removed text)`, match: d });
+      }
+      step = next;
+    }
+  }
   // Social copy: unposted pieces that repeat a removed claim go back to draft; posted ones are listed.
   const pieces = extras.pieces.filter((pc) => pc.topic === x?.topic);
   const pieceHits = pieces.map((pc) => ({ pc, hits: sweepRemoved([{ where: `${pc.platform} ${pc.status}`, text: pc.text_content }], removals) })).filter((h) => h.hits.length);
