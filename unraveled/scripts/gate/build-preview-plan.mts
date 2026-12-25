@@ -48,16 +48,22 @@ const MANUAL_HIDES: Record<string, Hide[]> = {
   ],
   [FLOOD]: [
     { kind: 'field', path: 'shared_elements_matrix.11', why: 'removed_claim', reason: 'Grid row repeats the removed shared seven-day wait claim.' },
+    // The whole grid stays hidden until every cell is checked against a source and it no longer
+    // says the elements appear "independently" (Mike, 25 Dec).
+    ...Array.from({ length: 11 }, (_, i): Hide => ({ kind: 'field', path: `shared_elements_matrix.${i}`, why: 'missing_citation', reason: 'Grid cells not yet checked against a source.' })),
   ],
 };
 
 // Claims removed this round, searched for everywhere a reader or listener could still meet them (Mike, 24 Dec).
 const CLAIM_PATTERNS: Record<string, RegExp[]> = {
-  'mkultra-institutional-psychiatry-documentary-record': [/16,000 pages/i, /20,000 pages/i, /simultaneously (conducting|leading)/i, /secretly billing/i, /sitting president/i, /clerical error/i, /synthesi[sz]es MKUltra/i, /misfiled/i, /Helms and Gottlieb testified/i, /reshaped American psychiatry/i, /World Psychiatric Association/i, /records clerk/i, /wrong warehouse/i, /1977 FOIA request/i, /clearest surviving (textual )?(bridge|link)/i, /which (explicitly )?drew (on|from) (some knowledge developed through )?MKUltra/i, /answers, at least partially/i, /unusual evidentiary weight/i, /constitutes a fourth/i, /these four strands/i, /at least 80 institutions|80-plus institutions|80 or more institutions/i, /indigenous knowledge/i, /Helms testified that the program was over/i],
+  'mkultra-institutional-psychiatry-documentary-record': [/16,000 pages/i, /20,000 pages/i, /simultaneously (conducting|leading)/i, /secretly billing/i, /sitting president/i, /clerical error/i, /synthesi[sz]es MKUltra/i, /misfiled/i, /Helms and Gottlieb testified/i, /reshaped American psychiatry/i, /World Psychiatric Association/i, /records clerk/i, /wrong warehouse/i, /1977 FOIA request/i, /clearest surviving (textual )?(bridge|link)/i, /which (explicitly )?drew (on|from) (some knowledge developed through )?MKUltra/i, /answers, at least partially/i, /unusual evidentiary weight/i, /constitutes a fourth/i, /these four strands/i, /at least 80 institutions|80-plus institutions|80 or more institutions/i, /indigenous knowledge/i, /Helms testified that the program was over/i, /institutional review bodies/i, /researcher-level claims/i],
   'tartaria-the-empire-that-never-was-and-the-real-history-that-made-the-myth-possible': [/Aborigin/i, /rival zones/i, /mutually hostile/i, /150 findings/i, /indigenous oral (history|tradition)/i, /only (known|documented) (example|case)/i, /Tartaria (Magna|Parva)/i, /political fragmentation/i, /\b0\.(11|97)\b/, /eight independent disciplines/i, /Timurid Renaissance: Royal/i, /Budj Bim/i, /geographic label, not a political/i, /tracks precisely/i, /politically fragmented/i, /tribal warfare/i, /zero record/i],
-  'the-great-flood-cross-civilizational-evidence': [/match modern seafloor maps/i, /Klamath of Oregon accurately/i, /corroborate[ds]? (these accounts|by bathymetric)|Bathymetric data corroborate/i, /startling precision/i, /centuries of (Christian )?missionary/i, /verified against (modern )?bathymetric/i, /Aboriginal Australians prove/i, /found everywhere else/i, /surprising accuracy/i, /Nobody independently invents/i, /mostly skip floods/i, /no flood stories at all/i, /seven-day (wait|waiting)/i, /largely (absent|lacks)/i, /lacks flood myths/i, /\d+\+? structural parallels/i, /90\/100|convergence score/i, /\b29 (cultural |flood )?traditions/i, /track so neatly/i, /remember real events/i, /clearly borrowed from each other/i, /Journal of Quaternary Science/i, /Atrahasis or Gilgamesh/i, /nine (structural elements|specific plot points|plot parallels)/i, /in the same order/i, /specific (narrative )?sequence/i, /documented case of textual transmission/i],
+  'the-great-flood-cross-civilizational-evidence': [/match modern seafloor maps/i, /Klamath of Oregon accurately/i, /corroborate[ds]? (these accounts|by bathymetric)|Bathymetric data corroborate/i, /startling precision/i, /centuries of (Christian )?missionary/i, /verified against (modern )?bathymetric/i, /Aboriginal Australians prove/i, /found everywhere else/i, /surprising accuracy/i, /Nobody independently invents/i, /mostly skip floods/i, /no flood stories at all/i, /seven-day (wait|waiting)/i, /largely (absent|lacks)/i, /lacks flood myths/i, /\d+\+? structural parallels/i, /90\/100|convergence score/i, /\b29 (cultural |flood )?traditions/i, /track so neatly/i, /remember real events/i, /clearly borrowed from each other/i, /Journal of Quaternary Science/i, /Atrahasis or Gilgamesh/i, /nine (structural elements|specific plot points|plot parallels)/i, /in the same order/i, /specific (narrative )?sequence/i, /documented case of textual transmission/i, /thirteen years/i, /Shanhaijing|in the Shiji|The Shiji says/i, /is the source of the Genesis flood story/i],
 };
 const MK = 'mkultra-institutional-psychiatry-documentary-record';
+// Grid rows whose every cell has been checked against a source. A grid row shown on a planned
+// report that is not listed here fails the build (Mike, 25 Dec).
+const GRID_VERIFIED: Record<string, number[]> = {};
 
 // Why each hidden core entry could not be sourced (from the verification runs).
 const CORE_NOT_VERIFIED: Record<string, string> = {
@@ -161,6 +167,11 @@ for (const slug of [MK, TART, FLOOD]) {
     ...orphanQuestions(r, shownRow, fieldsShown.filter((f) => !/^open_questions\./.test(f.path)).map((f) => f.text).join(' '), questions),
   ];
   for (const c of consistency) pageHits.push({ where: c.where, match: c.reason } as (typeof pageHits)[number]);
+  // Permanent check (25 Dec): no shared-elements grid row is shown until its cells are checked.
+  if (slug === FLOOD) (shownRow.synthesized_output.shared_elements_matrix ?? []).forEach((m) => {
+    const i = (r.synthesized_output.shared_elements_matrix ?? []).findIndex((x) => x.element === m.element);
+    if (!GRID_VERIFIED[slug]?.includes(i)) pageHits.push({ where: `Shared-elements grid row ${i}`, match: `shown but not checked against a source: ${m.element}` });
+  });
   // Permanent check (25 Dec): a removed sentence takes the sentence that points back at it.
   {
     let step = r;
