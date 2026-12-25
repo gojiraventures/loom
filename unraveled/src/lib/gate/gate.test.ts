@@ -360,3 +360,13 @@ describe('publishing gate: independence and plumbing', () => {
     expect(text).toBe('Genesis is the twelfth studio album by the English rock band Genesis.');
   });
 });
+
+describe('fix list (25 Dec): a recorded repair that was never made blocks the report', () => {
+  it('blocks while a fix item is open, passes once none are open', async () => {
+    const open = await runGate(report(), { ask: scripted(), fetchSource: readable, openFixes: [{ id: 7, field: 'sources.12', error: 'Reference [13] has the wrong title (should be Early Christian and Byzantine Architecture).' }] });
+    expect(open.pass).toBe(false);
+    expect(open.blockers.map((b) => b.check)).toContain('open_fix_item');
+    const none = await runGate(report(), { ask: scripted(), fetchSource: readable, openFixes: [] });
+    expect(none.pass).toBe(true);
+  });
+});

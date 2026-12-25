@@ -52,7 +52,7 @@ export function withoutQuotes(text: string): string {
     .replace(/“[^”]*”/g, ' ')
     .replace(/"[^"]*"/g, ' ')
     .replace(/(^|[\s(])‘[^’]*’(?=[\s.,;:!?)[]|$)/g, '$1 ')
-    .replace(/(^|[\s(])'[^']*'(?=[\s.,;:!?)[]|$)/g, '$1 ');
+    .replace(/(^|[\s(])'(?:[^']|(?<=\w)'(?=\w))*'(?=[\s.,;:!?)[]|$)/g, '$1 ');
 }
 
 export const normalize = (t: string) => t.toLowerCase().replace(/\[\d+[^\]]*\]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();

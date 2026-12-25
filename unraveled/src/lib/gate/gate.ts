@@ -25,6 +25,8 @@ export interface GateDeps {
   corpus?: ReportRow[];
   /** Parallel checker calls per report. */
   concurrency?: number;
+  /** Open items from the fix list (gate_fix_items): recorded repairs never made. Each one blocks. */
+  openFixes?: { id: number | string; field: string; error: string }[];
 }
 
 const chunk = <T>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
@@ -96,6 +98,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   const fields = readerFields(r);
   const code = codeChecks(r);
   const blockers: GateIssue[] = [...code.blockers];
+  for (const f of deps.openFixes ?? []) blockers.push({ check: 'open_fix_item', path: f.field, where: `Fix list item ${f.id}`, reason: `A recorded repair has not been made: ${f.error}` });
   const notes: GateIssue[] = [...code.notes, ...(deps.corpus ? reusedPassages(r, deps.corpus) : [])];
   const couldNot = (path: string, where: string, reason: string, excerpt?: string) =>
     blockers.push({ check: 'check_could_not_run', path, where, reason, ...(excerpt ? { excerpt: clip(excerpt) } : {}) });

@@ -177,7 +177,7 @@ for (const slug of [MK, TART, FLOOD]) {
     let step = r;
     for (const e of edits) {
       const next = applyEdits(step, [e], { keepEmpty: true });
-      if (e.kind === 'text' && !e.to.trim()) {
+      if (e.kind === 'text' && !e.to.trim() && !e.note) {
         // Deletions only: a rewrite stays in place, and the next sentence now points at the new wording.
         const gone = removedBy(e.from, e.to).join(' ');
         const before = textAt(step, e.path) ?? '';

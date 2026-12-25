@@ -19,6 +19,7 @@ import { answerStore } from '../../src/lib/gate/answers';
 import { collectBatch, submitBatch } from '../../src/lib/gate/batch';
 import { cachedFetcher } from '../../src/lib/gate/source-text';
 import type { GateResult, ReportRow } from '../../src/lib/gate/types';
+import { createClient } from '@supabase/supabase-js';
 
 const { taken_at, reports } = JSON.parse(readFileSync('.gate/snapshot.json', 'utf8')) as { taken_at: string; reports: ReportRow[] };
 // --code-only: code checks and source fetching, no checker calls (no model spend).
@@ -45,11 +46,21 @@ const store = answerStore(ANSWERS, CHECKER_MODEL, batch ? {} : { live: askOpenAI
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const todo = only.length ? reports.filter((r) => only.some((s) => r.slug?.includes(s))) : reports;
 const fetchSource = cachedFetcher('.gate/cache');
+// Open fix-list items (gate_fix_items) block their report. If the list cannot be read the run stops:
+// a gate that cannot see the fix list cannot pass anything (fail closed).
+const openFixes = new Map<string, { id: number; field: string; error: string }[]>();
+{
+  const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL ?? '', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '');
+  const { data, error } = await db.from('gate_fix_items').select('id, dossier_id, field, error').eq('status', 'open');
+  if (error) { console.error(`Cannot read the fix list: ${error.message}. Stopping.`); process.exit(1); }
+  for (const f of data ?? []) openFixes.set(f.dossier_id, [...(openFixes.get(f.dossier_id) ?? []), f]);
+}
 const stamp = (codeOnly ? 'code-only-' : '') + new Date().toISOString().slice(0, 19).replace(/:/g, '');
 mkdirSync('.gate/runs', { recursive: true });
 
 async function codeOnlyGate(r: ReportRow): Promise<GateResult> {
   const { blockers, notes } = codeChecks(r);
+  for (const f of openFixes.get(r.id) ?? []) blockers.push({ check: 'open_fix_item', path: f.field, where: `Fix list item ${f.id}`, reason: `A recorded repair has not been made: ${f.error}` });
   const sources = r.synthesized_output.sources ?? [];
   const fetched = await Promise.all(sources.map((s) => (s.url && /^https?:\/\//i.test(s.url) ? fetchSource(s.url) : null)));
   for (const [i, s] of sources.entries()) {
@@ -68,7 +79,7 @@ await Promise.all(Array.from({ length: 3 }, async () => {
   while (next < todo.length) {
     const r = todo[next++];
     const t0 = Date.now();
-    const res: GateResult = codeOnly ? await codeOnlyGate(r) : await runGate(r, { ask: store.ask, fetchSource, corpus: reports, concurrency: 6 });
+    const res: GateResult = codeOnly ? await codeOnlyGate(r) : await runGate(r, { ask: store.ask, fetchSource, corpus: reports, concurrency: 6, openFixes: openFixes.get(r.id) ?? [] });
     results.push(res);
     if (batch && store.pending.length) continue; // answers still coming: no per-report verdicts yet
     console.log(`${res.pass ? 'PASS' : 'FAIL'} ${res.slug} — ${res.blockers.length} blocker(s) in ${Math.round((Date.now() - t0) / 1000)}s [${usage.calls} calls so far]`);

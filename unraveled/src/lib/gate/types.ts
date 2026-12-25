@@ -39,7 +39,7 @@ export type CheckId =
   | 'cut_off' | 'duplicate_text' | 'leaked_notes' | 'score_shown' | 'count_mismatch'
   | 'missing_citation' | 'bad_citation_number' | 'dead_link' | 'missing_link'
   | 'unverified_without_search' | 'intro_too_short' | 'first_person' | 'missing_field'
-  | 'health_unreviewed' | 'reused_text' | 'source_mismatch' | 'orphan_question'
+  | 'health_unreviewed' | 'reused_text' | 'source_mismatch' | 'orphan_question' | 'open_fix_item'
   // an approved removal (Mike's decision on record), not a check result
   | 'removed_claim'
   // independent checker
@@ -154,6 +154,12 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     cause: 'Open questions are written from the full research before hides and edits, so they can ask about material the page no longer shows.',
     source_fix: 'Open questions are written after hides and edits, and only about topics the page covers.',
     example: 'MKUltra open question 5 asked about indigenous knowledge after every culture entry was hidden.',
+  },
+  open_fix_item: {
+    name: 'Recorded repair not yet made', by: 'code', status: 'proven',
+    cause: 'Editor repair instructions were pasted into reports instead of being carried out, so the error they describe stayed on the page.',
+    source_fix: 'Every such instruction is saved to the fix list (gate_fix_items); the report cannot pass until each item is marked fixed with a note.',
+    example: 'Rome to Rome: "Correct the title in reference [13] to Early Christian and Byzantine Architecture" sat in the research summary; reference [13] was never corrected.',
   },
   removed_claim: {
     name: 'Removed by decision', by: 'code', status: 'proven',

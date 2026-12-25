@@ -4,7 +4,7 @@
  * hidden section leaves no gap (an empty list simply isn't rendered).
  */
 import { describe, expect, it } from 'vitest';
-import { applyEdits, applyHides, baseName, hiddenCultureBases, planHides, visibleWords } from './hides';
+import { applyEdits, applyHides, baseName, hiddenCultureBases, planHides, textAt, visibleWords } from './hides';
 import type { GateResult, ReportRow } from './types';
 
 function row(): ReportRow {
@@ -239,5 +239,58 @@ describe('fill an empty field (25 Dec)', () => {
     const out = applyEdits(r, [{ kind: 'set', path: '@overview_advocate_summary', to: 'New summary.' }]);
     expect(out.overview_advocate_summary).toBe('New summary.');
     expect(() => applyEdits(r, [{ kind: 'set', path: '@overview_skeptic_summary', to: 'x' }])).toThrow(/not empty/);
+  });
+});
+
+describe('component text: deep dives and the debate panel (25 Dec)', () => {
+  const r = () => ({
+    synthesized_output: { sources: [], jaw_drop_layers: [], how_cultures_describe: {} },
+    selected_components: [
+      { id: 'tradition_deep_dive', enabled: true, data: { traditions: [{ name: 'Olmec', narrative: 'Among the figurines we find beings. More text here.' }] } },
+      { id: 'debate_simulator', enabled: true, data: { advocate: { paragraphs: ['First paragraph. A confidence level of 0.62 is appropriate here.', 'Second paragraph (finding 99d9e9ae) ends.'] }, skeptic: { paragraphs: ['Skeptic.'] } } },
+    ],
+  }) as unknown as ReportRow;
+  it('reads and edits a deep-dive narrative', () => {
+    const out = applyEdits(r(), [{ kind: 'text', path: '@components.tradition_deep_dive.0', from: 'Among the figurines we find beings.', to: 'The figurines include beings.' }]);
+    expect(textAt(out, '@components.tradition_deep_dive.0')).toBe('The figurines include beings. More text here.');
+  });
+  it('edits the debate panel and keeps its paragraphs', () => {
+    const out = applyEdits(r(), [
+      { kind: 'text', path: '@components.debate_simulator.advocate', from: ' A confidence level of 0.62 is appropriate here.', to: '' },
+      { kind: 'text', path: '@components.debate_simulator.advocate', from: ' (finding 99d9e9ae)', to: '' },
+    ]);
+    const paras = (out.selected_components!.find((c) => c.id === 'debate_simulator')!.data as { advocate: { paragraphs: string[] } }).advocate.paragraphs;
+    expect(paras).toEqual(['First paragraph.', 'Second paragraph ends.']);
+  });
+  it('hides a sentence inside the debate panel', () => {
+    const out = applyHides(r(), [{ kind: 'sentence', path: '@components.debate_simulator.advocate', text: 'A confidence level of 0.62 is appropriate here.', why: 'leaked_notes', reason: 'score' }]);
+    expect(textAt(out, '@components.debate_simulator.advocate')).not.toMatch(/0\.62/);
+  });
+});
+
+describe('remove one list item (25 Dec, Paperclip short page misaligned)', () => {
+  it('drops the item so the explanations after it move up under the right headings', () => {
+    const r = { synthesized_output: { sources: [], jaw_drop_layers: [], how_cultures_describe: {} }, overview_findings: ['A.', 'AI refused.', 'Avrocar.'] } as unknown as ReportRow;
+    expect(applyEdits(r, [{ kind: 'remove_item', path: '@overview_findings', index: 1, expect: 'AI refused.' }]).overview_findings).toEqual(['A.', 'Avrocar.']);
+    expect(() => applyEdits(r, [{ kind: 'remove_item', path: '@overview_findings', index: 1, expect: 'Something else.' }])).toThrow(/does not start with/);
+  });
+});
+
+describe('explanations paired by finding title (25 Dec, Paperclip)', () => {
+  const r = () => ({ synthesized_output: { sources: [], how_cultures_describe: {}, jaw_drop_layers: [{ title: 'Paperback' }, { title: 'Avrocar' }, { title: 'Bell' }] }, overview_findings: ['Paperback text.', 'AI refused.', 'Avrocar text.'] }) as unknown as ReportRow;
+  it('places each explanation under its own finding, and none where none is paired', () => {
+    const out = applyEdits(r(), [{ kind: 'pair_explanations', pairs: [{ title: 'Paperback', text: 'Paperback text.' }, { title: 'Avrocar', text: 'Avrocar text.' }] }]);
+    expect(out.overview_findings).toEqual(['Paperback text.', 'Avrocar text.', null]);
+  });
+  it('refuses a title that is not a finding', () => {
+    expect(() => applyEdits(r(), [{ kind: 'pair_explanations', pairs: [{ title: 'Nope', text: 'x' }] }])).toThrow(/no finding titled/);
+  });
+});
+
+describe('hide the whole debate panel (25 Dec, Nature\'s Exit)', () => {
+  it('switches the panel off so neither side shows', () => {
+    const r = { synthesized_output: { sources: [], how_cultures_describe: {}, jaw_drop_layers: [] }, selected_components: [{ id: 'debate_simulator', enabled: true, data: { advocate: { paragraphs: ['A.'] }, skeptic: { paragraphs: ['S.'] } } }] } as unknown as ReportRow;
+    const out = applyHides(r, [{ kind: 'field', path: '@components.debate_simulator', why: 'missing_citation', reason: 'claims rested on internal IDs' }]);
+    expect(out.selected_components!.find((c) => c.id === 'debate_simulator')!.enabled).toBe(false);
   });
 });

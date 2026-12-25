@@ -118,6 +118,10 @@ export function applyHides(r: ReportRow, hides: Hide[]): ReportRow {
   const goneNames = new Set<string>();
   for (const p of fieldPaths) if (p.startsWith('how_cultures_describe.')) { const n = p.slice('how_cultures_describe.'.length); delete cultures[n]; goneNames.add(n); }
 
+  // A whole debate panel (both sides) switched off.
+  const ds = c.selected_components?.find((x) => x.id === 'debate_simulator');
+  if (ds && fieldPaths.has('@components.debate_simulator')) ds.enabled = false;
+
   const dd = c.selected_components?.find((x) => x.id === 'tradition_deep_dive');
   if (dd?.data) {
     const d = dd.data as { traditions?: unknown[] };
@@ -172,8 +176,27 @@ export function citeOnce(text: string): string {
 }
 
 /** Text at a gate field path, or null. */
+/** A deep-dive narrative or one side of the debate panel ("@components.tradition_deep_dive.3", "@components.debate_simulator.advocate"). */
+function componentText(r: ReportRow, path: string): { get: () => string | null; set: (t: string) => void } | null {
+  const m = /^@components\.(tradition_deep_dive|debate_simulator)\.(\w+)$/.exec(path);
+  if (!m) return null;
+  const c = r.selected_components?.find((x) => x.id === m[1]);
+  const d = (c?.data ?? {}) as Obj;
+  if (m[1] === 'tradition_deep_dive') {
+    const t = ((d.traditions ?? []) as Obj[])[Number(m[2])];
+    return { get: () => (typeof t?.narrative === 'string' ? t.narrative : null), set: (x) => { if (t) t.narrative = x; } };
+  }
+  const side = d[m[2]] as { paragraphs?: string[] } | undefined;
+  return {
+    get: () => (side?.paragraphs?.length ? side.paragraphs.join('\n\n') : null),
+    set: (x) => { if (side) side.paragraphs = x.split(/\n\n+/).map((p) => p.trim()).filter(Boolean); },
+  };
+}
+
 export function textAt(r: ReportRow, path: string): string | null {
   const o = r.synthesized_output as unknown as Obj;
+  const comp = componentText(r, path);
+  if (comp) return comp.get();
   if (path.startsWith('@')) {
     const m = /^@([a-z_]+)(?:\.(\d+))?$/.exec(path);
     if (!m) return null;
@@ -189,6 +212,8 @@ export function textAt(r: ReportRow, path: string): string | null {
 
 function setTextAt(r: ReportRow, path: string, text: string): void {
   const o = r.synthesized_output as unknown as Obj;
+  const comp = componentText(r, path);
+  if (comp) { comp.set(text); return; }
   if (path.startsWith('@')) {
     const m = /^@([a-z_]+)(?:\.(\d+))?$/.exec(path)!;
     const root = r as unknown as Obj;
@@ -217,9 +242,14 @@ export function visibleWords(r: ReportRow): number {
 export type Edit =
   | { kind: 'culture'; from: string; to?: string; text: string; first?: boolean }
   /** Exact words in one field replaced (or removed when `to` is ''). The target must exist. */
-  | { kind: 'text'; path: string; from: string; to: string }
+  /** `note`: the removed text is an inserted editor or AI note, so nothing after it can refer back to it. */
+  | { kind: 'text'; path: string; from: string; to: string; note?: boolean }
   /** Text written into a field that is empty (e.g. a missing short-page summary). Refuses to overwrite. */
   | { kind: 'set'; path: string; to: string }
+  /** One item removed from a list on the dossier row (e.g. a misaligned overview explanation); `expect` guards the target. */
+  /** Short-page explanations keyed by their finding's title (the finding's ID); unpaired findings get none. */
+  | { kind: 'pair_explanations'; pairs: { title: string; text: string }[] }
+  | { kind: 'remove_item'; path: '@overview_findings' | '@finding_connectors'; index: number; expect: string }
   /** A source removed; its markers go and later markers are renumbered everywhere. */
   | { kind: 'remove_source'; index: number }
   /** A whole finding hidden, with its overview explanation. */
@@ -254,6 +284,15 @@ export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = 
       const cur = textAt(c, e.path);
       if (cur != null && cur.trim()) throw new Error(`set: ${e.path} is not empty; use a text edit`);
       setTextAt(c, e.path, e.to.trim());
+    } else if (e.kind === 'pair_explanations') {
+      const layers = o().jaw_drop_layers;
+      for (const p of e.pairs) if (!layers.some((l) => l.title === p.title)) throw new Error(`pair_explanations: no finding titled "${p.title.slice(0, 60)}"`);
+      c.overview_findings = layers.map((l) => e.pairs.find((p) => p.title === l.title)?.text ?? null) as never;
+    } else if (e.kind === 'remove_item') {
+      const key = e.path.slice(1) as 'overview_findings' | 'finding_connectors';
+      const list = c[key] as string[] | null | undefined;
+      if (!list || !(list[e.index] ?? '').startsWith(e.expect)) throw new Error(`remove_item: ${e.path}.${e.index} does not start with "${e.expect.slice(0, 40)}"`);
+      c[key] = list.filter((_, i) => i !== e.index) as never;
     } else if (e.kind === 'remove_source') {
       const n = e.index + 1;
       o().sources = o().sources.filter((_, i) => i !== e.index);

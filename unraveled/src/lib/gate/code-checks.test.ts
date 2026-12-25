@@ -298,3 +298,11 @@ describe('gate text helpers', () => {
     expect(citations('a [1] b [2, 3] c [4-6] d [7][8]')).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 });
+
+describe('quotations are not the report speaking as "we" (25 Dec)', () => {
+  it("skips a single-quoted quotation with an apostrophe inside (Illusion Engine, Musk)", () => {
+    const r = clean();
+    r.synthesized_output.how_cultures_describe = { 'Simulation Hypothesis (Contemporary)': "At the 2016 Code Conference, Musk argued that games could be played on billions of devices, so 'it would seem to follow that the odds that we're in base reality is one in billions.' Critics disagree.[1]" };
+    expect(checksFor(r)).not.toContain('first_person');
+  });
+});
