@@ -47,7 +47,9 @@ end $$;
 const at = sql.lastIndexOf('\ncommit;');
 const guarded = sql.slice(0, at) + '\n' + guard + sql.slice(at);
 await run(guarded);
-const target = sql.match(/\$p\$\{"hides":\[\{"kind":"field","path":"([^"]{3,})/)?.[1];
+// One character changed in the first path of the first plan, whatever kind of hide or edit it belongs to.
+const target = sql.match(/\$p\$\{[\s\S]*?"path":"([^"]{3,})/)?.[1];
+if (!target) throw new Error('no plan path to change for the self-test');
 let aborted = false;
 try { await run(guarded.replace(target!, target!.slice(0, -1) + (target!.endsWith('x') ? 'y' : 'x'))); } catch (e) { aborted = /does not match/.test(String(e)); }
 if (!aborted) throw new Error('guard did not abort on a one-character change');
