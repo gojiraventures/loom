@@ -64,7 +64,11 @@ export default async function ReleasePage({ params }: { params: Promise<{ id: st
       undo = { possible: true, warnings: undoWarnings(r.removed, r.lastRelease.at, text) };
     } catch { undo = { possible: true, warnings: ['The older version could not be read to check it. Hiding the section is safer.'] }; }
   }
-  const sections = r.live ? [...shownFields(r.live).entries()].map(([path, f]) => ({ path, where: f.where })) : [];
+  const sections = r.live ? [
+    ...[...shownFields(r.live).entries()].map(([path, f]) => ({ path, where: f.where })),
+    ...(r.live.report.audio_script ? [{ path: 'audio', where: 'Audio overview' }] : []),
+    ...r.live.cards.map((x) => ({ path: `card:${x.kind}:${x.slug}`, where: `Card: ${x.name}` })),
+  ] : [];
   const base = r.slug ? `/topics/${r.slug}?candidate=${c.id}` : null;
 
   return (

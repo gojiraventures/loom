@@ -39,11 +39,14 @@ begin
 end $$;
 
 -- ── What readers see, and its fingerprint ───────────────────────────────────
--- Bookkeeping columns readers never see, and the publish flags, are not part of a version.
+-- Columns no public page, API, sitemap or Muse route reads (checked against the code, 26 Dec), and
+-- the publish flags, are not part of a version: research bookkeeping may update them on a live report.
 create or replace function public.reader_columns(d public.topic_dossiers) returns jsonb
 language sql stable set search_path = public as $$
   select to_jsonb(d) - array['updated_at', 'editorial_review', 'link_checked_at', 'last_researched_at',
-                             'pinecone_id', 'published', 'published_at', 'featured']
+                             'pinecone_id', 'published', 'published_at', 'featured',
+                             'total_sessions', 'total_findings', 'total_sources', 'key_open_questions', 'accumulated_knowledge',
+                             'finding_count_cumulative', 'source_count_cumulative', 'audio_generated_at', 'recommended_components']
 $$;
 
 -- The cards shown on a report, exactly as the page loads them (src/lib/topics.ts getTopicEntities):
@@ -285,6 +288,12 @@ begin
   if public.releasing() then if TG_OP = 'DELETE' then return old; end if; return new; end if;
   if TG_OP = 'UPDATE' then n := to_jsonb(new); end if;
   label := coalesce(o ->> 'full_name', o ->> 'name', 'card');
+  -- Hide, don't delete: a card shown on a live report is unpublished, never deleted.
+  if TG_OP = 'DELETE' and o ->> 'status' = 'published' and exists (
+       select 1 from public.people_topics pt where kind = 'person' and pt.person_id = old.id and public.dossier_is_live(pt.topic_id)
+       union all select 1 from public.institution_topics it where kind = 'institution' and it.institution_id = old.id and public.dossier_is_live(it.topic_id)) then
+    perform public.lock_refuse('deleting a card shown on a live report (unpublish it instead)', label);
+  end if;
   was_shown := o ->> 'status' = 'published' and o ->> 'slug' is not null;
   now_shown := TG_OP = 'UPDATE' and n ->> 'status' = 'published' and n ->> 'slug' is not null;
   for d in select x.topic_id from (
@@ -477,7 +486,14 @@ begin
   if who is null then raise exception using errcode = 'UT004', message = 'Only Mike''s logged-in account can hide a section.'; end if;
   select plan into p from public.report_reader_plans where dossier_id = dossier;
   p := coalesce(p, '{"hides":[],"edits":[],"hide_entities":[],"hide_audio":false}'::jsonb);
-  p := jsonb_set(p, '{hides}', coalesce(p -> 'hides', '[]'::jsonb) || jsonb_build_array(jsonb_build_object('kind', 'field', 'path', path, 'why', 'taken_down', 'reason', reason)));
+  -- 'audio' hides the audio overview; 'card:<kind>:<slug>' hides one card on this report; anything else is a field.
+  if path = 'audio' then
+    p := jsonb_set(p, '{hide_audio}', 'true'::jsonb);
+  elsif path like 'card:%' then
+    p := jsonb_set(p, '{hide_entities}', coalesce(p -> 'hide_entities', '[]'::jsonb) || to_jsonb(split_part(path, ':', 3)));
+  else
+    p := jsonb_set(p, '{hides}', coalesce(p -> 'hides', '[]'::jsonb) || jsonb_build_array(jsonb_build_object('kind', 'field', 'path', path, 'why', 'taken_down', 'reason', reason)));
+  end if;
   insert into public.release_in_progress values (txid_current()) on conflict do nothing;
   insert into public.report_reader_plans (dossier_id, plan, approved_by, gate_run, note) values (dossier, p, who, 'take-down', 'hide_section')
   on conflict (dossier_id) do update set plan = excluded.plan, approved_by = excluded.approved_by, approved_at = now(), gate_run = excluded.gate_run;
@@ -504,7 +520,10 @@ begin
   p := case when jsonb_typeof(prior -> 'plan') = 'object' then prior -> 'plan' end;
   for h in select r.details from public.release_log r where r.dossier_id = dossier and r.action = 'hide_section' and r.id > l.id order by r.id loop
     p := coalesce(p, '{"hides":[],"edits":[],"hide_entities":[],"hide_audio":false}'::jsonb);
-    p := jsonb_set(p, '{hides}', coalesce(p -> 'hides', '[]'::jsonb) || jsonb_build_array(jsonb_build_object('kind', 'field', 'path', h.details ->> 'path', 'why', 'taken_down', 'reason', h.details ->> 'reason')));
+    if h.details ->> 'path' = 'audio' then p := jsonb_set(p, '{hide_audio}', 'true'::jsonb);
+    elsif h.details ->> 'path' like 'card:%' then p := jsonb_set(p, '{hide_entities}', coalesce(p -> 'hide_entities', '[]'::jsonb) || to_jsonb(split_part(h.details ->> 'path', ':', 3)));
+    else p := jsonb_set(p, '{hides}', coalesce(p -> 'hides', '[]'::jsonb) || jsonb_build_array(jsonb_build_object('kind', 'field', 'path', h.details ->> 'path', 'why', 'taken_down', 'reason', h.details ->> 'reason')));
+    end if;
   end loop;
   insert into public.release_in_progress values (txid_current()) on conflict do nothing;
   if p is null then

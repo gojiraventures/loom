@@ -73,6 +73,8 @@ export async function saveArticle(db: Client, row: Article, changes: Article) {
       ? guarded.is('editorial_review->>status', null)
       : guarded.eq('editorial_review->>status', before.status);
   const { data, error } = await checked.select('*').maybeSingle();
+  // A published report is locked (migration 017): changes go through Admin → Releases.
+  if (error?.code === 'UT003') return { error: { message: `${error.message} Prepare the change as a release instead (Admin → Releases).`, status: 423 }, data: null };
   if (error) return { error: { message: 'Article save failed. Reload and retry.', status: 500 }, data: null };
   if (!data) return { error: { message: conflict, status: 409 }, data: null };
   return { error: null, data };

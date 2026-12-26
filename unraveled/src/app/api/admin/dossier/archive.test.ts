@@ -71,3 +71,10 @@ it('checks the version and QA verdict and reports a concurrent edit', async () =
   expect(query.eq).toHaveBeenCalledWith('editorial_review->>status', 'passed');
   expect(result.error?.status).toBe(409);
 });
+it('says plainly when the report is locked, instead of "retry"', async () => {
+  const { db, query } = setup();
+  query.maybeSingle.mockResolvedValueOnce({ data: null, error: { code: 'UT003', message: 'Published reports are locked: changing the text on "History" needs a gate run and Mike\'s approval (release), or a take-down.' } });
+  const result = await saveArticle(db, original, { title: 'After' });
+  expect(result.error?.status).toBe(423);
+  expect(result.error?.message).toMatch(/locked.*Releases/);
+});

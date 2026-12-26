@@ -325,12 +325,17 @@ describe('017 release gate, end to end', () => {
     await as('mike', `select undo_release($1)`, [A]);
     const [p] = await as<{ plan: { hides: { path: string }[] } }>('owner', `select plan from report_reader_plans where dossier_id = '${A}'`);
     expect(p.plan.hides.map((h) => h.path)).toContain('skeptic_case');
+    // The audio and a single card come down the same way, and stay down through an undo.
+    await as('mike_one_step', `select hide_section($1, 'audio', 'audio repeats a cut claim')`, [A]);
+    await as('mike_one_step', `select hide_section($1, 'card:person:patrick-nunn', 'card overstates')`, [A]);
+    const [p2] = await as<{ plan: { hide_audio: boolean; hide_entities: string[] } }>('owner', `select plan from report_reader_plans where dossier_id = '${A}'`);
+    expect([p2.plan.hide_audio, p2.plan.hide_entities]).toEqual([true, ['patrick-nunn']]);
     await as('mike', `select take_down_report($1, 'test')`, [C]);
     await refused(as('job', `update topic_dossiers set published = true where id = '${C}'`), /locked/);
     expect(await watch()).toEqual([]);
     expect((await as<{ action: string }>('owner', `select action from release_log where action in ('hide_section', 'undo_release', 'take_down') order by id`)).map((r) => r.action))
-      .toEqual(['hide_section', 'undo_release', 'take_down']);
-    note('take-downs: hide a section, undo (section stays hidden), unpublish; republishing refused without the gate');
+      .toEqual(['hide_section', 'undo_release', 'hide_section', 'hide_section', 'take_down']);
+    note('take-downs: hide a section, undo (section stays hidden), hide the audio, hide one card, unpublish; republishing refused without the gate');
   });
 
   it('13. owner access changing a live report directly: logged where possible, caught by the hourly check, alert sent', async () => {
