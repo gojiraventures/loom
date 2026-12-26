@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createSessionSupabaseClient } from '@/lib/supabase-session';
 
-export const ADMIN_EMAILS = new Set(['mikeburnsinnovate@gmail.com', 'mike@xfuel.ai']);
+export const ADMIN_EMAILS = new Set(['mikeburnsinnovate@gmail.com']);
 
 /** True when the current visitor is a signed-in admin. For server components. */
 export async function isAdminViewer(): Promise<boolean> {

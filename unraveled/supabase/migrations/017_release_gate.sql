@@ -11,7 +11,7 @@
 -- a daily note says "all pages match" with the log's latest fingerprint: no daily note means the check is down.
 
 -- ── Who can approve ─────────────────────────────────────────────────────────
--- Keyed by the account's user id, not the email: an email with no account (mike@xfuel.ai has none)
+-- Keyed by the account's user id, not the email: an address with no account
 -- could otherwise be registered by anyone and approve. Both the id and the email in the login must match.
 create table if not exists public.gate_admins (user_id uuid primary key, email text not null);
 insert into public.gate_admins values ('3a5743a4-d434-4507-b07e-76adc69a6d9b', 'mikeburnsinnovate@gmail.com') on conflict do nothing;
