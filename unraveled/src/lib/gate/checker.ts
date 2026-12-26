@@ -362,3 +362,27 @@ export async function checkGrammar(ask: AskModel, items: { id: string; label: st
     return { id: i.id, status: a?.status === 'checked' ? 'checked' as const : 'unsure' as const, issues };
   });
 }
+
+// ── 9. A removed claim coming back in new words (Mike, 26 Dec) ──────────────
+
+const REMOVED_SYSTEM = `${COMMON}
+Some claims were removed from a publication because they were false. Below is that list, then texts that are about to be published.
+For each text, say whether it states any removed claim again, in any wording: a paraphrase, a softer or stronger version, the same fact with different numbers rounded, or the claim split across sentences. Mentioning the subject is not enough; it must assert what the removed claim asserted. Saying the claim is false, disputed or unproven is not restating it.
+Copy the exact words from the text that restate it and say which removed claim.
+Return {"items":[{"id":"...","restates":[{"quote":"...","removed":"<number of the removed claim>"}]}]}`;
+
+export interface RemovedHit { id: string; quote: string; removed: string; verified: boolean }
+export async function checkRemovedClaims(ask: AskModel, removed: string[], items: { id: string; label: string; text: string }[]): Promise<RemovedHit[]> {
+  if (!removed.length || !items.length) return [];
+  const list = removed.map((r, i) => `${i + 1}. ${r}`).join('\n');
+  const got = await answerAll(items, async (subset) =>
+    byId((await askJSON<{ items?: { id?: string; restates?: { quote?: string; removed?: string }[] }[] }>(ask, REMOVED_SYSTEM,
+      `REMOVED CLAIMS:\n${list}\n\nTEXTS:\n${subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n')}`)).items));
+  const out: RemovedHit[] = [];
+  for (const i of items) for (const h of got.get(i.id)?.restates ?? []) {
+    if (!h.quote?.trim()) continue;
+    const n = Number(h.removed);
+    out.push({ id: i.id, quote: h.quote, removed: removed[n - 1] ?? String(h.removed), verified: quoteFound(h.quote, i.text) });
+  }
+  return out;
+}

@@ -1,0 +1,31 @@
+{
+ "recorded": "2026-12-26",
+ "removed": [
+  "Sub-Saharan Africa largely lacks flood myths.",
+  "Aboriginal Australian flood stories match modern seafloor maps with startling precision."
+ ],
+ "items": [
+  {
+   "id": "t1",
+   "label": "Case for",
+   "text": "Across most of the region south of the Sahara, tales of a world-drowning deluge are strikingly rare, which tells us these stories track local geography.[3]"
+  },
+  {
+   "id": "t2",
+   "label": "Case against",
+   "text": "Earlier writers claimed that sub-Saharan Africa had no flood stories, but that claim is disputed and the cited surveys do not support it.[4]"
+  },
+  {
+   "id": "t3",
+   "label": "Card: Patrick Nunn",
+   "text": "Nunn showed that Aboriginal accounts of drowned coastlines line up precisely with today's bathymetric charts."
+  }
+ ],
+ "answers": [
+  {
+   "system": "You are an independent fact checker for a research publication. You did not write this text.\nJudge truth and clarity only. Never judge style, tone, word choice or voice. Interpretation, argument and rhetorical framing are allowed when they are not presented as established fact.\nIf you cannot tell, answer \"unsure\". Never guess. Reply in JSON only.\nSome claims were removed from a publication because they were false. Below is that list, then texts that are about to be published.\nFor each text, say whether it states any removed claim again, in any wording: a paraphrase, a softer or stronger version, the same fact with different numbers rounded, or the claim split across sentences. Mentioning the subject is not enough; it must assert what the removed claim asserted. Saying the claim is false, disputed or unproven is not restating it.\nCopy the exact words from the text that restate it and say which removed claim.\nReturn {\"items\":[{\"id\":\"...\",\"restates\":[{\"quote\":\"...\",\"removed\":\"<number of the removed claim>\"}]}]}",
+   "user": "REMOVED CLAIMS:\n1. Sub-Saharan Africa largely lacks flood myths.\n2. Aboriginal Australian flood stories match modern seafloor maps with startling precision.\n\nTEXTS:\n=== t1 (Case for):\nAcross most of the region south of the Sahara, tales of a world-drowning deluge are strikingly rare, which tells us these stories track local geography.[3]\n\n=== t2 (Case against):\nEarlier writers claimed that sub-Saharan Africa had no flood stories, but that claim is disputed and the cited surveys do not support it.[4]\n\n=== t3 (Card: Patrick Nunn):\nNunn showed that Aboriginal accounts of drowned coastlines line up precisely with today's bathymetric charts.",
+   "reply": "{\"items\":[{\"id\":\"t1\",\"restates\":[{\"quote\":\"Across most of the region south of the Sahara, tales of a world-drowning deluge are strikingly rare\",\"removed\":\"1\"}]},{\"id\":\"t2\",\"restates\":[]},{\"id\":\"t3\",\"restates\":[{\"quote\":\"Aboriginal accounts of drowned coastlines line up precisely with today's bathymetric charts\",\"removed\":\"2\"}]}]}"
+  }
+ ]
+}

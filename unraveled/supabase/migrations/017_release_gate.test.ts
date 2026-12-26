@@ -1,0 +1,361 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { AskModel } from '../../src/lib/gate/checker';
+import { gateIssues, judge, type SoftFail, type Version } from '../../src/lib/gate/release';
+import { clean } from '../../src/lib/gate/test-report';
+import { composeAlert, type TickResult } from '../../src/lib/gate/watch';
+
+/**
+ * End-to-end test of the release gate (Mike, 26 Dec): the real migrations 014-017 on a copy of the
+ * real tables, the real gate run (code checks + the independent checker's removed-claims check on
+ * every field, card and audio script) and the real roles: Mike's login, a logged-in stranger, the
+ * service key every job, script and Muse uses, and the database owner.
+ *
+ * The checker's answers on the three risky texts are its real answers, recorded 26 Dec
+ * (fixtures/removed-claims-reworded.json). Texts it was never asked about are answered "repeats
+ * nothing"; the code checks still run on them for real.
+ */
+const MIKE_ID = '3a5743a4-d434-4507-b07e-76adc69a6d9b';
+const MIKE = JSON.stringify({ role: 'authenticated', sub: MIKE_ID, email: 'mikeburnsinnovate@gmail.com' });
+const STRANGER_AS_XFUEL = JSON.stringify({ role: 'authenticated', sub: '11111111-1111-1111-1111-111111111111', email: 'mike@xfuel.ai' });
+const STRANGER_AS_MIKE = JSON.stringify({ role: 'authenticated', sub: '22222222-2222-2222-2222-222222222222', email: 'mikeburnsinnovate@gmail.com' });
+const JOB = JSON.stringify({ role: 'service_role' });
+
+const A = 'aaaaaaaa-0000-0000-0000-000000000001'; // live report with two known problems
+const B = 'bbbbbbbb-0000-0000-0000-000000000002'; // new report, not published
+const C = 'cccccccc-0000-0000-0000-000000000003'; // new report, not published
+
+const fx = JSON.parse(readFileSync(join(__dirname, '../../src/lib/gate/fixtures/removed-claims-reworded.json'), 'utf8')) as {
+  removed: string[]; items: { id: string; label: string; text: string }[]; answers: { system: string; user: string; reply: string }[];
+};
+const T1 = fx.items[0].text; // "Sub-Saharan Africa largely lacks flood myths", reworded
+const T3 = fx.items[2].text; // the Nunn card: "line up precisely with today's bathymetric charts"
+const recorded = new Map<string, unknown[]>();
+for (const r of (JSON.parse(fx.answers[0].reply) as { items: { id: string; restates: unknown[] }[] }).items) {
+  recorded.set(fx.items.find((i) => i.id === r.id)!.text, r.restates);
+}
+const replay: AskModel = async (system, user) => {
+  if (system !== fx.answers[0].system) throw new Error('the checker question changed since its answers were recorded');
+  if (!user.startsWith(`REMOVED CLAIMS:\n${fx.removed.map((r, i) => `${i + 1}. ${r}`).join('\n')}\n`)) throw new Error('removed list differs from the recording');
+  const blocks = [...user.matchAll(/=== (\S+) \([^\n]*\):\n([\s\S]*?)(?=\n\n=== |$)/g)];
+  return JSON.stringify({ items: blocks.map(([, id, text]) => ({ id, restates: recorded.get(text.trim()) ?? [] })) });
+};
+const unreachable: AskModel = async () => { throw new Error('checker unreachable (timeout)'); };
+
+function report(id: string, topic: string, patch: (r: ReturnType<typeof clean>) => void = () => {}) {
+  const r = clean();
+  r.id = id; r.topic = topic; r.slug = topic; r.title = `Report ${topic}`; r.synthesized_output.title = `Report ${topic}`;
+  patch(r);
+  return r;
+}
+
+const SCHEMA = `
+create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+grant usage on schema public to anon, authenticated, service_role;
+-- As on Supabase: every new table and function is open to the three API roles unless a migration revokes it.
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+create table topic_dossiers (
+  id uuid primary key, topic text unique, slug text, title text, summary text, synthesized_output jsonb, quick_brief text,
+  driving_question text, overview_summary text, overview_advocate_summary text, overview_skeptic_summary text, overview_findings jsonb,
+  narrative_bridge text, finding_connectors jsonb, debate_intro text, section_transitions jsonb, origin_context text,
+  selected_components jsonb, audio_script text, published boolean default false, published_at timestamptz, featured boolean default false,
+  updated_at timestamptz, editorial_review jsonb, link_checked_at timestamptz, last_researched_at timestamptz, pinecone_id text,
+  created_at timestamptz default now());
+create table people (id uuid primary key default gen_random_uuid(), full_name text, slug text unique, short_bio text, status text,
+  featured boolean default false, updated_at timestamptz, last_researched_at timestamptz, pinecone_id text);
+create table institutions (id uuid primary key default gen_random_uuid(), name text, slug text unique, short_bio text, status text,
+  featured boolean default false, updated_at timestamptz, last_researched_at timestamptz, pinecone_id text);
+create table people_topics (id uuid primary key default gen_random_uuid(), person_id uuid, topic_id uuid, role text, context text);
+create table institution_topics (id uuid primary key default gen_random_uuid(), institution_id uuid, topic_id uuid, role text, context text);
+create table topic_images (id serial primary key, topic text, url text, featured boolean default false);
+`;
+
+const COLS = ['id', 'topic', 'slug', 'title', 'synthesized_output', 'quick_brief', 'driving_question', 'overview_summary', 'overview_advocate_summary',
+  'overview_skeptic_summary', 'overview_findings', 'narrative_bridge', 'finding_connectors', 'debate_intro', 'section_transitions', 'origin_context', 'selected_components'] as const;
+
+describe('017 release gate, end to end', () => {
+  let db: PGlite;
+  const log: string[] = [];
+  const note = (s: string) => { log.push(s); };
+
+  /** Runs one statement as someone. Mike and strangers come in through the API as "authenticated"; jobs, scripts and Muse use the service key. */
+  async function as<T = Record<string, unknown>>(who: 'mike' | 'stranger_xfuel' | 'stranger_mike' | 'job' | 'owner', sql: string, params: unknown[] = []) {
+    const claims = { mike: MIKE, stranger_xfuel: STRANGER_AS_XFUEL, stranger_mike: STRANGER_AS_MIKE, job: JOB, owner: '' }[who];
+    const role = { mike: 'authenticated', stranger_xfuel: 'authenticated', stranger_mike: 'authenticated', job: 'service_role', owner: null }[who];
+    await db.query(`select set_config('request.jwt.claims', $1, false)`, [claims]);
+    if (role) await db.exec(`set role ${role}`);
+    try { return (await db.query<T>(sql, params)).rows; } finally { await db.exec('reset role'); }
+  }
+  const refused = async (p: Promise<unknown>, msg: RegExp) => { await expect(p).rejects.toThrow(msg); };
+
+  async function insertReport(r: ReturnType<typeof clean>, published: boolean, audio: string | null = null) {
+    const vals = COLS.map((c) => (r as unknown as Record<string, unknown>)[c]);
+    await db.query(`insert into topic_dossiers (${COLS.join(', ')}, audio_script, published) values (${COLS.map((_, i) => `$${i + 1}`).join(', ')}, $${COLS.length + 1}, $${COLS.length + 2})`,
+      [...vals.map((v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : v)), audio, published]);
+  }
+
+  /** A candidate is made by a job (the service key) and frozen by the database: report, plan and cards. */
+  async function candidate(dossier: string, plan: unknown, cardEdits: unknown[] = [], isNew = false) {
+    const [c] = await as<{ id: string; fingerprint: string }>('job',
+      `insert into release_candidates (dossier_id, is_new_report, plan, card_edits) values ($1, $2, $3, $4) returning id, fingerprint`,
+      [dossier, isNew, JSON.stringify(plan), JSON.stringify(cardEdits)]);
+    return c;
+  }
+
+  /** The gate run on that exact frozen version, recorded by the job. Live reports are compared with what is live now. */
+  async function gateRun(candId: string, ask: AskModel = replay, softFails: SoftFail[] = []) {
+    const [c] = await as<{ dossier_id: string; is_new_report: boolean; report: Version['report']; plan: unknown; cards: Version['cards']; fingerprint: string }>(
+      'job', 'select * from release_candidates where id = $1', [candId]);
+    const removed = (await as<{ claim: string }>('job', 'select claim from removed_claims order by id')).map((r) => r.claim);
+    const issues = await gateIssues({ report: c.report, plan: c.plan, cards: c.cards }, { ask, removed });
+    let baseline: Awaited<ReturnType<typeof gateIssues>> = [];
+    if (!c.is_new_report) {
+      const [live] = await as<{ report: Version['report']; plan: unknown; cards: Version['cards'] }>('job',
+        `select reader_columns(d) report, (select plan from report_reader_plans where dossier_id = d.id) plan, live_cards(d.id) cards from topic_dossiers d where id = $1`, [c.dossier_id]);
+      baseline = await gateIssues(live, { ask: replay, removed });
+    }
+    const res = judge({ isNewReport: c.is_new_report, candidate: issues, baseline, softFails });
+    const [g] = await as<{ id: string }>('job',
+      `insert into gate_runs (candidate_id, fingerprint, verdict, fixed, new_failures, still_open, soft_fails, checker) values ($1, $2, $3, $4, $5, $6, $7, 'gpt-6.1-terra (recorded)') returning id`,
+      [candId, c.fingerprint, res.verdict, JSON.stringify(res.fixed), JSON.stringify(res.newFailures), JSON.stringify(res.stillOpen), JSON.stringify(softFails)]);
+    return { run: g.id, ...res };
+  }
+  const watch = () => as<{ title: string; problem: string }>('owner', 'select title, problem from release_watch()');
+  const plan = (edits: unknown[] = [], hides: unknown[] = []) => ({ hides, edits, hide_entities: [], hide_audio: false });
+
+  beforeAll(async () => {
+    db = new PGlite();
+    await db.exec(SCHEMA);
+    await insertReport(report(A, 'alpha', (r) => {
+      r.overview_skeptic_summary = 'Much of the record was lost, so the scale is uncertain. Confidence: 72%.';
+      r.synthesized_output.skeptic_case = 'Much of the record was lost, so scale is uncertain.[2] This is a proven fact.';
+    }), true, 'The program began in 1953. Its files were destroyed in 1973.');
+    await insertReport(report(B, 'beta'), false);
+    await insertReport(report(C, 'gamma'), false);
+    await db.exec(`
+      insert into people (full_name, slug, short_bio, status) values ('Patrick Nunn', 'patrick-nunn', 'Geographer who studies coastal change and oral tradition.', 'published');
+      insert into institutions (name, slug, short_bio, status) values ('US Senate', 'us-senate', 'Upper house of the US Congress.', 'published');
+      insert into people_topics (person_id, topic_id, context) select id, '${A}', 'cited' from people;
+      insert into people_topics (person_id, topic_id, context) select id, '${B}', 'cited' from people;
+      insert into institution_topics (institution_id, topic_id, context) select id, '${A}', 'hearings' from institutions;`);
+    for (const f of ['014_content_freeze.sql', '015_report_reader_plans.sql', '016_gate_fix_items.sql']) await db.exec(readFileSync(join(__dirname, f), 'utf8'));
+    await db.exec(`update ops_switches set enabled = false where key = 'content_freeze'`); // the gate on its own, as after the freeze is lifted
+    await db.exec(readFileSync(join(__dirname, '017_release_gate.sql'), 'utf8'));
+    await db.exec(readFileSync(join(__dirname, '017_release_gate.sql'), 'utf8')); // re-runnable
+    await db.query(`insert into removed_claims (dossier_id, claim, why) values ($1, $2, 'false'), ($1, $3, 'false')`, [A, fx.removed[0], fx.removed[1]]);
+  });
+
+  it('locks every live report as it stands; nothing is out of line at the start', async () => {
+    expect(await as('owner', `select action, dossier_id from release_log where action = 'baseline'`)).toEqual([{ action: 'baseline', dossier_id: A }]);
+    expect(await watch()).toEqual([]);
+  });
+
+  it('1. jobs, scripts and Muse (the service key) cannot change a live report, its plan, its cards, or publish', async () => {
+    const tries: [string, string][] = [
+      ['edit live text', `update topic_dossiers set overview_summary = 'new' where id = '${A}'`],
+      ['edit the audio script', `update topic_dossiers set audio_script = 'new' where id = '${A}'`],
+      ['delete a live report', `delete from topic_dossiers where id = '${A}'`],
+      ['write a reader plan', `insert into report_reader_plans (dossier_id, plan) values ('${A}', '{}')`],
+      ['edit a card shown on a live report', `update people set short_bio = 'new' where slug = 'patrick-nunn'`],
+      ['add a card to a live report', `insert into institution_topics (institution_id, topic_id) select id, '${A}' from institutions`],
+      ['publish a new report', `update topic_dossiers set published = true where id = '${B}'`],
+    ];
+    for (const [what, sql] of tries) {
+      await refused(as('job', sql), /Published reports are locked/);
+      note(`refused: job tries to ${what}`);
+    }
+    // Bookkeeping readers never see is still allowed.
+    await as('job', `update topic_dossiers set link_checked_at = now() where id = '${A}'`);
+    // The approval machinery is out of reach.
+    await refused(as('job', `insert into release_in_progress values (txid_current())`), /permission denied/);
+    await refused(as('job', `insert into release_approvals (candidate_id, gate_run_id, fingerprint, approved_by) values (gen_random_uuid(), gen_random_uuid(), 'x', 'mike')`), /permission denied/);
+    await refused(as('job', `insert into release_log (action) values ('release')`), /permission denied/);
+    await refused(as('job', `select set_config('request.jwt.claims', '${MIKE}', false), release_one(gen_random_uuid(), 'x')`), /permission denied/);
+    await refused(as('job', `select take_down_report('${A}', 'x')`), /permission denied/);
+    await refused(as('job', `insert into gate_admins values (gen_random_uuid(), 'me@x.com')`), /permission denied/);
+    note('refused: job tries to approve, write the log, add an approver, or take down');
+  });
+
+  it('2. a new report with a false card is stopped (the Nunn card, reworded)', async () => {
+    const c = await candidate(B, plan(), [{ kind: 'person', slug: 'patrick-nunn', bio: T3 }], true);
+    const g = await gateRun(c.id);
+    expect(g.verdict).toBe('fail');
+    expect(g.newFailures.map((i) => [i.check, i.path])).toContainEqual(['removed_claim', 'card:person:patrick-nunn']);
+    await refused(as('mike', `select release_one($1, 'e2e')`, [c.id]), /The gate did not pass this version \(fail\)/);
+    note(`stopped: false card → gate says ${g.verdict}: ${g.newFailures.find((i) => i.check === 'removed_claim')?.reason}`);
+  });
+
+  it('3. a claim removed as false, coming back in new words, is stopped', async () => {
+    const c = await candidate(A, plan([{ kind: 'text', path: 'advocate_case', from: 'The records show deliberate concealment.[2]', to: T1 }]));
+    const g = await gateRun(c.id);
+    expect(g.verdict).toBe('fail');
+    expect(g.newFailures.map((i) => i.check)).toContain('removed_claim');
+    await refused(as('mike', `select release_one($1, 'e2e')`, [c.id]), /did not pass/);
+    note(`stopped: reworded removed claim → ${g.newFailures.map((i) => i.check).join(', ')}`);
+  });
+
+  it('4. a check that cannot run is never a pass', async () => {
+    const c = await candidate(A, plan());
+    const g = await gateRun(c.id, unreachable);
+    expect(g.verdict).toBe('could_not_run');
+    await refused(as('mike', `select release_one($1, 'e2e')`, [c.id]), /could_not_run/);
+    note('stopped: checker unreachable → could_not_run');
+  });
+
+  it('5. nobody but Mike\'s own account can approve: not a stranger using mike@xfuel.ai, not one using Mike\'s email', async () => {
+    const c = await candidate(A, plan([{ kind: 'text', path: '@overview_skeptic_summary', from: ' Confidence: 72%.', to: '' }]));
+    await gateRun(c.id);
+    await refused(as('stranger_xfuel', `select release_one($1, 'e2e')`, [c.id]), /Only Mike/);
+    await refused(as('stranger_mike', `select release_one($1, 'e2e')`, [c.id]), /Only Mike/);
+    note('refused: logged-in stranger as mike@xfuel.ai, and with Mike\'s email but another account');
+  });
+
+  it('6. a live report can improve in steps: one fix, nothing new, an older problem still open → released; open fix items do not block it', async () => {
+    await db.exec(`insert into gate_fix_items (dossier_id, field, error) values ('${A}', 'skeptic_case', 'proven fact with no source')`);
+    const c = await candidate(A, plan([{ kind: 'text', path: '@overview_skeptic_summary', from: ' Confidence: 72%.', to: '' }]));
+    const g = await gateRun(c.id);
+    expect(g.verdict).toBe('improves');
+    expect(g.fixed.map((i) => i.check)).toEqual(['leaked_notes']);
+    expect(g.stillOpen.map((i) => i.check)).toEqual(['unsourced_certainty']);
+    const [r] = await as<{ release_one: string }>('mike', `select release_one($1, 'e2e')`, [c.id]);
+    expect(r.release_one).toBe(c.fingerprint);
+    expect(await watch()).toEqual([]);
+    expect(await as('owner', `select action, actor_email from release_log order by id desc limit 1`)).toEqual([{ action: 'release', actor_email: 'mikeburnsinnovate@gmail.com' }]);
+    note(`released: live report improves (fixed ${g.fixed.length}, new 0, still open ${g.stillOpen.length}) with an open fix item`);
+  });
+
+  it('7. a new report needs a full pass and no open fix items', async () => {
+    const c = await candidate(C, plan(), [], true);
+    const g = await gateRun(c.id);
+    expect(g.verdict).toBe('pass');
+    await db.exec(`insert into gate_fix_items (dossier_id, field, error) values ('${C}', 'sources.1', 'wrong year')`);
+    await refused(as('mike', `select release_one($1, 'e2e')`, [c.id]), /new report cannot be released with open fix items/);
+    await db.exec(`update gate_fix_items set status = 'fixed', fixed_at = now(), fixed_note = 'year corrected' where dossier_id = '${C}'`);
+    await as('mike', `select release_one($1, 'e2e')`, [c.id]);
+    expect(await as('owner', `select published from topic_dossiers where id = '${C}'`)).toEqual([{ published: true }]);
+    expect(await watch()).toEqual([]);
+    note('released: new report with a full pass, only after its fix item was closed');
+  });
+
+  it('8. a report changed after its gate run cannot be released: text, or a card', async () => {
+    const c = await candidate(B, plan(), [], true);
+    expect((await gateRun(c.id)).verdict).toBe('pass');
+    await as('job', `update topic_dossiers set overview_advocate_summary = 'Changed after the gate run.' where id = '${B}'`); // a draft: jobs may edit it
+    await refused(as('mike', `select release_one($1, 'e2e')`, [c.id]), /changed after the gate run/);
+    const c2 = await candidate(B, plan(), [], true);
+    expect((await gateRun(c2.id)).verdict).toBe('pass');
+    await refused(as('job', `update people set short_bio = 'Changed.' where slug = 'patrick-nunn'`), /locked/); // also on live report A
+    // A card only the draft shows can change, and that changes the version:
+    await db.exec(`insert into people (full_name, slug, short_bio, status) values ('Draft Person', 'draft-person', 'Before.', 'draft');
+                   insert into people_topics (person_id, topic_id) select id, '${B}' from people where slug = 'draft-person'`);
+    await refused(as('mike', `select release_one($1, 'e2e')`, [c2.id]), /changed after the gate run/); // the new card changed the version
+    note('refused: draft text changed after the gate run; cards changed after the gate run');
+  }, 30_000);
+
+  it('9. a candidate cannot be altered after it is made', async () => {
+    const c = await candidate(B, plan(), [], true);
+    await refused(as('owner', `update release_candidates set plan = '{"hides":[]}' where id = '${c.id}'`), /cannot be changed/);
+  });
+
+  it('10. sign-offs block until Mike decides: send back and cut keep it blocked, accept releases', async () => {
+    const c = await candidate(B, plan(), [], true);
+    const soft: SoftFail = { key: 'k1', claim: 'a bishop\'s diocese usually followed a city', source: 'Wikipedia, Diocese', url: 'https://en.wikipedia.org/wiki/Diocese', passage: '…' };
+    const g = await gateRun(c.id, replay, [soft]);
+    expect(g.verdict).toBe('pass');
+    await refused(as('mike', `select release_one($1, 'e2e')`, [c.id]), /sign-off/);
+    await refused(as('job', `select decide_signoff($1, 'k1', 'accept')`, [g.run]), /permission denied/);
+    await as('mike', `select decide_signoff($1, 'k1', 'send_back')`, [g.run]);
+    await refused(as('mike', `select release_one($1, 'e2e')`, [c.id]), /sign-off/);
+    await as('mike', `select decide_signoff($1, 'k1', 'cut')`, [g.run]);
+    await refused(as('mike', `select release_one($1, 'e2e')`, [c.id]), /sign-off/);
+    await as('mike', `select decide_signoff($1, 'k1', 'accept')`, [g.run]);
+    await as('mike', `select release_one($1, 'e2e')`, [c.id]);
+    expect(await as('owner', `select decided_by, decision from release_signoffs`)).toEqual([{ decided_by: 'mikeburnsinnovate@gmail.com', decision: 'accept' }]);
+    note('sign-off: send back → blocked, cut → blocked, accept (with name and date) → released');
+  });
+
+  it('11a. a change that quietly drops an approved fix is stopped (the old problem counts as new)', async () => {
+    const c = await candidate(A, plan([{ kind: 'text', path: 'skeptic_case', from: ' This is a proven fact.', to: '' }]));
+    const g = await gateRun(c.id);
+    expect(g.verdict).toBe('fail');
+    expect(g.newFailures.map((i) => i.check)).toEqual(['leaked_notes']);
+    note('stopped: a change that drops the fix released in 6 brings the old problem back');
+  });
+
+  it('11. a batch releases each report at its own version, all or nothing', async () => {
+    // A candidate is the whole plan: it keeps the fix released in 6 and adds one more.
+    const ok = await candidate(A, plan([{ kind: 'text', path: '@overview_skeptic_summary', from: ' Confidence: 72%.', to: '' },
+                                        { kind: 'text', path: 'skeptic_case', from: ' This is a proven fact.', to: '' }]));
+    expect((await gateRun(ok.id)).verdict).toBe('pass');
+    const bad = await candidate(B, plan([{ kind: 'text', path: 'advocate_case', from: 'The records show deliberate concealment.[2]', to: T1 }]));
+    expect((await gateRun(bad.id)).verdict).toBe('fail');
+    const before = await as('owner', `select count(*)::int n from release_log`);
+    await refused(as('mike', `select release_batch($1, 'batch')`, [[ok.id, bad.id]]), /did not pass/);
+    expect(await as('owner', `select count(*)::int n from release_log`)).toEqual(before);
+    expect(await as<{ n: number }>('mike', `select release_batch($1, 'batch') n`, [[ok.id]])).toEqual([{ n: 1 }]);
+    expect(await watch()).toEqual([]);
+    note('batch: one failing report stops the whole batch; the passing one then releases on its own');
+  });
+
+  it('12. take-downs are one step and logged; undo never brings back a hidden section; nothing comes back without the gate', async () => {
+    await as('mike', `select hide_section($1, 'skeptic_case', 'false claim')`, [A]);
+    await as('mike', `select undo_release($1)`, [A]);
+    const [p] = await as<{ plan: { hides: { path: string }[] } }>('owner', `select plan from report_reader_plans where dossier_id = '${A}'`);
+    expect(p.plan.hides.map((h) => h.path)).toContain('skeptic_case');
+    await as('mike', `select take_down_report($1, 'test')`, [C]);
+    await refused(as('job', `update topic_dossiers set published = true where id = '${C}'`), /locked/);
+    expect(await watch()).toEqual([]);
+    expect((await as<{ action: string }>('owner', `select action from release_log where action in ('hide_section', 'undo_release', 'take_down') order by id`)).map((r) => r.action))
+      .toEqual(['hide_section', 'undo_release', 'take_down']);
+    note('take-downs: hide a section, undo (section stays hidden), unpublish; republishing refused without the gate');
+  });
+
+  it('13. owner access changing a live report directly: logged where possible, caught by the hourly check, alert sent', async () => {
+    await as('owner', `select release_watch_tick('pg_cron')`); // the other watcher has run
+    // (a) switching the lock off: the change to the lock is logged
+    await as('owner', `alter table topic_dossiers disable trigger release_lock`);
+    await as('owner', `update topic_dossiers set overview_summary = overview_summary || ' Added by hand.' where id = '${A}'`);
+    await as('owner', `alter table topic_dossiers enable trigger release_lock`);
+    // (b) the quiet way: no triggers fire at all, nothing is logged
+    await db.exec(`set session_replication_role = replica`);
+    await db.exec(`update people set short_bio = 'Edited quietly.' where slug = 'us-senate'`);
+    await db.exec(`update topic_dossiers set audio_script = 'Edited quietly.' where id = '${C}'`); // taken down: not live, not reported
+    await db.exec(`reset session_replication_role`);
+
+    const [{ release_watch_tick: t }] = await as<{ release_watch_tick: TickResult }>('job', `select release_watch_tick('vercel')`);
+    expect(t.mismatches.map((m) => m.title)).toEqual(['Report alpha']);
+    expect(t.lock_changes.map((l) => l.details.command)).toEqual(['ALTER TABLE', 'ALTER TABLE']);
+    expect(t.stale).toEqual([]);
+    const alert = composeAlert(t, '26 Dec 2026, 18:00');
+    expect(alert?.subject).toBe('Unraveled Truth alert: 1 live page changed without your approval');
+    note(`ALERT (owner change)\nSubject: ${alert!.subject}\n\n${alert!.text}`);
+  });
+
+  it('14. the log cannot be edited; if owner access forces it, the check says the log was altered', async () => {
+    await refused(as('owner', `delete from release_log where id = 1`), /add-only/);
+    await db.exec(`set session_replication_role = replica`);
+    await db.exec(`update release_log set actor_email = 'someone' where action = 'release' and id = (select min(id) from release_log where action = 'release')`);
+    await db.exec(`reset session_replication_role`);
+    const rows = await watch();
+    expect(rows.map((r) => r.problem)).toContainEqual(expect.stringMatching(/^log chain broken at entry \d+$/));
+    note('log: delete refused even for the owner; a forced edit is reported as a broken chain');
+  });
+
+  it('15. if the other watcher stops, the alert says so', async () => {
+    await db.exec(`delete from watch_heartbeats where source = 'pg_cron'`); // as owner: the job cannot write heartbeats directly
+    await refused(as('job', `update watch_heartbeats set at = now()`), /permission denied/);
+    const [{ release_watch_tick: t }] = await as<{ release_watch_tick: TickResult }>('job', `select release_watch_tick('vercel')`);
+    expect(t.stale).toEqual([{ source: 'pg_cron', last_at: null }]);
+    const alert = composeAlert({ ...t, mismatches: [], lock_changes: [] }, '26 Dec 2026, 19:00');
+    expect(alert?.subject).toBe('Unraveled Truth alert: the release check has stopped running');
+    note(`ALERT (watcher stopped)\nSubject: ${alert!.subject}\n\n${alert!.text}`);
+
+    const out = join(__dirname, '../../.gate/e2e');
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, 'release-gate-e2e.txt'), log.join('\n\n') + '\n');
+  });
+});
