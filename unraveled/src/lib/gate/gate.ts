@@ -27,9 +27,21 @@ export interface GateDeps {
   concurrency?: number;
   /** Open items from the fix list (gate_fix_items): recorded repairs never made. Each one blocks. */
   openFixes?: { id: number | string; field: string; error: string }[];
+  /**
+   * Sections asked about on their own rather than batched with others (Mike, 26 Dec: changed text
+   * is checked section by section, so its answer does not depend on what it happened to share a
+   * question with).
+   */
+  isolate?: (path: string) => boolean;
 }
 
 const chunk = <T>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+/** Batches of n, except that isolated items get a question of their own. */
+export function batchesOf<T>(xs: T[], n: number, pathOf: (x: T) => string, isolate?: (path: string) => boolean): T[][] {
+  if (!isolate) return chunk(xs, n);
+  const alone = xs.filter((x) => isolate(pathOf(x)));
+  return [...alone.map((x) => [x]), ...chunk(xs.filter((x) => !isolate(pathOf(x))), n)];
+}
 
 async function pool<T>(tasks: (() => Promise<T>)[], n: number): Promise<T[]> {
   const out: T[] = new Array(tasks.length);
@@ -135,7 +147,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
       continue;
     }
     const text = st.text;
-    for (const batch of chunk(mine, 6)) {
+    for (const batch of batchesOf(mine, 6, (c) => c.field.path, deps.isolate)) {
       tasks.push(async () => {
         const inputs: ClaimInput[] = batch.map((c) => {
           const part = citedPart(c.sentence, n);
@@ -162,7 +174,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     const kind = f.role === 'heading' ? 'heading' : f.role === 'pullquote' ? 'pull quote' : f.path.startsWith('@overview_findings') ? 'overview explanation' : 'debate teaser';
     pairs.push({ id: f.path, kind, short: f.text, body: f.pairedBody });
   }
-  for (const batch of chunk(pairs, 8)) {
+  for (const batch of batchesOf(pairs, 8, (p) => p.id, deps.isolate)) {
     tasks.push(async () => {
       try {
         for (const p of await checkPairs(ask, batch)) {
@@ -228,7 +240,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   const topic = `${title}${o.subtitle ? `: ${o.subtitle}` : ''}${r.driving_question ? `\nDriving question: ${r.driving_question}` : ''}`;
   const relItems = fields.filter((f) => /^jaw_drop_layers\.\d+\.content$/.test(f.path) || f.role === 'culture')
     .map((f) => ({ id: f.path, label: f.where, text: clip(f.text, 1200) }));
-  for (const batch of chunk(relItems, 12)) {
+  for (const batch of batchesOf(relItems, 12, (i) => i.id, deps.isolate)) {
     tasks.push(async () => {
       try {
         for (const v of await checkRelevance(ask, topic, batch)) {
@@ -253,7 +265,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
       }
     }
   }
-  for (const batch of chunk(uncited, 40)) {
+  for (const batch of batchesOf(uncited, 40, (u) => u.field.path, deps.isolate)) {
     tasks.push(async () => {
       try {
         for (const c of await classifyUncited(ask, batch.map(({ id, sentence, context }) => ({ id, sentence, context })))) {

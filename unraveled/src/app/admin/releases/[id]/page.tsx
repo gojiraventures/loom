@@ -151,7 +151,8 @@ export default async function ReleasePage({ params }: { params: Promise<{ id: st
 
       {run && run.still_open.length > 0 && (
         <section className="rel-card">
-          <h2>Still open on this report ({run.still_open.length}, recorded, not blocking)</h2>
+          <h2>Old problems on this page ({run.still_open.length}): not part of this change, not blocking, worst first</h2>
+          <p className="rel-small" style={{ marginTop: 0 }}>False or contradictory ones are at the top and on the fix list. They need their own release.</p>
           <IssueList items={run.still_open} />
         </section>
       )}

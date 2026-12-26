@@ -8,6 +8,10 @@ describe('a claim whose source could not be read goes to Mike, not to "blocked"'
     expect(r.issues).toEqual([]);
     expect(r.unread).toEqual([{ key: expect.any(String), claim: 'A bishop\'s diocese usually followed a city.', source: 'Diocese, Wikipedia', url: 'https://en.wikipedia.org/wiki/Diocese', passage: null }]);
   });
+  it('an abstract-only source counts as unreadable: Mike signs the claim off', () => {
+    const r = splitUnread([{ check: 'check_could_not_run', path: 'p', where: 'p', excerpt: 'Claim.', reason: "source [1]: only the abstract is readable, so we can't confirm this (not the same as unsupported)" }], sources);
+    expect([r.issues.length, r.unread.length]).toEqual([0, 1]);
+  });
   it('stays a blocker when a checker call failed, or one cited source was read and failed', () => {
     const r = splitUnread([
       { check: 'check_could_not_run', path: 'x', where: 'x', reason: 'checking source [1] failed: timeout' },
@@ -16,5 +20,78 @@ describe('a claim whose source could not be read goes to Mike, not to "blocked"'
     ], sources);
     expect(r.unread).toEqual([]);
     expect(r.issues.map((i) => i.path)).toEqual(['x', 'y', 'z']);
+  });
+});
+
+import { checkChangeConflicts } from './checker';
+import { batchesOf } from './gate';
+import { changeNeedles, judgeChange, worstFirst } from './release';
+import type { GateIssue } from './types';
+
+// The gate rule for a change (Mike, 26 Dec).
+describe('what blocks a change to a live report', () => {
+  const changed = [{ id: 'jaw_drop_layers.1.evidence_hook', label: 'Finding 2 pull quote', before: 'Leviathan means the coiled one.', after: 'Leviathan is closely tied to Lotan; what the name means is uncertain.' }];
+  const issue = (check: GateIssue['check'], path: string, reason = 'x', excerpt?: string): GateIssue => ({ check, path, where: path, reason, excerpt });
+  const clean = { status: 'checked' as const, problems: [] };
+  const base = (o: Partial<Parameters<typeof judgeChange>[0]>) => judgeChange({ isNewReport: false, changed, runs: [[], []], baseline: [], conflicts: clean, softFails: [], ...o });
+
+  it('a problem in the changed text blocks, even if only the second run finds it', () => {
+    const r = base({ runs: [[], [issue('heading_mismatch', 'jaw_drop_layers.1.evidence_hook', 'The text does not call Baal a storm god.')]] });
+    expect(r.verdict).toBe('fail');
+  });
+  it('changed text that contradicts untouched text blocks (fresh conflict check)', () => {
+    const r = base({ conflicts: { status: 'checked', problems: [{ kind: 'contradiction', id: changed[0].id, where: 'Quick brief', changed_quote: 'closely tied to Lotan', other_quote: 'has nothing to do with Lotan', reason: 'The quick brief says the opposite.', verified: true }] } });
+    expect([r.verdict, r.newFailures[0].check]).toEqual(['fail', 'change_conflict']);
+  });
+  it('untouched text that still relies on what the change removed blocks', () => {
+    const r = base({ conflicts: { status: 'checked', problems: [{ kind: 'dangling', id: changed[0].id, where: 'Audio script', changed_quote: 'Leviathan means the coiled one', other_quote: 'whose name, as we saw, means the coiled one', reason: 'The audio still gives the removed meaning.', verified: true }] } });
+    expect([r.verdict, r.newFailures[0].check]).toEqual(['fail', 'dangling_reference']);
+  });
+  it('a conflict check that could not finish, or quotes that cannot be found, blocks', () => {
+    expect(base({ conflicts: { status: 'unsure', problems: [] } }).verdict).toBe('could_not_run');
+    expect(base({ conflicts: null }).verdict).toBe('could_not_run');
+    expect(base({ conflicts: { status: 'checked', problems: [{ kind: 'contradiction', id: changed[0].id, where: 'x', changed_quote: 'not there', other_quote: 'nor here', reason: 'r', verified: false }] } }).verdict).toBe('could_not_run');
+  });
+  it('old problems in untouched text, including checks that could not run there, do not block; they are listed worst first', () => {
+    const old = [issue('uncited_fact', 'executive_summary'), issue('check_could_not_run', 'advocate_case', 'source [6] could not be read'), issue('numbers_wrong', '@quick_brief', 'dates disagree')];
+    const r = base({ runs: [old.slice(0, 2), [old[2]]], baseline: [old[1]] });
+    expect(r.verdict).toBe('improves');
+    expect(r.stillOpen.map((i) => i.check)).toEqual(['numbers_wrong', 'uncited_fact', 'check_could_not_run']);
+  });
+  it('a check that could not run on the changed text blocks', () => {
+    expect(base({ runs: [[issue('check_could_not_run', changed[0].id, 'Heading/quote check failed: timeout')], []] }).verdict).toBe('could_not_run');
+  });
+  it('a problem elsewhere that quotes the changed text is the change\'s problem', () => {
+    const r = base({ runs: [[issue('numbers_wrong', '@quick_brief', 'Conflict: "what the name means is uncertain" vs "the name means coiled"')], []] });
+    expect(r.verdict).toBe('fail');
+  });
+  it('fixed: old problems in the changed text that are gone', () => {
+    const r = base({ baseline: [issue('overstated', changed[0].id, 'asserts an uncertain etymology')] });
+    expect(r.fixed.map((i) => i.check)).toEqual(['overstated']);
+  });
+  it('a new report still needs a full pass: every problem blocks', () => {
+    expect(judgeChange({ isNewReport: true, changed, runs: [[issue('uncited_fact', 'executive_summary')]], baseline: [], conflicts: null, softFails: [] }).verdict).toBe('fail');
+  });
+  it('worst first puts false or contradictory problems on top', () => {
+    expect(worstFirst([issue('garbled_text', 'a'), issue('unsupported_claim', 'b'), issue('uncited_fact', 'c')]).map((i) => i.check)).toEqual(['unsupported_claim', 'uncited_fact', 'garbled_text']);
+  });
+});
+
+describe('steadier checker runs', () => {
+  it('changed sections get a question of their own', () => {
+    const items = ['a', 'b', 'c', 'd', 'e'];
+    expect(batchesOf(items, 2, (x) => x, (p) => p === 'c')).toEqual([['c'], ['a', 'b'], ['d', 'e']]);
+  });
+  it('a question that contains changed text is recognised as being about the change', () => {
+    const n = changeNeedles([{ id: 'x', label: 'x', before: 'Old sentence that was there before the change.', after: 'Leviathan is closely tied to Lotan, a sea serpent defeated by Baal.' }]);
+    expect(n.some((s) => `Claim: Leviathan is closely tied to Lotan, a sea serpent defeated by Baal. Passages...`.includes(s))).toBe(true);
+  });
+  it('the conflict check keeps only quotes it can find, and names the changed piece even by its label', async () => {
+    const page = [{ label: 'Quick brief', text: 'Leviathan has nothing to do with Lotan, scholars agree.' }];
+    const reply = JSON.stringify({ status: 'checked', problems: [
+      { kind: 'contradiction', id: 'Finding 2 pull quote', changed_quote: 'closely tied to Lotan', other_quote: 'nothing to do with Lotan', where: 'Quick brief', reason: 'opposite' },
+      { kind: 'contradiction', id: 'p', changed_quote: 'invented words', other_quote: 'also invented', where: 'x', reason: 'made up' } ] });
+    const r = await checkChangeConflicts(async () => reply, [{ id: 'p', label: 'Finding 2 pull quote', before: 'Leviathan means the coiled one.', after: 'Leviathan is closely tied to Lotan.' }], page);
+    expect(r.problems.map((p) => [p.id, p.verified])).toEqual([['p', true], ['p', false]]);
   });
 });

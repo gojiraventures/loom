@@ -7,13 +7,15 @@
  *   - a check that could not run is never a pass;
  *   - claims whose source could not be read are soft fails: they block until Mike decides, one by one.
  */
-import { checkRemovedClaims, type AskModel } from './checker';
+import { checkChangeConflicts, checkRemovedClaims, type AskModel, type ChangeConflict, type ChangedPiece } from './checker';
 import { codeChecks } from './code-checks';
 import { runGate, type GateDeps } from './gate';
 import { readerFields } from './fields';
 import { applyEdits, applyHides } from './hides';
+import { quoteFound } from './passages';
 import { parsePlan } from './reader-plan';
-import type { GateIssue, ReportRow } from './types';
+import { shownFields, versionChanges } from './release-view';
+import type { CheckId, GateIssue, ReportRow } from './types';
 
 export type Verdict = 'pass' | 'improves' | 'fail' | 'could_not_run';
 export interface SoftFail { key: string; claim: string; source: string; url: string | null; passage: string | null }
@@ -47,7 +49,7 @@ export interface Card { kind: 'person' | 'institution'; slug: string; name: stri
 export interface Version { report: ReportRow & { audio_script?: string | null }; plan: unknown; cards: Card[] }
 
 /** A claim whose cited source could not be read: Mike decides it, one by one (Mike, 26 Dec). */
-const UNREAD = /^source \[(\d+)\] could not be read: /;
+const UNREAD = /^source \[(\d+)\](?: could not be read: |: only the abstract is readable)/;
 
 /**
  * Separates claims whose every cited source was unreadable (Mike signs those off, one by one) from
@@ -68,7 +70,7 @@ export function splitUnread(blockers: GateIssue[], sources: { title?: string | n
   return { issues, unread };
 }
 
-export interface GateDepsLite { ask: AskModel; removed: string[]; fetchSource?: GateDeps['fetchSource']; concurrency?: number }
+export interface GateDepsLite { ask: AskModel; removed: string[]; fetchSource?: GateDeps['fetchSource']; concurrency?: number; isolate?: (path: string) => boolean }
 
 /**
  * Every problem in what readers would see of this version: the full gate on the page after the plan
@@ -84,7 +86,7 @@ export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ iss
   const issues: GateIssue[] = [];
   const unread: SoftFail[] = [];
   if (opts.fetchSource) {
-    const res = await runGate(shown, { ask: opts.ask, fetchSource: opts.fetchSource, concurrency: opts.concurrency ?? 6 });
+    const res = await runGate(shown, { ask: opts.ask, fetchSource: opts.fetchSource, concurrency: opts.concurrency ?? 6, isolate: opts.isolate });
     const split = splitUnread(res.blockers, shown.synthesized_output.sources ?? []);
     issues.push(...split.issues); unread.push(...split.unread);
   } else {
@@ -114,13 +116,109 @@ export async function gateIssues(v: Version, opts: GateDepsLite): Promise<GateIs
   return (await gateVersion(v, opts)).issues;
 }
 
+/** Worst first: false or contradictory, then unsourced, then everything else (Mike, 26 Dec). */
+export const FALSE_OR_CONTRADICTORY: ReadonlySet<CheckId> = new Set<CheckId>(['removed_claim', 'change_conflict', 'dangling_reference', 'unsupported_claim',
+  'wrong_source', 'versions_disagree', 'numbers_wrong', 'overstated', 'heading_mismatch', 'source_mismatch', 'count_mismatch']);
+const ORDER: CheckId[] = [...FALSE_OR_CONTRADICTORY, 'unsourced_certainty', 'uncited_fact', 'missing_citation', 'check_could_not_run', 'copied_entry', 'off_topic', 'garbled_text', 'cut_off', 'first_person', 'leaked_notes', 'score_shown'];
+const rank = (c: CheckId) => { const i = ORDER.indexOf(c); return i < 0 ? ORDER.length : i; };
+export const worstFirst = (xs: GateIssue[]) => [...xs].sort((a, b) => rank(a.check) - rank(b.check));
+
+/** Does this problem sit in, or quote, text the change wrote? (Then it is the change's problem.) */
+export function touchesChange(i: GateIssue, changed: ChangedPiece[], side: 'after' | 'before' = 'after'): boolean {
+  if (changed.some((c) => c.id === i.path)) return true;
+  const quotes = [...`${i.reason} ${i.excerpt ?? ''}`.matchAll(/"([^"]{12,})"/g)].map((m) => m[1]);
+  if (i.excerpt) quotes.push(i.excerpt);
+  return quotes.some((q) => changed.some((c) => { const t = c[side]; return !!t && quoteFound(q.replace(/[.…]+$/, ''), t); }));
+}
+
+const dedupe = (xs: GateIssue[]) => [...new Map(xs.map((i) => [issueKey(i), i])).values()];
+
 /**
- * One gate run on a candidate, as the database froze it: the candidate against what is live now.
- * Unread-source claims already live are recorded, not asked again; new ones need Mike's sign-off.
+ * The gate rule for a change (Mike, 26 Dec; logged in release_log as a gate rule change):
+ *  - a new report needs a full pass: every problem blocks;
+ *  - for a live report, a problem in text the change wrote blocks, from either of the two runs;
+ *  - anything the change contradicts elsewhere on the page, and untouched text that still relies on
+ *    something the change removed, blocks (the fresh conflict check);
+ *  - a check that could not run on changed text blocks; a source that still cannot be read after a
+ *    retry needs Mike's sign-off on that claim;
+ *  - problems in untouched text do not block this change, but are listed worst first ("still open")
+ *    and false or contradictory ones go to the top of the fix list.
  */
-export async function gateCandidate(cand: Version & { isNewReport: boolean }, live: Version | null, opts: GateDepsLite): Promise<RunResult> {
-  const c = await gateVersion(cand, opts);
-  const b = cand.isNewReport || !live ? { issues: [], unread: [] } : await gateVersion(live, opts);
-  const known = new Set(b.unread.map((u) => u.key));
-  return judge({ isNewReport: cand.isNewReport, candidate: c.issues, baseline: b.issues, softFails: c.unread.filter((u) => !known.has(u.key)) });
+export function judgeChange(o: {
+  isNewReport: boolean; changed: ChangedPiece[]; runs: GateIssue[][]; baseline: GateIssue[];
+  conflicts: { status: 'checked' | 'unsure'; problems: ChangeConflict[] } | null; softFails: SoftFail[];
+}): RunResult {
+  const all = dedupe(o.runs.flat());
+  if (o.isNewReport) {
+    const cnr = all.filter((i) => i.check === 'check_could_not_run');
+    return { verdict: cnr.length ? 'could_not_run' : all.length ? 'fail' : 'pass', fixed: [], newFailures: worstFirst(all), stillOpen: [], softFails: o.softFails };
+  }
+  const mine = all.filter((i) => touchesChange(i, o.changed));
+  const conflictIssues: GateIssue[] = [];
+  if (o.conflicts) {
+    if (o.conflicts.status !== 'checked') conflictIssues.push({ check: 'check_could_not_run', path: '@change', where: 'The change and the rest of the page', reason: 'The checker could not finish comparing the change with the rest of the page.' });
+    for (const p of o.conflicts.problems) {
+      const piece = o.changed.find((c) => c.id === p.id);
+      if (!p.verified) { conflictIssues.push({ check: 'check_could_not_run', path: p.id || '@change', where: piece?.label ?? 'The change', reason: `The checker reported that the change ${p.kind === 'dangling' ? 'left text pointing at something removed' : 'contradicts the page'}, but its quotes could not be found: ${p.reason}` }); continue; }
+      conflictIssues.push(p.kind === 'dangling'
+        ? { check: 'dangling_reference', path: p.id, where: p.where || 'Elsewhere on the page', excerpt: p.other_quote, reason: `${p.reason} Still on the page: "${p.other_quote}". Removed: "${p.changed_quote}".` }
+        : { check: 'change_conflict', path: p.id, where: piece?.label ?? p.id, excerpt: p.changed_quote, reason: `${p.reason} Changed text: "${p.changed_quote}". Elsewhere (${p.where}): "${p.other_quote}".` });
+    }
+  } else {
+    conflictIssues.push({ check: 'check_could_not_run', path: '@change', where: 'The change and the rest of the page', reason: 'The conflict check did not run.' });
+  }
+  const newFailures = worstFirst(dedupe([...mine, ...conflictIssues]));
+  const mineKeys = new Set(mine.map(issueKey));
+  const stillOpen = worstFirst(dedupe([...all, ...o.baseline].filter((i) => !mineKeys.has(issueKey(i)) && !touchesChange(i, o.changed))));
+  const fixed = worstFirst(o.baseline.filter((i) => (o.changed.some((c) => c.id === i.path) || touchesChange(i, o.changed, 'before')) && !mineKeys.has(issueKey(i))));
+  const verdict: Verdict = newFailures.some((i) => i.check === 'check_could_not_run') ? 'could_not_run' : newFailures.length ? 'fail' : stillOpen.length ? 'improves' : 'pass';
+  return { verdict, fixed, newFailures, stillOpen, softFails: o.softFails };
+}
+
+/** The sentences of changed text: a question containing any of them is about the change. */
+export function changeNeedles(changed: ChangedPiece[]): string[] {
+  const out = new Set<string>();
+  for (const c of changed) for (const t of [c.after, c.before]) {
+    if (!t) continue;
+    out.add(t.slice(0, 150));
+    for (const s of t.split(/(?<=[.!?])\s+/)) if (s.length >= 30) out.add(s.slice(0, 150));
+  }
+  return [...out];
+}
+
+/**
+ * One gate run on a candidate, as the database froze it, under the rule above. Changed text is
+ * checked twice, each time fresh and section by section; untouched text reuses stored answers only
+ * for an identical question (same text, source passages, model and instructions). The conflict check
+ * is always fresh. Unreadable sources cited by changed text are fetched again before they become
+ * sign-offs.
+ */
+export async function gateCandidate(cand: Version & { isNewReport: boolean }, live: Version | null, opts: GateDepsLite & {
+  askFresh: AskModel; refetch?: (url: string) => Promise<unknown>;
+}): Promise<RunResult> {
+  const isNew = cand.isNewReport || !live;
+  const changed: ChangedPiece[] = versionChanges(isNew ? null : live, cand).map((c) => ({ id: c.path, label: c.where, before: c.before, after: c.after }));
+  const needles = changeNeedles(changed);
+  const ask: AskModel = (system, user) => (isNew || needles.some((n) => user.includes(n)) ? opts.askFresh(system, user) : opts.ask(system, user));
+  const isolate = (p: string) => changed.some((c) => c.id === p);
+  const run = () => gateVersion(cand, { ...opts, ask, isolate });
+  const a = await run();
+  const unreadMine = (u: SoftFail) => isNew || changed.some((c) => c.after && quoteFound(u.claim.replace(/[.…]+$/, ''), c.after));
+  if (opts.refetch) for (const u of a.unread.filter(unreadMine)) if (u.url) await opts.refetch(u.url).catch(() => null);
+  const b = await run();
+  const base = isNew ? { issues: [], unread: [] } : await gateVersion(live!, { ...opts, ask: opts.ask });
+  const knownUnread = new Set(base.unread.map((u) => u.key));
+  const unreadB = new Set(b.unread.map((u) => u.key));
+  // A source counts as unreadable only if the retry (run b) could not read it either.
+  const softFails = [...new Map(a.unread.filter((u) => unreadB.has(u.key)).concat(b.unread).filter(unreadMine).filter((u) => isNew || !knownUnread.has(u.key)).map((u) => [u.key, u])).values()];
+  const oldUnread = b.unread.filter((u) => !unreadMine(u)).map((u): GateIssue => ({ check: 'check_could_not_run', path: '@sources', where: u.source, excerpt: u.claim, reason: `The cited source could not be read (${u.source}); recorded, not part of this change.` }));
+  let conflicts: { status: 'checked' | 'unsure'; problems: ChangeConflict[] } | null = null;
+  if (!isNew) {
+    const plan = parsePlan(cand.plan);
+    const page = [...shownFields(cand).values()].map((f) => ({ label: f.where, text: f.text }));
+    for (const c of cand.cards) if (!plan.hideEntities.includes(c.slug) && (c.context || c.bio)) page.push({ label: `Card: ${c.name}`, text: (c.context || c.bio)! });
+    if (!plan.hideAudio && cand.report.audio_script) page.push({ label: 'Audio script', text: cand.report.audio_script });
+    try { conflicts = await checkChangeConflicts(opts.askFresh, changed, page); } catch { conflicts = { status: 'unsure', problems: [] }; }
+  }
+  return judgeChange({ isNewReport: isNew, changed, runs: [a.issues, b.issues, oldUnread], baseline: base.issues, conflicts, softFails });
 }

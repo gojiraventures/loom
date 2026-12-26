@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AskModel } from '../../src/lib/gate/checker';
-import { gateIssues, judge, type SoftFail, type Version } from '../../src/lib/gate/release';
+import { gateCandidate, type SoftFail, type Version } from '../../src/lib/gate/release';
 import { clean } from '../../src/lib/gate/test-report';
 import { composeAlert, type TickResult } from '../../src/lib/gate/watch';
 
@@ -107,22 +107,23 @@ describe('017 release gate, end to end', () => {
     return c;
   }
 
-  /** The gate run on that exact frozen version, recorded by the job. Live reports are compared with what is live now. */
+  /** The gate run on that exact frozen version (the 26 Dec rule), recorded by the job. Live reports are compared with what is live now. */
+  const noConflicts: AskModel = async (system, user) => (system.includes('A page is about to change') ? '{"status":"checked","problems":[]}' : replay(system, user));
   async function gateRun(candId: string, ask: AskModel = replay, softFails: SoftFail[] = []) {
     const [c] = await as<{ dossier_id: string; is_new_report: boolean; report: Version['report']; plan: unknown; cards: Version['cards']; fingerprint: string }>(
       'job', 'select * from release_candidates where id = $1', [candId]);
     const removed = (await as<{ claim: string }>('job', 'select claim from removed_claims order by id')).map((r) => r.claim);
-    const issues = await gateIssues({ report: c.report, plan: c.plan, cards: c.cards }, { ask, removed });
-    let baseline: Awaited<ReturnType<typeof gateIssues>> = [];
+    let live: Version | null = null;
     if (!c.is_new_report) {
-      const [live] = await as<{ report: Version['report']; plan: unknown; cards: Version['cards'] }>('job',
+      [live] = await as<Version>('job',
         `select reader_columns(d) report, (select plan from report_reader_plans where dossier_id = d.id) plan, live_cards(d.id) cards from topic_dossiers d where id = $1`, [c.dossier_id]);
-      baseline = await gateIssues(live, { ask: replay, removed });
     }
-    const res = judge({ isNewReport: c.is_new_report, candidate: issues, baseline, softFails });
+    const r = await gateCandidate({ report: c.report, plan: c.plan, cards: c.cards, isNewReport: c.is_new_report }, live,
+      { ask, askFresh: ask === replay ? noConflicts : ask, removed });
+    const res = { ...r, softFails: [...r.softFails, ...softFails] };
     const [g] = await as<{ id: string }>('job',
       `insert into gate_runs (candidate_id, fingerprint, verdict, fixed, new_failures, still_open, soft_fails, checker) values ($1, $2, $3, $4, $5, $6, $7, 'gpt-6.1-terra (recorded)') returning id`,
-      [candId, c.fingerprint, res.verdict, JSON.stringify(res.fixed), JSON.stringify(res.newFailures), JSON.stringify(res.stillOpen), JSON.stringify(softFails)]);
+      [candId, c.fingerprint, res.verdict, JSON.stringify(res.fixed), JSON.stringify(res.newFailures), JSON.stringify(res.stillOpen), JSON.stringify(res.softFails)]);
     return { run: g.id, ...res };
   }
   const watch = () => as<{ title: string; problem: string }>('owner', 'select title, problem from release_watch()');
@@ -200,7 +201,7 @@ describe('017 release gate, end to end', () => {
   });
 
   it('4. a check that cannot run is never a pass', async () => {
-    const c = await candidate(A, plan());
+    const c = await candidate(A, plan([{ kind: 'text', path: '@overview_skeptic_summary', from: ' Confidence: 72%.', to: '' }]));
     const g = await gateRun(c.id, unreachable);
     expect(g.verdict).toBe('could_not_run');
     await refused(as('mike', `select release_one($1, 'e2e')`, [c.id]), /could_not_run/);

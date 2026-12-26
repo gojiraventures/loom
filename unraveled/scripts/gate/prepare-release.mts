@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { answerStore } from '../../src/lib/gate/answers';
 import { askOpenAI, CHECKER_MODEL } from '../../src/lib/gate/checker';
-import { gateCandidate, type Version } from '../../src/lib/gate/release';
+import { FALSE_OR_CONTRADICTORY, gateCandidate, type Version } from '../../src/lib/gate/release';
 import { cachedFetcher } from '../../src/lib/gate/source-text';
 
 interface Change { slug: string; add_hides?: unknown[]; add_edits?: unknown[]; card_edits?: unknown[]; note?: string }
@@ -32,6 +32,8 @@ console.log(`database: ${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host}`);
 const ask = answerStore('.gate/answers', CHECKER_MODEL, { live: askOpenAI }).ask;
 const codeOnly = process.argv.includes('--code-only');
 const fetchSource = codeOnly ? undefined : cachedFetcher('.gate/cache');
+// A retry really fetches the page again (and refreshes the cache), for sources cited by changed text.
+const refetch = codeOnly ? undefined : cachedFetcher('.gate/cache', 0);
 const { data: removedRows, error: re } = await db.from('removed_claims').select('claim').order('id');
 if (re) throw new Error(`could not read removed_claims: ${re.message}`);
 const removed = (removedRows ?? []).map((r) => r.claim as string);
@@ -50,11 +52,23 @@ for (const ch of changes) {
   const res = await gateCandidate(
     { report: cand.report as Version['report'], plan: cand.plan, cards: cand.cards as Version['cards'], isNewReport: !d.published },
     d.published ? { report: live.report, plan: live.plan, cards: live.cards } : null,
-    { ask, removed, fetchSource, concurrency: 6 });
+    { ask, askFresh: askOpenAI, refetch, removed, fetchSource, concurrency: 6 });
   if (codeOnly) console.log('  (code checks and removed-claims check only)');
   const { error: ge } = await db.from('gate_runs').insert({ candidate_id: cand.id, fingerprint: cand.fingerprint, verdict: res.verdict,
     fixed: res.fixed, new_failures: res.newFailures, still_open: res.stillOpen, soft_fails: res.softFails, checker: codeOnly ? 'code checks only (test copy)' : CHECKER_MODEL });
   if (ge) throw new Error(`could not record the gate run: ${ge.message}`);
   console.log(`${d.title}: candidate ${cand.id} (${String(cand.fingerprint).slice(0, 8)}) → ${res.verdict}; fixed ${res.fixed.length}, new ${res.newFailures.length}, still open ${res.stillOpen.length}, sign-offs ${res.softFails.length}`);
   for (const i of res.newFailures) console.log(`  NEW ${i.check} @ ${i.where}: ${i.reason.slice(0, 160)}`);
+  // Old problems do not block, but false or contradictory ones go to the top of the fix list (once).
+  const worst = res.stillOpen.filter((i) => FALSE_OR_CONTRADICTORY.has(i.check));
+  if (worst.length && d.published) {
+    const { data: open } = await db.from('gate_fix_items').select('field, error').eq('dossier_id', d.id).eq('status', 'open');
+    const have = new Set((open ?? []).map((f) => `${f.field}|${f.error}`));
+    const rows = worst.map((i) => ({ dossier_id: d.id, field: i.path, error: `FALSE OR CONTRADICTORY (${i.check}): ${i.where}. ${i.reason}`.slice(0, 2000), instruction: 'Found on the live page by the gate; fix or hide it through Releases.', batch: `gate run ${new Date().toISOString().slice(0, 10)}` }))
+      .filter((r) => !have.has(`${r.field}|${r.error}`));
+    if (rows.length) {
+      const { error: fe } = await db.from('gate_fix_items').insert(rows);
+      console.log(fe ? `  could not add to the fix list: ${fe.message}` : `  added ${rows.length} false or contradictory old problem(s) to the top of the fix list`);
+    }
+  }
 }

@@ -45,6 +45,7 @@ export type CheckId =
   // independent checker
   | 'wrong_source' | 'unsupported_claim' | 'uncited_fact' | 'heading_mismatch'
   | 'overstated' | 'versions_disagree' | 'unclear_intro' | 'off_topic' | 'numbers_wrong'
+  | 'change_conflict' | 'dangling_reference'
   // the gate itself
   | 'check_could_not_run';
 
@@ -236,6 +237,16 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     cause: 'Pooled research and culture quotas put material into reports it does not belong to.',
     source_fix: 'Every section and culture entry must have a source that ties it to this topic. Fewer is fine.',
     example: 'Giza: Aboriginal coastline layer; Nazi anti-gravity: Yolngu astronomy perspective.',
+  },
+  change_conflict: {
+    name: 'Change contradicts the rest of the page', by: 'checker', status: 'proven',
+    cause: 'A repair to one section left another section (a heading, pull quote, quick brief, summary, card or audio) saying something different.',
+    source_fix: 'Every release asks the checker, fresh, whether the changed text contradicts anything else readers see; a contradiction blocks.',
+  },
+  dangling_reference: {
+    name: 'Untouched text still relies on what was removed', by: 'checker', status: 'proven',
+    cause: 'A claim was removed or withdrawn in one place while another section still refers to it or repeats it.',
+    source_fix: 'Every release asks the checker, fresh, whether untouched text still points at what the change removed; it blocks.',
   },
   check_could_not_run: {
     name: 'A check could not run', by: 'gate', status: 'n/a',
