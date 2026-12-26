@@ -46,15 +46,23 @@ language sql stable set search_path = public as $$
                              'pinecone_id', 'published', 'published_at', 'featured']
 $$;
 
--- The cards shown on a report: people and institutions linked to it, as readers see them.
+-- The cards shown on a report, exactly as the page loads them (src/lib/topics.ts getTopicEntities):
+-- linked people and institutions that are published and have a slug, each with the role and context
+-- of its strongest link (the page shows the context in place of the bio when there is one).
 create or replace function public.live_cards(dossier uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(c order by c ->> 'kind', c ->> 'slug'), '[]'::jsonb) from (
-    select jsonb_build_object('kind', 'person', 'slug', p.slug, 'name', p.full_name, 'bio', p.short_bio, 'context', pt.context) c
-      from public.people_topics pt join public.people p on p.id = pt.person_id where pt.topic_id = dossier
+    (select distinct on (p.id) jsonb_build_object('kind', 'person', 'slug', p.slug, 'name', p.full_name, 'bio', p.short_bio,
+             'role', pt.role, 'context', pt.context, 'relevance', pt.relevance_score) c
+      from public.people_topics pt join public.people p on p.id = pt.person_id
+      where pt.topic_id = dossier and p.status = 'published' and p.slug is not null
+      order by p.id, coalesce(pt.relevance_score, 0) desc, pt.id)
     union all
-    select jsonb_build_object('kind', 'institution', 'slug', i.slug, 'name', i.name, 'bio', i.short_bio, 'context', it.context)
-      from public.institution_topics it join public.institutions i on i.id = it.institution_id where it.topic_id = dossier
+    (select distinct on (i.id) jsonb_build_object('kind', 'institution', 'slug', i.slug, 'name', i.name, 'bio', i.short_bio,
+             'role', it.role, 'context', it.context, 'relevance', it.relevance_score)
+      from public.institution_topics it join public.institutions i on i.id = it.institution_id
+      where it.topic_id = dossier and i.status = 'published' and i.slug is not null
+      order by i.id, coalesce(it.relevance_score, 0) desc, it.id)
   ) x
 $$;
 
@@ -73,7 +81,7 @@ $$;
 create table if not exists public.release_log (
   id bigserial primary key,
   at timestamptz not null default now(),
-  action text not null,           -- baseline | release | take_down | hide_section | undo_release | blocked_write | lock_changed | approval | signoff
+  action text not null,           -- baseline | release | take_down | hide_section | card_down | undo_release | lock_changed | lock_off | lock_on | signoff
   dossier_id uuid,
   candidate_id uuid,
   fingerprint text,               -- the live version after this entry, when it applies to a report
@@ -126,7 +134,7 @@ create table if not exists public.release_candidates (
   dossier_id uuid not null references public.topic_dossiers(id) on delete cascade,
   is_new_report boolean not null,
   plan jsonb not null,
-  card_edits jsonb not null default '[]'::jsonb,   -- [{kind:'person'|'institution', slug, bio}]
+  card_edits jsonb not null default '[]'::jsonb,   -- [{kind:'person'|'institution', slug, bio?, context?}]; context is this report's link text
   report jsonb,                                    -- reader columns when the candidate was made
   cards jsonb,                                     -- the cards after card_edits
   fingerprint text,
@@ -138,7 +146,8 @@ create table if not exists public.release_candidates (
 
 create or replace function public.cards_after(dossier uuid, edits jsonb) returns jsonb
 language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(case when e is null then c else c || jsonb_build_object('bio', e ->> 'bio') end
+  select coalesce(jsonb_agg(case when e is null then c
+                                 else c || jsonb_strip_nulls(jsonb_build_object('bio', e -> 'bio', 'context', e -> 'context')) end
                             order by c ->> 'kind', c ->> 'slug'), '[]'::jsonb)
   from jsonb_array_elements(public.live_cards(dossier)) c
   left join lateral (select x e from jsonb_array_elements(edits) x
@@ -265,22 +274,38 @@ end $$;
 drop trigger if exists release_lock on public.report_reader_plans;
 create trigger release_lock before insert or update or delete on public.report_reader_plans for each row execute function public.enforce_release_lock_plan();
 
+-- A card readers see on a live report cannot change or be newly shown without a release. Taking a
+-- card down (unpublishing the person or institution) is always allowed and is logged per report,
+-- with that report's new version, so the hourly check does not mistake it for an unapproved change.
 create or replace function public.enforce_release_lock_entity() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare live boolean;
+declare kind text := case when TG_TABLE_NAME = 'people' then 'person' else 'institution' end;
+        o jsonb := to_jsonb(old); n jsonb; label text; d uuid; was_shown boolean; now_shown boolean; ok boolean; cards jsonb;
 begin
   if public.releasing() then if TG_OP = 'DELETE' then return old; end if; return new; end if;
-  if TG_TABLE_NAME = 'people' then
-    select exists (select 1 from public.people_topics pt join public.topic_dossiers d on d.id = pt.topic_id where pt.person_id = old.id and d.published) into live;
-    if live and (TG_OP = 'DELETE' or (old.full_name, old.short_bio, old.slug) is distinct from (new.full_name, new.short_bio, new.slug)) then
-      perform public.lock_refuse('changing a card', old.full_name);
+  if TG_OP = 'UPDATE' then n := to_jsonb(new); end if;
+  label := coalesce(o ->> 'full_name', o ->> 'name', 'card');
+  was_shown := o ->> 'status' = 'published' and o ->> 'slug' is not null;
+  now_shown := TG_OP = 'UPDATE' and n ->> 'status' = 'published' and n ->> 'slug' is not null;
+  for d in select x.topic_id from (
+             select pt.topic_id from public.people_topics pt where kind = 'person' and pt.person_id = old.id
+             union select it.topic_id from public.institution_topics it where kind = 'institution' and it.institution_id = old.id) x
+           where public.dossier_is_live(x.topic_id) loop
+    if now_shown and not was_shown then perform public.lock_refuse('showing a new card', label); end if;
+    if was_shown and now_shown and (o ->> 'full_name', o ->> 'name', o ->> 'short_bio', o ->> 'slug') is distinct from (n ->> 'full_name', n ->> 'name', n ->> 'short_bio', n ->> 'slug') then
+      perform public.lock_refuse('changing a card', label);
     end if;
-  else
-    select exists (select 1 from public.institution_topics it join public.topic_dossiers d on d.id = it.topic_id where it.institution_id = old.id and d.published) into live;
-    if live and (TG_OP = 'DELETE' or (old.name, old.short_bio, old.slug) is distinct from (new.name, new.short_bio, new.slug)) then
-      perform public.lock_refuse('changing a card', old.name);
+    if was_shown and not now_shown then
+      ok := public.live_fingerprint(d) is not distinct from public.approved_fingerprint(d);
+      select coalesce(jsonb_agg(c), '[]'::jsonb) into cards from jsonb_array_elements(public.live_cards(d)) c
+       where not (c ->> 'kind' = kind and c ->> 'slug' = o ->> 'slug');
+      insert into public.release_log (action, dossier_id, fingerprint, details)
+      select 'card_down', d,
+             case when ok then '' else 'unapproved:' end || public.release_fingerprint(public.reader_columns(t), (select p.plan from public.report_reader_plans p where p.dossier_id = d), cards),
+             jsonb_build_object('path', 'card:' || kind || ':' || (o ->> 'slug'), 'reason', 'card taken down (unpublished)')
+      from public.topic_dossiers t where t.id = d;
     end if;
-  end if;
+  end loop;
   if TG_OP = 'DELETE' then return old; end if;
   return new;
 end $$;
@@ -289,18 +314,32 @@ create trigger release_lock before update or delete on public.people for each ro
 drop trigger if exists release_lock on public.institutions;
 create trigger release_lock before update or delete on public.institutions for each row execute function public.enforce_release_lock_entity();
 
+create or replace function public.card_shown(tbl text, entity uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select case when tbl = 'people_topics'
+    then exists (select 1 from public.people p where p.id = entity and p.status = 'published' and p.slug is not null)
+    else exists (select 1 from public.institutions i where i.id = entity and i.status = 'published' and i.slug is not null) end
+$$;
+
+-- Adding, moving or removing a card readers see on a live report needs a release. Links to cards
+-- readers do not see (unpublished people and institutions) change nothing on the page.
 create or replace function public.enforce_release_lock_link() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare d uuid := case when TG_OP = 'DELETE' then old.topic_id else new.topic_id end;
+declare o jsonb := case when TG_OP <> 'INSERT' then to_jsonb(old) end; n jsonb := case when TG_OP <> 'DELETE' then to_jsonb(new) end;
+        col text := case when TG_TABLE_NAME = 'people_topics' then 'person_id' else 'institution_id' end;
+        before_live boolean; after_live boolean; d uuid;
 begin
-  if public.releasing() or not public.dossier_is_live(d)
-     or (TG_OP = 'UPDATE' and old.topic_id = new.topic_id and old.context is not distinct from new.context
-         and not public.dossier_is_live(old.topic_id)) then
-    if TG_OP = 'DELETE' then return old; end if; return new;
+  if public.releasing() then if TG_OP = 'DELETE' then return old; end if; return new; end if;
+  before_live := o is not null and public.dossier_is_live((o ->> 'topic_id')::uuid) and public.card_shown(TG_TABLE_NAME, (o ->> col)::uuid);
+  after_live := n is not null and public.dossier_is_live((n ->> 'topic_id')::uuid) and public.card_shown(TG_TABLE_NAME, (n ->> col)::uuid);
+  if (before_live or after_live)
+     and (o is null or n is null or (o ->> 'topic_id', o ->> col, o ->> 'role', o ->> 'context', o ->> 'relevance_score')
+                                    is distinct from (n ->> 'topic_id', n ->> col, n ->> 'role', n ->> 'context', n ->> 'relevance_score')) then
+    d := coalesce((n ->> 'topic_id')::uuid, (o ->> 'topic_id')::uuid);
+    perform public.lock_refuse('changing the cards shown', (select coalesce(title, topic) from public.topic_dossiers where id = d));
   end if;
-  if TG_OP = 'UPDATE' and old.context is not distinct from new.context and old.topic_id = new.topic_id then return new; end if;
-  perform public.lock_refuse('changing the cards shown', (select coalesce(title, topic) from public.topic_dossiers where id = d));
-  return null;
+  if TG_OP = 'DELETE' then return old; end if;
+  return new;
 end $$;
 drop trigger if exists release_lock on public.people_topics;
 create trigger release_lock before insert or update or delete on public.people_topics for each row execute function public.enforce_release_lock_link();
@@ -349,8 +388,12 @@ begin
   insert into public.report_reader_plans (dossier_id, plan, approved_by, gate_run, note)
   values (c.dossier_id, c.plan, who, g.id::text, c.note)
   on conflict (dossier_id) do update set plan = excluded.plan, approved_by = excluded.approved_by, approved_at = now(), gate_run = excluded.gate_run, note = excluded.note;
-  update public.people p set short_bio = e ->> 'bio' from jsonb_array_elements(c.card_edits) e where e ->> 'kind' = 'person' and p.slug = e ->> 'slug';
-  update public.institutions i set short_bio = e ->> 'bio' from jsonb_array_elements(c.card_edits) e where e ->> 'kind' = 'institution' and i.slug = e ->> 'slug';
+  update public.people p set short_bio = e ->> 'bio' from jsonb_array_elements(c.card_edits) e where e ? 'bio' and e ->> 'kind' = 'person' and p.slug = e ->> 'slug';
+  update public.institutions i set short_bio = e ->> 'bio' from jsonb_array_elements(c.card_edits) e where e ? 'bio' and e ->> 'kind' = 'institution' and i.slug = e ->> 'slug';
+  update public.people_topics pt set context = e ->> 'context' from jsonb_array_elements(c.card_edits) e, public.people p
+   where e ? 'context' and e ->> 'kind' = 'person' and p.slug = e ->> 'slug' and pt.person_id = p.id and pt.topic_id = c.dossier_id;
+  update public.institution_topics it set context = e ->> 'context' from jsonb_array_elements(c.card_edits) e, public.institutions i
+   where e ? 'context' and e ->> 'kind' = 'institution' and i.slug = e ->> 'slug' and it.institution_id = i.id and it.topic_id = c.dossier_id;
   if c.is_new_report then update public.topic_dossiers set published = true, published_at = coalesce(published_at, now()) where id = c.dossier_id; end if;
   delete from public.release_in_progress where txid = txid_current();
 
@@ -405,7 +448,7 @@ end $$;
 create or replace function public.approved_fingerprint(dossier uuid) returns text
 language sql stable security definer set search_path = public as $$
   select l.fingerprint from public.release_log l
-  where l.dossier_id = dossier and l.action in ('baseline', 'release', 'hide_section', 'undo_release')
+  where l.dossier_id = dossier and l.action in ('baseline', 'release', 'hide_section', 'undo_release', 'card_down')
   order by l.id desc limit 1
 $$;
 create or replace function public.carry_unapproved(dossier uuid, before_ok boolean) returns text
@@ -458,6 +501,10 @@ begin
   end if;
   update public.people pp set short_bio = c ->> 'bio' from jsonb_array_elements(prior -> 'cards') c where c ->> 'kind' = 'person' and pp.slug = c ->> 'slug' and pp.short_bio is distinct from c ->> 'bio';
   update public.institutions i set short_bio = c ->> 'bio' from jsonb_array_elements(prior -> 'cards') c where c ->> 'kind' = 'institution' and i.slug = c ->> 'slug' and i.short_bio is distinct from c ->> 'bio';
+  update public.people_topics pt set context = c ->> 'context' from jsonb_array_elements(prior -> 'cards') c, public.people pp
+   where c ->> 'kind' = 'person' and pp.slug = c ->> 'slug' and pt.person_id = pp.id and pt.topic_id = dossier and pt.context is distinct from c ->> 'context';
+  update public.institution_topics it set context = c ->> 'context' from jsonb_array_elements(prior -> 'cards') c, public.institutions i
+   where c ->> 'kind' = 'institution' and i.slug = c ->> 'slug' and it.institution_id = i.id and it.topic_id = dossier and it.context is distinct from c ->> 'context';
   if not coalesce((prior ->> 'published')::boolean, true) then update public.topic_dossiers set published = false where id = dossier; end if;
   delete from public.release_in_progress where txid = txid_current();
   insert into public.release_log (action, dossier_id, candidate_id, fingerprint, actor_email, details)
@@ -471,7 +518,7 @@ create or replace function public.release_watch() returns table (dossier_id uuid
 language sql stable security definer set search_path = public as $$
   with last as (
     select distinct on (l.dossier_id) l.dossier_id, l.fingerprint, l.action
-    from public.release_log l where l.dossier_id is not null and l.action in ('baseline', 'release', 'hide_section', 'undo_release')
+    from public.release_log l where l.dossier_id is not null and l.action in ('baseline', 'release', 'hide_section', 'undo_release', 'card_down')
     order by l.dossier_id, l.id desc
   )
   select d.id, coalesce(d.title, d.topic), last.fingerprint, public.live_fingerprint(d.id),

@@ -40,7 +40,7 @@ for (const r of (JSON.parse(fx.answers[0].reply) as { items: { id: string; resta
 const replay: AskModel = async (system, user) => {
   if (system !== fx.answers[0].system) throw new Error('the checker question changed since its answers were recorded');
   if (!user.startsWith(`REMOVED CLAIMS:\n${fx.removed.map((r, i) => `${i + 1}. ${r}`).join('\n')}\n`)) throw new Error('removed list differs from the recording');
-  const blocks = [...user.matchAll(/=== (\S+) \([^\n]*\):\n([\s\S]*?)(?=\n\n=== |$)/g)];
+  const blocks = [...user.matchAll(/=== (.+?) \([^\n]*\):\n([\s\S]*?)(?=\n\n=== |$)/g)];
   return JSON.stringify({ items: blocks.map(([, id, text]) => ({ id, restates: recorded.get(text.trim()) ?? [] })) });
 };
 const unreachable: AskModel = async () => { throw new Error('checker unreachable (timeout)'); };
@@ -70,8 +70,8 @@ create table people (id uuid primary key default gen_random_uuid(), full_name te
   featured boolean default false, updated_at timestamptz, last_researched_at timestamptz, pinecone_id text);
 create table institutions (id uuid primary key default gen_random_uuid(), name text, slug text unique, short_bio text, status text,
   featured boolean default false, updated_at timestamptz, last_researched_at timestamptz, pinecone_id text);
-create table people_topics (id uuid primary key default gen_random_uuid(), person_id uuid, topic_id uuid, role text, context text);
-create table institution_topics (id uuid primary key default gen_random_uuid(), institution_id uuid, topic_id uuid, role text, context text);
+create table people_topics (id uuid primary key default gen_random_uuid(), person_id uuid, topic_id uuid, role text, context text, relevance_score int);
+create table institution_topics (id uuid primary key default gen_random_uuid(), institution_id uuid, topic_id uuid, role text, context text, relevance_score int);
 create table topic_images (id serial primary key, topic text, url text, featured boolean default false);
 `;
 
@@ -140,8 +140,8 @@ describe('017 release gate, end to end', () => {
     await db.exec(`
       insert into people (full_name, slug, short_bio, status) values ('Patrick Nunn', 'patrick-nunn', 'Geographer who studies coastal change and oral tradition.', 'published');
       insert into institutions (name, slug, short_bio, status) values ('US Senate', 'us-senate', 'Upper house of the US Congress.', 'published');
-      insert into people_topics (person_id, topic_id, context) select id, '${A}', 'cited' from people;
-      insert into people_topics (person_id, topic_id, context) select id, '${B}', 'cited' from people;
+      insert into people_topics (person_id, topic_id) select id, '${A}' from people;
+      insert into people_topics (person_id, topic_id) select id, '${B}' from people;
       insert into institution_topics (institution_id, topic_id, context) select id, '${A}', 'hearings' from institutions;`);
     for (const f of ['014_content_freeze.sql', '015_report_reader_plans.sql', '016_gate_fix_items.sql']) await db.exec(readFileSync(join(__dirname, f), 'utf8'));
     await db.exec(`update ops_switches set enabled = false where key = 'content_freeze'`); // the gate on its own, as after the freeze is lifted
@@ -252,11 +252,26 @@ describe('017 release gate, end to end', () => {
     expect((await gateRun(c2.id)).verdict).toBe('pass');
     await refused(as('job', `update people set short_bio = 'Changed.' where slug = 'patrick-nunn'`), /locked/); // also on live report A
     // A card only the draft shows can change, and that changes the version:
-    await db.exec(`insert into people (full_name, slug, short_bio, status) values ('Draft Person', 'draft-person', 'Before.', 'draft');
+    await db.exec(`insert into people (full_name, slug, short_bio, status) values ('Draft Person', 'draft-person', 'Before.', 'published');
                    insert into people_topics (person_id, topic_id) select id, '${B}' from people where slug = 'draft-person'`);
     await refused(as('mike', `select release_one($1, 'e2e')`, [c2.id]), /changed after the gate run/); // the new card changed the version
     note('refused: draft text changed after the gate run; cards changed after the gate run');
   }, 30_000);
+
+  it('8b. cards: showing a new card on a live report needs a release; taking one down is always allowed and stays in step', async () => {
+    await db.exec(`insert into people (full_name, slug, short_bio, status) values ('Unshown', 'unshown', 'Not yet shown.', 'needs_review');
+                   insert into people_topics (person_id, topic_id) select id, '${A}' from people where slug = 'unshown'`); // linking an unshown card changes nothing readers see
+    await as('job', `update people set short_bio = 'Edited while unshown.' where slug = 'unshown'`); // readers do not see it: allowed
+    await refused(as('job', `update people set status = 'published' where slug = 'unshown'`), /showing a new card/);
+    expect(await watch()).toEqual([]);
+    await as('job', `update people set status = 'archived' where slug = 'draft-person'`); // not on a live report: nothing to log
+    await as('job', `update institutions set status = 'archived' where slug = 'us-senate'`); // on live report A: a take-down
+    expect(await watch()).toEqual([]);
+    expect(await as('owner', `select action, details ->> 'path' path from release_log order by id desc limit 1`)).toEqual([{ action: 'card_down', path: 'card:institution:us-senate' }]);
+    // The link text a card shows on this report (its context) is locked too.
+    await refused(as('job', `update people_topics set context = 'Edited by a job.' where topic_id = '${A}' and person_id = (select id from people where slug = 'patrick-nunn')`), /changing the cards shown/);
+    note('cards: a hidden card cannot be shown without a release; link text is locked; unpublishing a card is a logged take-down and the check stays in step');
+  });
 
   it('9. a candidate cannot be altered after it is made', async () => {
     const c = await candidate(B, plan(), [], true);

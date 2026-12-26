@@ -42,7 +42,7 @@ export function judge(opts: { isNewReport: boolean; candidate: GateIssue[]; base
 }
 
 /** One exact version as the database froze it: the report, its reader plan, its cards, its audio script. */
-export interface Card { kind: 'person' | 'institution'; slug: string; name: string; bio: string | null; context?: string | null }
+export interface Card { kind: 'person' | 'institution'; slug: string; name: string; bio: string | null; role?: string | null; context?: string | null }
 export interface Version { report: ReportRow & { audio_script?: string | null }; plan: unknown; cards: Card[] }
 
 /**
@@ -56,8 +56,9 @@ export async function gateIssues(v: Version, opts: { ask: AskModel; removed: str
   const issues = [...codeChecks(shown, v.report).blockers];
   const items = readerFields(shown).map((f) => ({ id: f.path, label: f.where, text: f.text }));
   for (const c of v.cards) {
-    if (plan.hideEntities.includes(c.slug) || !c.bio?.trim()) continue;
-    items.push({ id: `card:${c.kind}:${c.slug}`, label: `Card: ${c.name}`, text: c.bio });
+    const shown = c.context?.trim() || c.bio?.trim();   // the page shows the link's context in place of the bio
+    if (plan.hideEntities.includes(c.slug) || !shown) continue;
+    items.push({ id: `card:${c.kind}:${c.slug}`, label: `Card: ${c.name}`, text: shown });
   }
   if (!plan.hideAudio && v.report.audio_script?.trim()) items.push({ id: 'audio_script', label: 'Audio script', text: v.report.audio_script });
   try {
