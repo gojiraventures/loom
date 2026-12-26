@@ -65,6 +65,11 @@ describe('what blocks a change to a live report', () => {
     const r = base({ runs: [[issue('numbers_wrong', '@quick_brief', 'Conflict: "what the name means is uncertain" vs "the name means coiled"')], []] });
     expect(r.verdict).toBe('fail');
   });
+  it('a short quoted phrase shared with the change (e.g. "dragon bones") does not make an untouched problem the change\'s', () => {
+    const ch = [{ id: 'jaw_drop_layers.4.evidence_hook', label: 'Finding 5 pull quote', before: 'x', after: "The 'dragon bones' sold by Chinese apothecaries were real mineralized bones and teeth." }];
+    const r = judgeChange({ isNewReport: false, changed: ch, runs: [[issue('uncited_fact', '@origin_context', 'Makes a specific claim a reader would rely on, with no citation.', 'Similar stories surfaced from China, where apothecaries had been grinding up "dragon bones" for centuries.')]], baseline: [], conflicts: clean, softFails: [] });
+    expect(r.verdict).toBe('improves');
+  });
   it('fixed: old problems in the changed text that are gone', () => {
     const r = base({ baseline: [issue('overstated', changed[0].id, 'asserts an uncertain etymology')] });
     expect(r.fixed.map((i) => i.check)).toEqual(['overstated']);

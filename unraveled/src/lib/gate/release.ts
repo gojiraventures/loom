@@ -126,9 +126,12 @@ export const worstFirst = (xs: GateIssue[]) => [...xs].sort((a, b) => rank(a.che
 /** Does this problem sit in, or quote, text the change wrote? (Then it is the change's problem.) */
 export function touchesChange(i: GateIssue, changed: ChangedPiece[], side: 'after' | 'before' = 'after'): boolean {
   if (changed.some((c) => c.id === i.path)) return true;
+  // A quote ties a problem to the change only if it is a real passage (five words or more): a short
+  // shared phrase such as "dragon bones" does not (found on Dragon, 26 Dec).
   const quotes = [...`${i.reason} ${i.excerpt ?? ''}`.matchAll(/"([^"]{12,})"/g)].map((m) => m[1]);
   if (i.excerpt) quotes.push(i.excerpt);
-  return quotes.some((q) => changed.some((c) => { const t = c[side]; return !!t && quoteFound(q.replace(/[.…]+$/, ''), t); }));
+  const passages = quotes.filter((q) => q.trim().split(/\s+/).length >= 5);
+  return passages.some((q) => changed.some((c) => { const t = c[side]; return !!t && quoteFound(q.replace(/[.…]+$/, ''), t); }));
 }
 
 const dedupe = (xs: GateIssue[]) => [...new Map(xs.map((i) => [issueKey(i), i])).values()];
