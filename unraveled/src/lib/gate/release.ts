@@ -9,6 +9,7 @@
  */
 import { checkRemovedClaims, type AskModel } from './checker';
 import { codeChecks } from './code-checks';
+import { runGate, type GateDeps } from './gate';
 import { readerFields } from './fields';
 import { applyEdits, applyHides } from './hides';
 import { parsePlan } from './reader-plan';
@@ -45,20 +46,55 @@ export function judge(opts: { isNewReport: boolean; candidate: GateIssue[]; base
 export interface Card { kind: 'person' | 'institution'; slug: string; name: string; bio: string | null; role?: string | null; context?: string | null }
 export interface Version { report: ReportRow & { audio_script?: string | null }; plan: unknown; cards: Card[] }
 
+/** A claim whose cited source could not be read: Mike decides it, one by one (Mike, 26 Dec). */
+const UNREAD = /^source \[(\d+)\] could not be read: /;
+
 /**
- * Every problem in what readers would see of this version: the code checks on the page after the
- * plan, and the removed-claims check (independent checker) on every field, every card shown and the
- * audio script. A check that cannot run is reported as such, never as a pass.
+ * Separates claims whose every cited source was unreadable (Mike signs those off, one by one) from
+ * everything else. A claim with one readable source that failed, or a model call that failed, stays
+ * a blocker: only "could not read the source" is Mike's to decide.
  */
-export async function gateIssues(v: Version, opts: { ask: AskModel; removed: string[] }): Promise<GateIssue[]> {
+export function splitUnread(blockers: GateIssue[], sources: { title?: string | null; author?: string | null; year?: number | string | null; url?: string | null }[]): { issues: GateIssue[]; unread: SoftFail[] } {
+  const issues: GateIssue[] = [], unread: SoftFail[] = [];
+  for (const b of blockers) {
+    const parts = b.check === 'check_could_not_run' ? b.reason.split('; ') : [];
+    if (!parts.length || !parts.every((r) => UNREAD.test(r))) { issues.push(b); continue; }
+    const nums = parts.map((r) => Number(UNREAD.exec(r)![1]));
+    const srcs = nums.map((n) => sources[n - 1]);
+    unread.push({ key: issueKey(b), claim: b.excerpt ?? '',
+      source: srcs.map((x, i) => [x?.title, x?.author, x?.year].filter(Boolean).join(', ') || `Source [${nums[i]}]`).join('; '),
+      url: srcs.find((x) => x?.url)?.url ?? null, passage: null });
+  }
+  return { issues, unread };
+}
+
+export interface GateDepsLite { ask: AskModel; removed: string[]; fetchSource?: GateDeps['fetchSource']; concurrency?: number }
+
+/**
+ * Every problem in what readers would see of this version: the full gate on the page after the plan
+ * (code checks and the independent checker: sources, headings and pull quotes, short versions,
+ * intro, numbers, relevance, uncited facts), plus the removed-claims check on every field, every
+ * card shown and the audio script. A check that cannot run is reported as such, never as a pass.
+ * Claims whose cited source could not be read come back separately: they need Mike's sign-off.
+ * Without fetchSource only the code checks and the removed-claims check run (tests).
+ */
+export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ issues: GateIssue[]; unread: SoftFail[] }> {
   const plan = parsePlan(v.plan);
   const shown = applyHides(applyEdits(v.report, plan.edits), plan.hides);
-  const issues = [...codeChecks(shown, v.report).blockers];
+  const issues: GateIssue[] = [];
+  const unread: SoftFail[] = [];
+  if (opts.fetchSource) {
+    const res = await runGate(shown, { ask: opts.ask, fetchSource: opts.fetchSource, concurrency: opts.concurrency ?? 6 });
+    const split = splitUnread(res.blockers, shown.synthesized_output.sources ?? []);
+    issues.push(...split.issues); unread.push(...split.unread);
+  } else {
+    issues.push(...codeChecks(shown, v.report).blockers);
+  }
   const items = readerFields(shown).map((f) => ({ id: f.path, label: f.where, text: f.text }));
   for (const c of v.cards) {
-    const shown = c.context?.trim() || c.bio?.trim();   // the page shows the link's context in place of the bio
-    if (plan.hideEntities.includes(c.slug) || !shown) continue;
-    items.push({ id: `card:${c.kind}:${c.slug}`, label: `Card: ${c.name}`, text: shown });
+    const text = c.context?.trim() || c.bio?.trim();   // the page shows the link's context in place of the bio
+    if (plan.hideEntities.includes(c.slug) || !text) continue;
+    items.push({ id: `card:${c.kind}:${c.slug}`, label: `Card: ${c.name}`, text });
   }
   if (!plan.hideAudio && v.report.audio_script?.trim()) items.push({ id: 'audio_script', label: 'Audio script', text: v.report.audio_script });
   try {
@@ -70,5 +106,21 @@ export async function gateIssues(v: Version, opts: { ask: AskModel; removed: str
   } catch (e) {
     issues.push({ check: 'check_could_not_run', path: 'removed_claims', where: 'Whole report', reason: `The removed-claims check could not run: ${(e as Error).message}` });
   }
-  return issues;
+  return { issues, unread };
+}
+
+/** Kept for the code-only callers: the issues alone. */
+export async function gateIssues(v: Version, opts: GateDepsLite): Promise<GateIssue[]> {
+  return (await gateVersion(v, opts)).issues;
+}
+
+/**
+ * One gate run on a candidate, as the database froze it: the candidate against what is live now.
+ * Unread-source claims already live are recorded, not asked again; new ones need Mike's sign-off.
+ */
+export async function gateCandidate(cand: Version & { isNewReport: boolean }, live: Version | null, opts: GateDepsLite): Promise<RunResult> {
+  const c = await gateVersion(cand, opts);
+  const b = cand.isNewReport || !live ? { issues: [], unread: [] } : await gateVersion(live, opts);
+  const known = new Set(b.unread.map((u) => u.key));
+  return judge({ isNewReport: cand.isNewReport, candidate: c.issues, baseline: b.issues, softFails: c.unread.filter((u) => !known.has(u.key)) });
 }

@@ -1,0 +1,60 @@
+/**
+ * Prepares one change for Mike's approval screen (gate item 1). For each report in the file:
+ *   1. reads what is live (live_version),
+ *   2. adds the change to the live plan and makes a release candidate (the database freezes the
+ *      exact report, plan and cards and fingerprints them),
+ *   3. runs the full gate on that frozen version against what is live (gpt-6.1-terra),
+ *   4. records the gate run.
+ * It cannot approve anything: approval happens only on the screen, from Mike's account with
+ * two-step login. The service key can make candidates and record gate runs, nothing more.
+ *
+ *   npx tsx --env-file=.env.local scripts/gate/prepare-release.mts <change.json> [--batch "label"] [--code-only]
+ *
+ * --code-only runs the code checks and the removed-claims check only (no source fetching); for test
+ * copies. Production releases always run the full gate.
+ *
+ * change.json: [{ "slug": "...", "add_hides": [Hide], "add_edits": [Edit], "card_edits": [{kind, slug, bio?, context?}], "note": "..." }]
+ */
+import { readFileSync } from 'node:fs';
+import { createClient } from '@supabase/supabase-js';
+import { answerStore } from '../../src/lib/gate/answers';
+import { askOpenAI, CHECKER_MODEL } from '../../src/lib/gate/checker';
+import { gateCandidate, type Version } from '../../src/lib/gate/release';
+import { cachedFetcher } from '../../src/lib/gate/source-text';
+
+interface Change { slug: string; add_hides?: unknown[]; add_edits?: unknown[]; card_edits?: unknown[]; note?: string }
+const [file] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--batch');
+const batch = process.argv.includes('--batch') ? process.argv[process.argv.indexOf('--batch') + 1] : null;
+if (!file) { console.error('usage: prepare-release.mts <change.json> [--batch label]'); process.exit(2); }
+const changes = JSON.parse(readFileSync(file, 'utf8')) as Change[];
+const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+console.log(`database: ${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host}`);
+const ask = answerStore('.gate/answers', CHECKER_MODEL, { live: askOpenAI }).ask;
+const codeOnly = process.argv.includes('--code-only');
+const fetchSource = codeOnly ? undefined : cachedFetcher('.gate/cache');
+const { data: removedRows, error: re } = await db.from('removed_claims').select('claim').order('id');
+if (re) throw new Error(`could not read removed_claims: ${re.message}`);
+const removed = (removedRows ?? []).map((r) => r.claim as string);
+
+for (const ch of changes) {
+  const { data: d } = await db.from('topic_dossiers').select('id, title, published').eq('slug', ch.slug).single();
+  if (!d) throw new Error(`no report ${ch.slug}`);
+  const { data: live, error: le } = await db.rpc('live_version', { dossier: d.id });
+  if (le || !live) throw new Error(`live_version failed: ${le?.message}`);
+  const base = (live.plan ?? { hides: [], edits: [], hide_entities: [], hide_audio: false }) as { hides: unknown[]; edits: unknown[]; hide_entities: string[]; hide_audio: boolean };
+  const plan = { ...base, hides: [...(base.hides ?? []), ...(ch.add_hides ?? [])], edits: [...(base.edits ?? []), ...(ch.add_edits ?? [])] };
+  const { data: cand, error: ce } = await db.from('release_candidates')
+    .insert({ dossier_id: d.id, is_new_report: !d.published, plan, card_edits: ch.card_edits ?? [], note: ch.note ?? null, batch })
+    .select('id, fingerprint, report, cards, plan').single();
+  if (ce || !cand) throw new Error(`could not make the candidate: ${ce?.message}`);
+  const res = await gateCandidate(
+    { report: cand.report as Version['report'], plan: cand.plan, cards: cand.cards as Version['cards'], isNewReport: !d.published },
+    d.published ? { report: live.report, plan: live.plan, cards: live.cards } : null,
+    { ask, removed, fetchSource, concurrency: 6 });
+  if (codeOnly) console.log('  (code checks and removed-claims check only)');
+  const { error: ge } = await db.from('gate_runs').insert({ candidate_id: cand.id, fingerprint: cand.fingerprint, verdict: res.verdict,
+    fixed: res.fixed, new_failures: res.newFailures, still_open: res.stillOpen, soft_fails: res.softFails, checker: codeOnly ? 'code checks only (test copy)' : CHECKER_MODEL });
+  if (ge) throw new Error(`could not record the gate run: ${ge.message}`);
+  console.log(`${d.title}: candidate ${cand.id} (${String(cand.fingerprint).slice(0, 8)}) → ${res.verdict}; fixed ${res.fixed.length}, new ${res.newFailures.length}, still open ${res.stillOpen.length}, sign-offs ${res.softFails.length}`);
+  for (const i of res.newFailures) console.log(`  NEW ${i.check} @ ${i.where}: ${i.reason.slice(0, 160)}`);
+}

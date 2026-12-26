@@ -107,7 +107,7 @@ export function BatchApprove({ items }: { items: { id: string; title: string }[]
   if (!items.length) return null;
   return (
     <div className="rel-agree">
-      <p>Approve these {items.length} reports. They have no sign-offs waiting and the gate passed each one. Each goes live at its own exact version, the one checked by the gate. If any report has changed since then, nothing in this batch goes live.</p>
+      <p>{items.length === 1 ? 'Approve this report. It has no sign-offs waiting and the gate passed it.' : `Approve these ${items.length} reports. They have no sign-offs waiting and the gate passed each one.`}{' '}Each goes live at its own exact version, the one checked by the gate. If any report has changed since then, nothing in this batch goes live.</p>
       <ul className="rel-list">{items.map((i) => <li key={i.id}>{i.title}</li>)}</ul>
       <div className="rel-btns">
         <button className="rel-primary" disabled={d.busy}
