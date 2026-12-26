@@ -12,6 +12,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { engagementScore, type Engagement } from '@/lib/social/published-posts';
+import { reportTitle } from '@/lib/report-title';
 
 export interface ContentIdea {
   topic: string;
@@ -59,7 +60,7 @@ export async function rankContentIdeas(supabase: SupabaseClient, limit = 20): Pr
       ...(out.jaw_drop_layers ?? []).slice(0, 3).map((j) => j.title).filter((t): t is string => !!t),
       ...(out.open_questions ?? []).slice(0, 2),
     ];
-    const angle = angles[0] ?? (d.title as string) ?? (d.topic as string);
+    const angle = angles[0] ?? reportTitle(d);
     const url = d.slug ? `https://www.unraveledtruth.com/topics/${d.slug}` : null;
 
     const untapped = !haveSocial.has(d.topic as string);
@@ -72,7 +73,7 @@ export async function rankContentIdeas(supabase: SupabaseClient, limit = 20): Pr
 
     return {
       topic: d.topic as string,
-      title: (d.title as string) ?? (d.topic as string),
+      title: reportTitle(d),
       angle,
       article_url: url,
       rationale: reasons.join('; '),

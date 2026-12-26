@@ -103,7 +103,7 @@ export function TraditionDeepDiveAccordion({ data }: Props) {
       )}
 
       <p className="font-mono text-[8px] text-text-tertiary/40 mt-4">
-        {traditions.length} traditions documented · {allMotifs.length} shared structural motifs identified
+        {traditions.length} traditions documented
       </p>
     </div>
   );

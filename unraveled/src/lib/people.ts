@@ -1,4 +1,5 @@
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { REPORT_TITLE_SELECT, reportTitle } from '@/lib/report-title';
 
 export interface PersonRow {
   id: string;
@@ -363,7 +364,7 @@ export async function getPersonTopics(personId: string): Promise<PersonTopic[]> 
   const topicIds = [...new Set(links.map((l) => l.topic_id))];
   const { data: dossiers } = await supabase
     .from('topic_dossiers')
-    .select('id, title, slug, summary, best_convergence_score, published_at, key_traditions')
+    .select(`id, title, ${REPORT_TITLE_SELECT}, slug, summary, best_convergence_score, published_at, key_traditions`)
     .in('id', topicIds)
     .eq('published', true)
     .not('slug', 'is', null);
@@ -379,7 +380,7 @@ export async function getPersonTopics(personId: string): Promise<PersonTopic[]> 
     if (existing && existing.relevance_score >= (link.relevance_score ?? 0)) continue;
     byTopic.set(link.topic_id, {
       topic_id: d.id,
-      title: d.title,
+      title: reportTitle(d),
       slug: d.slug,
       summary: d.summary,
       best_convergence_score: d.best_convergence_score,

@@ -16,7 +16,8 @@ const LEAKS: [RegExp, string][] = [
   [/\b(?:the )?(?:current )?(?:text|field) already (?:reads|says|contains)\b|\bno change (?:is )?needed\b|\blooking at the corrections\b/i, 'an editor\'s note about the edit'],
   [/\bas an AI\b|\b(?:an?|the) AI (?:research )?(?:tool|model|system|assistant) (?:was|that|has|had|refused|declined|reported|found)\b|\b(?:as|I am) an? (?:large )?language model\b|\bI (?:cannot|can't|am unable to|apologi[sz]e|did not apply)\b/i, 'the AI talking about itself'],
   [/\brefused the assignment\b|\bformal refusal\b|\bresearch tool\b/i, 'a research tool\'s refusal written up as a finding'],
-  [/\bconfidence(?: level| score| rating| of)?\s*(?:of\s*)?0?\.\d{1,3}\b|\bconfidence (?:of )?\d{1,3}\s*%/i, 'an internal confidence value'],
+  // Any number attached to confidence or probability, in any wording (25 Dec: "confirmed at confidence 1.00" got through).
+  [/\bconfidence(?: level| score| rating| value)?(?:\s*(?:of|at|=|:))?\s*(?:\d+(?:\.\d+)?|\.\d+)\s*%?(?![\d,])|\b\d{1,3}(?:\.\d+)?\s*% (?:confidence|confident|certain(?:ty)?|probability|likely)\b|\bconfidence (?:level|score|rating|value) (?:of |is |was )?(?:very )?(?:high|low|medium|moderate)\b|\b(?:probability|likelihood) (?:of|at|=) (?:0?\.\d+|\d{1,3}\s*%)|\(confidence\b[^)]*\)/i, 'an internal confidence value'],
   [/\b(?:convergence|composite|credibility) score\b|\bscored? (?:at )?\d+(?:\/| out of )100\b|\bscore of \d+\b/i, 'an internal score'],
   [/\bfinding [0-9a-f]{8}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}\b/i, 'an internal ID'],
   [/\b(?:specialist|research) agents?\b|\bour (?:research )?(?:pipeline|agents?)\b|\bthe pipeline\b|\b(?:the )?research (?:assembled|synthesized|compiled) here\b|\bdebate round\b|\bStructural Scoring Matrix\b|\bshared[_ ]elements[_ ]matrix\b/i, 'talk about how the report was produced'],
@@ -24,6 +25,13 @@ const LEAKS: [RegExp, string][] = [
   [/```|\{\s*"[a-z_]+"\s*:|^\s*(?:Note|Editor'?s note)\s*:/im, 'raw data or a note'],
   [/\bhere is the (?:revised|corrected|rewritten|updated)\b|\b(?:revised|corrected) (?:text|version) (?:below|follows)\b/i, 'an editor\'s reply'],
 ];
+
+/**
+ * A published statistical interval is not an internal score: "dated the linen to 1260-1390 AD with
+ * at least 95% confidence" (Damon et al., Nature 337, 1989). Only a date or numeric range followed by
+ * a confidence level qualifies.
+ */
+const STAT_INTERVAL = /\b\d{2,4}\s*(?:AD|CE|BC|BCE)?\s*[–-]\s*\d{2,4}\s*(?:AD|CE|BC|BCE)?\s*,?\s*(?:\(?\s*)?with (?:at least )?\d{2}(?:\.\d)?\s*% confidence\b/gi;
 
 /** The first leaked note in a text, if any. */
 export function leakIn(text: string): RegExpMatchArray | null {
@@ -35,7 +43,27 @@ export function leakIn(text: string): RegExpMatchArray | null {
 const TERMINAL = /[.!?…"'”’)\]]\s*(\[\d+(?:[,\s–-]+\d+)*\]\s*)*$/;
 
 /** First-person plural that is generic human "we", not someone speaking as a group. */
-const GENERIC_WE = /\b(?:our (?:(?:current|modern|present|scientific|own) )?(?:understanding|picture|knowledge|paradigms?|species|planet|world|place)\b|as we (?:understand|know)|we (?:now )?know\b|how we map|if we think|we (?:habitually|typically|commonly|usually) |we see a\b|we do not notice|we have heard|we understand them today|within us|how can we|we would use|we call real)/gi;
+const GENERIC_WE = /\b(?:our (?:(?:current|modern|present|scientific|own) )?(?:understanding|picture|knowledge(?! systems?)|paradigms?|species|planet|world|place)\b|as we (?:understand|know)|we (?:now )?know\b|how we map|if we think|we (?:habitually|typically|commonly|usually) |we see a\b|we do not notice|we have heard|we understand them today|within us|how can we|we would use|we call real)/gi;
+
+/**
+ * Broken joins left by automated edits (25 Dec): ".;" ".:" ".," "?," ",," ";;" ".." and a clause that
+ * restarts with a capitalised function word after a comma or semicolon ("a trilemma; One of its…").
+ */
+const GARBLED_PUNCT = /(\S*)([.!?])[,;:](?=\s|[a-z])|,,|;;|(?<![.…])\.\.(?![.])(?=\s|$)/g;
+const STRAY_CAPITAL = /[;,]\s+(?:One|The|This|That|These|Those|It|Its|In|A|An|And|But|However|Some|Most|Many|For|As|If|When|While|Both|Each|There|Such|We|Our|They|Their)\s/;
+function garbled(text: string): string | null {
+  for (const m of text.matchAll(GARBLED_PUNCT)) {
+    const before = (m[1] ?? '').replace(/[.!?]+$/, '');
+    if (m[2] === '.' && (isAbbreviation(before) || /^[A-Z]$|^(?:[A-Z]\.)+[A-Z]$|^al$|^No$|^Vol$/.test(before))) continue;
+    const at = m.index ?? 0;
+    return text.slice(Math.max(0, at - 50), at + m[0].length + 40);
+  }
+  const c = text.match(STRAY_CAPITAL);
+  return c ? text.slice(Math.max(0, (c.index ?? 0) - 50), (c.index ?? 0) + 50) : null;
+}
+
+/** The report claiming to have done primary research itself ("We Reconstructed…", "our analysis found"). */
+const RESEARCH_WE = /\bwe (?:have )?(?:examined|analy[sz]ed|tested|discovered|reconstructed|excavated|sequenced|measured|scored|surveyed|interviewed|confirmed|found that|identified)\b|\bour (?:own )?(?:analysis|research|investigation|dossier|study|studies|findings|data|survey|team|results)\b/i;
 
 const UNVERIFIED = /\b(?:could not|cannot|can ?not|could ?n[o']t) be (?:independently )?(?:verified|confirmed|corroborated|located)\b|\bunable to (?:verify|confirm|locate)\b|\bno (?:verifiable|documented) (?:record|evidence|source)s?\b|\bno record (?:of|exists)\b/i;
 
@@ -89,20 +117,26 @@ export function codeChecks(r: ReportRow, stored: ReportRow = r): { blockers: Gat
     if (!['title', 'heading', 'question'].includes(f.role) && /^[a-z]/.test(t)) {
       blockers.push(issue('cut_off', f, 'The text starts mid-sentence.', t.slice(0, 90)));
     }
+    if (!['title', 'heading'].includes(f.role)) {
+      const g = garbled(t);
+      if (g) blockers.push(issue('garbled_text', f, 'Broken punctuation or a clause that restarts mid-sentence, usually left by an automated edit.', g));
+    }
     const sp = splice(t);
     if (sp) blockers.push(issue('cut_off', f, 'Two pieces of text are joined mid-sentence (a sentence starts after a full stop in lower case).', sp));
 
     // Leaked notes
+    const tLeak = t.replace(STAT_INTERVAL, ' ');
     for (const [re, what] of LEAKS) {
-      const m = t.match(re);
-      if (m) { blockers.push(issue('leaked_notes', f, `Contains ${what}: "${m[0]}".`, around(t, m.index ?? 0))); break; }
+      const m = tLeak.match(re);
+      if (m) { blockers.push(issue('leaked_notes', f, `Contains ${what}: "${m[0]}".`, around(tLeak, m.index ?? 0))); break; }
     }
 
-    // First person: AI speaking as a people or a tradition
-    if (f.role === 'culture') {
+    // First person: AI speaking as a people or a tradition. Outside culture entries the narrator's
+    // "we compare…" is house style, but "we" claiming research the report did not do is blocked (25 Dec).
+    if (f.role !== 'title') {
       const plain = withoutQuotes(t).replace(GENERIC_WE, ' ');
-      const m = plain.match(/\b(?:[Ww]e|[Oo]urs?|[Uu]s)\b/);
-      if (m) blockers.push(issue('first_person', f, `Speaks as a member of ${f.culture ?? 'the group'} ("${m[0]}") instead of attributing views to named sources.`, around(plain, m.index ?? 0)));
+      const m = f.role === 'culture' ? plain.match(/\b(?:[Ww]e|[Oo]urs?|[Uu]s)\b/) : plain.match(RESEARCH_WE);
+      if (m) blockers.push(issue('first_person', f, `${f.role === 'culture' ? `Speaks as a member of ${f.culture ?? 'the group'}` : 'The report speaks as "we"'} ("${m[0]}") instead of attributing views to named sources.`, around(plain, m.index ?? 0)));
     }
 
     // Duplicate sentence inside one field

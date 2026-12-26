@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { museAuthError, musePausedError } from '@/lib/muse/auth';
 import { visualQa, type RenderedAsset } from '@/lib/social/visual-qa';
+import { reportTitle } from '@/lib/report-title';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -99,9 +100,7 @@ export async function POST(req: NextRequest) {
     supabase.from('topic_dossiers').select('title, synthesized_output').eq('topic', piece.topic).maybeSingle(),
     supabase.from('social_design_variants').select('image_url, selected').eq('content_piece_id', pieceId).order('selected', { ascending: false }).limit(1),
   ]);
-  const title = (dossier?.title as string)
-    ?? ((dossier?.synthesized_output as { title?: string } | null)?.title)
-    ?? (piece.topic as string);
+  const title = reportTitle({ ...(dossier ?? {}), topic: piece.topic as string });
   const sourceUrl = variants?.[0]?.image_url as string | undefined;
   const source = sourceUrl ? await fetchImage(sourceUrl) : null;
 

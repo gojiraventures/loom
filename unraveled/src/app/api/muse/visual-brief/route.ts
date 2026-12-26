@@ -16,6 +16,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { museAuthError, musePausedError } from '@/lib/muse/auth';
 import { runArtDirector } from '@/lib/social/art-director-agent';
+import { reportTitle } from '@/lib/report-title';
 
 export const maxDuration = 120;
 export const dynamic = 'force-dynamic';
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
 
   const output = dossier?.synthesized_output as { traditions_analyzed?: string[]; title?: string } | null;
   const traditions = output?.traditions_analyzed ?? [];
-  const title = (dossier?.title as string) ?? output?.title ?? (piece.topic as string);
+  const title = reportTitle({ title: dossier?.title as string | null, synthesized_output: output, topic: piece.topic as string });
 
   let brief;
   try {

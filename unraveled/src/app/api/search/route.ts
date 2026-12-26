@@ -7,6 +7,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
+import { REPORT_TITLE_SELECT, reportTitle } from '@/lib/report-title';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
   const [articlesRes, peopleRes, institutionsRes] = await Promise.all([
     supabase
       .from('topic_dossiers')
-      .select('slug, title, topic, summary')
+      .select(`slug, title, topic, ${REPORT_TITLE_SELECT}, summary`)
       .eq('published', true)
       .not('slug', 'is', null)
       .or(`title.ilike.${w},summary.ilike.${w},topic.ilike.${w}`)
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
   const articles: SearchHit[] = (articlesRes.data ?? []).map((d) => ({
     type: 'article',
     slug: d.slug as string,
-    title: (d.title as string) ?? (d.topic as string),
+    title: reportTitle(d),
     snippet: (d.summary as string | null)?.slice(0, 180) ?? null,
   }));
   const people: SearchHit[] = (peopleRes.data ?? []).map((p) => ({

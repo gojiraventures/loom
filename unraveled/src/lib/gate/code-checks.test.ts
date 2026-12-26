@@ -302,6 +302,99 @@ describe('gate text helpers', () => {
   });
 });
 
+describe('garbled text (Mike, 25 Dec)', () => {
+  it.each([
+    ['Seat of the Soul: ".;"', 'The parapineal organ is part of the pineal complex and is likely homologous to the parapineal organ.; it is part of the pineal complex.[1]'],
+    ['Seat of the Soul: ".." between sentences', 'It was used as a sign of brain midline shift.. The anti-fluoridation movement has claimed otherwise.[1]'],
+    ['Nature\'s Exit: ",,"', 'The wasp stings the central complex in the brain and the subesophageal ganglion,, disrupting locomotion.[1]'],
+    ['Rome: "?,"', 'The question is the one by which the Church adopted Roman administrative and legal forms?, and one that the narrative ignores.[1]'],
+    ['Enoch: ".:"', 'Oannes emerges from the sea and teaches humanity the arts of civilization.: agriculture, writing, kingship.[1]'],
+    ['Philadelphia: a replaced sentence leaves its old tail ".,"', 'The ship was in New York waters until 1992, ruling out any claim that the ship was destroyed in 1943., ruling out any claim that the ship was destroyed.[1]'],
+    ['Illusion Engine: a stray capital after a semicolon', "Bostrom's simulation argument presents a trilemma; One of its alternatives is that humans are living in a simulation.[1]"],
+    ['Philadelphia: a stray capital after a comma', 'Within the UFO research community, Some UFO writers have treated the story as fact.[1]'],
+  ])('%s', (_name, text) => {
+    expect(checksFor(withLayer(text))).toContain('garbled_text');
+  });
+
+  it.each([
+    ['initials and abbreviations', 'Jackson, J. P., Jumper, E. J., and Ercoline studied it, as did Di Lazzaro et al., 2012, in Washington, D.C., and elsewhere.[1]'],
+    ['an ellipsis', 'The text breaks off... and resumes later.[1]'],
+    ['a pronoun for God', "In the book of Wisdom, He 'arranged all things by measure and number and weight.'[1]"],
+    ['a series number', 'Transactions of the American Philosophical Society, Vol. 64, No. 7, was an early analysis.[1]'],
+  ])('allows %s', (_name, text) => {
+    expect(checksFor(withLayer(text))).not.toContain('garbled_text');
+  });
+
+  it('allows a heading in the "X, Not Y" form', () => {
+    const r = withLayer('Body text.[1]');
+    r.synthesized_output.jaw_drop_layers[0].title = 'Two Ancient Chambers, One Resonance Puzzle';
+    expect(checksFor(r)).not.toContain('garbled_text');
+  });
+});
+
+describe('pattern grids (Mike, 25 Dec)', () => {
+  it('the shared-elements grid is off on every report until its cells are checked', () => {
+    const page = readFileSync('src/app/topics/[slug]/page.tsx', 'utf8');
+    expect(page).toMatch(/GRID_CHECKED_SLUGS/);
+    expect(page).toMatch(/const showGrid = GRID_CHECKED_SLUGS\.has\(slug\) &&/);
+    expect(readFileSync('src/lib/gate/grid.ts', 'utf8')).toMatch(/GRID_CHECKED_SLUGS = new Set<string>\(\[\s*\]\)/);
+  });
+  it('the deep-dive panel does not claim a count of shared structural motifs', () => {
+    expect(readFileSync('src/components/interactive/TraditionDeepDiveAccordion.tsx', 'utf8')).not.toMatch(/shared structural motifs/);
+  });
+});
+
+describe('missed by the 25 Dec scan (Mike, 25 Dec)', () => {
+  it.each([
+    ['Rome: "confirmed at confidence 1.00"', 'The transfer of Pontifex Maximus is a historically datable event confirmed at confidence 1.00 across multiple independent research traditions.[1]'],
+    ['a whole-number confidence', 'Valla exposed the forgery in 1440, with confidence 1 across sources.[1]'],
+    ['a percentage before the word', 'Researchers place the date at 1440 with 95% confidence.[1]'],
+    ['"confidence: 0.8"', 'The forgery dates to the eighth century (confidence: 0.8).[1]'],
+    ['"a confidence level of high"', 'The attribution carries a confidence level of high in the research.[1]'],
+    ['"probability of 0.7"', 'The research assigns a probability of 0.7 to an eighth-century date.[1]'],
+  ])('%s', (_name, text) => {
+    expect(checksFor(withLayer(text))).toContain('leaked_notes');
+  });
+
+  it.each([
+    ['Templar: "Our knowledge systems" (Oceanic)', 'Oceanic', 'Within these traditions there is no evidence that connects to the Knights Templar. Our knowledge systems are rich with narratives of navigation and ancestral migration.[1]'],
+    ['Templar: "rooted in our own histories"', 'Sub-Saharan African', 'These traditions say nothing of the Templars. They are rooted in our own histories and spiritual beliefs.[1]'],
+    ['"for us"', 'Maori', 'For us, the land itself is the record.[1]'],
+  ])('%s', (_name, culture, text) => {
+    expect(checksFor(withCulture(culture, text))).toContain('first_person');
+  });
+
+  it('the report itself speaking as "we" outside a culture entry is blocked', () => {
+    expect(checksFor(withLayer('We examined 29 flood traditions and our analysis found a pattern.[1]'))).toContain('first_person');
+  });
+
+  it('the narrator introducing the report is house style, not a claim of research', () => {
+    expect(checksFor(withLayer('Vatican City and Washington each have unusual legal arrangements. We compare the documents behind those arrangements.[1]'))).not.toContain('first_person');
+  });
+
+  it('Sasquatch: "We Reconstructed a Ten-Foot Primate" claims research the report did not do', () => {
+    expect(checksFor(withLayer('We reconstructed a ten-foot primate from teeth alone.[1]'))).toContain('first_person');
+  });
+
+  it('generic human "we" is still allowed', () => {
+    expect(checksFor(withLayer('Our understanding of the pineal gland has changed since Descartes, and we now know it secretes melatonin.[1]'))).not.toContain('first_person');
+    expect(checksFor(withCulture('Modern Science', 'Our knowledge of the cosmos grew with the telescope.[1]'))).not.toContain('first_person');
+  });
+
+  it('Shroud: a published radiocarbon interval "with at least 95% confidence" is not an internal score', () => {
+    expect(checksFor(withLayer('Three laboratories dated the linen to 1260-1390 AD with at least 95% confidence.[1]'))).not.toContain('leaked_notes');
+    expect(checksFor(withLayer('Three independent radiocarbon labs dated the cloth to 1260–1390 AD with 95% confidence.[1]'))).not.toContain('leaked_notes');
+  });
+
+  it('a confidence figure with no interval is still blocked', () => {
+    expect(checksFor(withLayer('The research places the cloth in the medieval period with 95% confidence.[1]'))).toContain('leaked_notes');
+  });
+
+  it('plain English "confidence" with no number is allowed', () => {
+    expect(checksFor(withLayer('Scholars can say with confidence that the Donation of Constantine is a forgery.[1]'))).not.toContain('leaked_notes');
+  });
+});
+
 describe('quotations are not the report speaking as "we" (25 Dec)', () => {
   it("skips a single-quoted quotation with an apostrophe inside (Illusion Engine, Musk)", () => {
     const r = clean();

@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase';
 import { museAuthError, musePausedError } from '@/lib/muse/auth';
 import { generateMotionBrief } from '@/lib/social/motion-brief';
+import { reportTitle } from '@/lib/report-title';
 
 export const maxDuration = 120;
 export const dynamic = 'force-dynamic';
@@ -47,9 +48,7 @@ export async function POST(req: NextRequest) {
     supabase.from('topic_dossiers').select('title, synthesized_output').eq('topic', piece.topic).maybeSingle(),
     supabase.from('social_design_variants').select('image_url, selected').eq('content_piece_id', pieceId).order('selected', { ascending: false }).limit(1),
   ]);
-  const title = (dossier?.title as string)
-    ?? ((dossier?.synthesized_output as { title?: string } | null)?.title)
-    ?? (piece.topic as string);
+  const title = reportTitle({ ...(dossier ?? {}), topic: piece.topic as string });
 
   const supp = (piece.supplementary ?? null) as Record<string, unknown> | null;
   const brief = await generateMotionBrief({

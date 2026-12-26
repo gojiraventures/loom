@@ -5,6 +5,7 @@ import { Footer } from '@/components/Footer';
 import { ConvergenceMap } from '@/components/viz/ConvergenceMap';
 import { FIT_WITHOUT_SCROLL, NarrativeTimeline } from '@/components/viz/NarrativeTimeline';
 import { SharedElementsGrid } from '@/components/viz/SharedElementsGrid';
+import { GRID_CHECKED_SLUGS } from '@/lib/gate/grid';
 import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
 import { applyEdits, applyHides, baseName, hiddenCultureBases } from '@/lib/gate/hides';
@@ -41,6 +42,7 @@ import { TopFindings } from '@/components/topic/TopFindings';
 import { DebateTeaser } from '@/components/topic/DebateTeaser';
 import { TraditionSamples } from '@/components/topic/TraditionSamples';
 import { SignupCTA } from '@/components/topic/SignupCTA';
+import { reportTitle } from '@/lib/report-title';
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.unraveledtruth.com';
 
@@ -76,7 +78,7 @@ export async function generateMetadata({
       console.error(`[topic] reader plan for ${slug} could not be applied to metadata:`, err);
     }
   }
-  const title = normalizeWhitespace(dossier.title ?? topic);
+  const title = reportTitle({ synthesized_output: output, title: dossier.title, topic });
   const description = normalizeWhitespace(dossier.summary ?? output?.executive_summary ?? '').slice(0, 155);
   const canonicalUrl = `${BASE_URL}/topics/${slug}`;
 
@@ -317,7 +319,7 @@ export default async function TopicPage({
   const showResearchSummary = !!quickBrief;
   // A comparison grid (and its connection diagram) needs enough traditions to compare.
   const gridTraditions = new Set(output.shared_elements_matrix.flatMap((e) => Object.entries(e.traditions ?? {}).filter(([, v]) => v).map(([t]) => t)));
-  const showGrid = output.shared_elements_matrix.length > 0 && gridTraditions.size >= MIN_GRID_TRADITIONS;
+  const showGrid = GRID_CHECKED_SLUGS.has(slug) && output.shared_elements_matrix.length > 0 && gridTraditions.size >= MIN_GRID_TRADITIONS;
 
   const mapMarkers = vizNarratives.length;
   // The flood map waits for enough sourced traditions to show a spread (Mike, 25 Dec).
