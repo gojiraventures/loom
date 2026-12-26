@@ -80,6 +80,31 @@ function repeatedRun(text: string, n = 8): string | null {
   return null;
 }
 
+/** Certainty words that need a citation behind them (26 Dec). Negated forms are fine. */
+const CERTAINTY = /\b(?:confirmed|documented|proven|proved|verified)\b/i;
+const NEGATED_CERTAINTY = /\b(?:not|never|no|nor|cannot|can't|could not|un)\s*(?:been\s+|yet\s+|be\s+|independently\s+|fully\s+|reliably\s+)*(?:confirmed|documented|proven|proved|verified)\b|\bun(?:documented|confirmed|proven|verified)\b|\bno\s+(?:\w+\s+)?(?:documented|confirmed|proven|verified)\b/gi;
+const HAS_CITATION = /\[\d+(?:[,\s–-]+\d+)*\]/;
+function uncitedCertainty(sentence: string): string | null {
+  const s = sentence.replace(NEGATED_CERTAINTY, ' ');
+  const m = s.match(CERTAINTY);
+  return m && !HAS_CITATION.test(sentence) ? m[0] : null;
+}
+
+/** Shared 6-word runs between two entries, as a share of the shorter one. */
+function shingleSet(text: string, n = 6): Set<string> {
+  const w = text.toLowerCase().replace(/\[\d+[^\]]*\]/g, ' ').match(/[\p{L}\p{N}']+/gu) ?? [];
+  const out = new Set<string>();
+  for (let i = 0; i + n <= w.length; i++) out.add(w.slice(i, i + n).join(' '));
+  return out;
+}
+export function sharedShare(a: string, b: string): number {
+  const x = shingleSet(a), y = shingleSet(b);
+  if (!x.size || !y.size) return 0;
+  let common = 0;
+  for (const g of x) if (y.has(g)) common++;
+  return common / Math.min(x.size, y.size);
+}
+
 /** The report claiming to have done primary research itself ("We Reconstructed…", "our analysis found"). */
 const RESEARCH_WE = /\bwe (?:have )?(?:examined|analy[sz]ed|tested|discovered|reconstructed|excavated|sequenced|measured|scored|surveyed|interviewed|confirmed|found that|identified)\b|\bour (?:own )?(?:analysis|research|investigation|dossier|study|studies|findings|data|survey|team|results)\b/i;
 
@@ -155,6 +180,19 @@ export function codeChecks(r: ReportRow, stored: ReportRow = r): { blockers: Gat
       const plain = withoutQuotes(t).replace(GENERIC_WE, ' ');
       const m = f.role === 'culture' ? plain.match(/\b(?:[Ww]e|[Oo]urs?|[Uu]s)\b/) : plain.match(RESEARCH_WE);
       if (m) blockers.push(issue('first_person', f, `${f.role === 'culture' ? `Speaks as a member of ${f.culture ?? 'the group'}` : 'The report speaks as "we"'} ("${m[0]}") instead of attributing views to named sources.`, around(plain, m.index ?? 0)));
+    }
+
+    // "Confirmed" / "documented" with nothing behind it (26 Dec). A heading or pull quote may use the
+    // word only if its own text does, with a citation; prose needs a citation in the same sentence.
+    if (f.role === 'pullquote' || f.role === 'heading') {
+      const m = uncitedCertainty(t);
+      const backed = m && sentences(f.pairedBody ?? '').some((s) => new RegExp(`\\b${m}\\b`, 'i').test(s) && HAS_CITATION.test(s));
+      if (m && !backed) blockers.push(issue('unsourced_certainty', f, `Says "${m}" but its own text does not, with a citation.`, clip(t, 160)));
+    } else if (f.role !== 'title' && f.role !== 'question') {
+      for (const s of sentences(t)) {
+        const m = uncitedCertainty(s);
+        if (m) { blockers.push(issue('unsourced_certainty', f, `Says "${m}" with no citation in the sentence.`, clip(s, 160))); break; }
+      }
     }
 
     // Duplicate sentence inside one field
@@ -233,6 +271,15 @@ export function codeChecks(r: ReportRow, stored: ReportRow = r): { blockers: Gat
   const body = fields.filter((f) => !/^open_questions\./.test(f.path)).map((f) => f.text).join(' ');
   blockers.push(...orphanQuestions(stored, r, body, questions));
   notes.push(...unmatchedNames(body, questions));
+
+  // The same entry copied across peoples (26 Dec): 75%+ shared text blocks, 50-75% is a note to check.
+  const cultures = fields.filter((f) => f.role === 'culture');
+  for (let i = 0; i < cultures.length; i++) for (let j = i + 1; j < cultures.length; j++) {
+    const share = sharedShare(cultures[i].text, cultures[j].text);
+    if (share < 0.5) continue;
+    const msg = `"${cultures[i].culture}" and "${cultures[j].culture}" share ${Math.round(share * 100)}% of their text.`;
+    (share >= 0.75 ? blockers : notes).push(issue('copied_entry', cultures[j], share >= 0.75 ? `Copied entry: ${msg}` : `Possible copy: ${msg}`));
+  }
 
   // Health
   if (o.health_sensitive && !hasHealthReview(r)) {

@@ -39,7 +39,7 @@ export type CheckId =
   | 'cut_off' | 'duplicate_text' | 'leaked_notes' | 'score_shown' | 'count_mismatch'
   | 'missing_citation' | 'bad_citation_number' | 'dead_link' | 'missing_link'
   | 'unverified_without_search' | 'intro_too_short' | 'first_person' | 'missing_field'
-  | 'health_unreviewed' | 'reused_text' | 'source_mismatch' | 'orphan_question' | 'open_fix_item' | 'garbled_text'
+  | 'health_unreviewed' | 'reused_text' | 'source_mismatch' | 'orphan_question' | 'open_fix_item' | 'garbled_text' | 'copied_entry' | 'unsourced_certainty'
   // an approved removal (Mike's decision on record), not a check result
   | 'removed_claim'
   // independent checker
@@ -166,6 +166,18 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     cause: 'Automated fixes replaced a sentence but left the old sentence\'s tail behind, so punctuation doubles (".,", ".;", ",,", "..") or a clause restarts with a capital.',
     source_fix: 'A repair replaces whole sentences, and the result is checked for broken joins before it is saved.',
     example: 'Seat of the Soul: "…likely homologous to the parapineal organ.; it is part of the pineal complex…"',
+  },
+  copied_entry: {
+    name: 'Same entry copied across peoples', by: 'code', status: 'proven',
+    cause: 'Culture entries were generated from one template and pasted under several peoples, so readers see the same account attributed to different nations.',
+    source_fix: 'Each people gets its own sourced entry; two entries that share three-quarters of their text block the report.',
+    example: 'Sasquatch: Ute, Navajo and Lakota Sioux share one entry (87-91% of the text).',
+  },
+  unsourced_certainty: {
+    name: '"Confirmed" or "documented" with no citation', by: 'code', status: 'proven',
+    cause: 'Writers add certainty words for emphasis; in a pull quote or an uncited sentence nothing stands behind them.',
+    source_fix: 'A sentence that says confirmed, documented, proven or verified carries a citation; a heading or pull quote may say it only if its own text does, with a citation.',
+    example: 'Rome: "The Mithraic sanctuary beneath San Clemente is confirmed archaeological fact … confirmed."',
   },
   removed_claim: {
     name: 'Removed by decision', by: 'code', status: 'proven',

@@ -362,6 +362,39 @@ describe('broken grammar the punctuation check missed (Mike, 25 Dec)', () => {
   });
 });
 
+describe('the same entry copied across peoples (Mike, 26 Dec)', () => {
+  const ENTRY = 'Traditions recorded among this people describe a large, hair-covered wild man who lives in the high forests, avoids human settlements, and is said to steal food and occasionally children, according to accounts gathered by ethnographers in the twentieth century.[1]';
+  it('Sasquatch: Ute and Navajo share one copied entry', () => {
+    const r = clean();
+    r.synthesized_output.how_cultures_describe = { Ute: `The Ute: ${ENTRY}`, Navajo: `The Navajo: ${ENTRY}` };
+    expect(checksFor(r)).toContain('copied_entry');
+  });
+  it('two different entries that share a few words are fine', () => {
+    const r = clean();
+    r.synthesized_output.how_cultures_describe = {
+      Ute: 'Ute accounts describe a giant who lived in the mountains and was defeated by a coyote trickster.[1]',
+      Navajo: 'Navajo accounts of monsters slain by the Hero Twins place them in the age before the present world.[2]',
+    };
+    expect(checksFor(r)).not.toContain('copied_entry');
+  });
+});
+
+describe('"confirmed" or "documented" with no citation (Mike, 26 Dec)', () => {
+  it.each([
+    ['Rome: a pull quote that says "confirmed"', 'The Mithraic sanctuary beneath San Clemente is confirmed archaeological fact.'],
+    ['Rome: "documented, datable events" with no citation', 'The same administrative map and the same title were all transferred through documented, datable events.'],
+    ['"proven" with no citation', 'The link between the two traditions has been proven beyond doubt.'],
+  ])('%s', (_name, text) => {
+    expect(checksFor(withLayer('Body text with a source.[1]', text))).toContain('unsourced_certainty');
+  });
+  it('a cited "confirmed" is fine', () => {
+    expect(checksFor(withLayer('Excavations in 1940-1949 confirmed the basilica stood on a Roman cemetery.[3]'))).not.toContain('unsourced_certainty');
+  });
+  it('"not confirmed", "undocumented" and "no documented" are fine', () => {
+    expect(checksFor(withLayer('The claim has not been confirmed, and there is no documented transfer; the rest is undocumented.[1]'))).not.toContain('unsourced_certainty');
+  });
+});
+
 describe('pattern grids (Mike, 25 Dec)', () => {
   it('the shared-elements grid is off on every report until its cells are checked', () => {
     const page = readFileSync('src/app/topics/[slug]/page.tsx', 'utf8');
