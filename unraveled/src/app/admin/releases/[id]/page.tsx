@@ -44,6 +44,9 @@ export default async function ReleasePage({ params }: { params: Promise<{ id: st
   let changes: Change[] = [], changeError: string | null = null;
   try { changes = versionChanges(r.live && !c.is_new_report ? r.live : null, cand); } catch (e) { changeError = (e as Error).message; }
 
+  const isConflict = (i: GateIssue) => i.check === 'change_conflict' || i.check === 'dangling_reference';
+  const conflicts = (run?.new_failures ?? []).filter(isConflict);
+  const ownNew = (run?.new_failures ?? []).filter((i) => !isConflict(i));
   const soft = run?.soft_fails ?? [];
   const decided = new Map(r.signoffs.map((s) => [s.claim_key, s]));
   const waiting = soft.filter((s) => decided.get(s.key)?.decision !== 'accept');
@@ -101,7 +104,9 @@ export default async function ReleasePage({ params }: { params: Promise<{ id: st
               <div className="rel-v"><b>{run.new_failures.length}</b><span>new problems</span></div>
               <div className="rel-v"><b>{run.still_open.length}</b><span>existing problems still open (recorded, not blocking)</span></div>
             </div>
-            {run.new_failures.length > 0 && <><h2 style={{ marginTop: 14 }}>New problems (these block)</h2><IssueList items={run.new_failures} /></>}
+            {conflicts.length > 0 && <><h2 style={{ marginTop: 14 }}>Conflicts with the rest of the page ({conflicts.length}, these block)</h2>
+              <p className="rel-small" style={{ marginTop: 0 }}>The changed text contradicts something readers see elsewhere, or untouched text still relies on what the change removed.</p><IssueList items={conflicts} /></>}
+            {ownNew.length > 0 && <><h2 style={{ marginTop: 14 }}>Problems in the changed text ({ownNew.length}, these block)</h2><IssueList items={ownNew} /></>}
             {run.fixed.length > 0 && <><h2 style={{ marginTop: 14 }}>Fixed by this change</h2><IssueList items={run.fixed} /></>}
           </>
         )}
