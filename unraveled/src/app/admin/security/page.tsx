@@ -79,6 +79,20 @@ export default function SecurityPage() {
       </section>
 
       <section className="rel-card">
+        <h2>Alerts</h2>
+        <p>Alerts and the daily note go to <b>mikeburnsinnovate@gmail.com</b>, sent by the live site.</p>
+        <div className="rel-btns">
+          <button onClick={async () => {
+            setMsg(null);
+            const r = await fetch('/api/admin/release-watch-test', { method: 'POST' });
+            const j = await r.json().catch(() => ({})) as { ok?: boolean; to?: string; error?: string };
+            setMsg(j.ok ? { ok: true, text: `Test alert sent to ${j.to}. Check your inbox (and spam).` }
+              : { ok: false, text: `The test alert failed: ${j.error ?? r.status}. The newsletter and feedback emails use the same key, so they are failing too.` });
+          }}>Send me a test alert</button>
+        </div>
+      </section>
+
+      <section className="rel-card">
         <h2>If you lose access</h2>
         <ol className="rel-list">
           <li>Use your second device. That&apos;s why there should be two.</li>

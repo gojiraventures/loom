@@ -392,6 +392,14 @@ describe('017 release gate, end to end', () => {
       ['Report beta', 'live page does not match the approved version']]));
     note('off switch: lock off in one step, logged, alert repeats hourly; approvals and take-downs keep working; back on refuses jobs again');
 
+    // Full rollback: the lock is gone, jobs write freely, the record stays.
+    await db.exec(readFileSync(join(__dirname, '../sql/017_release_gate_rollback.sql'), 'utf8'));
+    await as('job', `update topic_dossiers set overview_summary = overview_summary where id = '${A}'`);
+    await as('job', `update people set short_bio = 'After rollback.' where slug = 'patrick-nunn'`);
+    expect((await as<{ n: number }>('owner', `select count(*)::int n from release_log`))[0].n).toBeGreaterThan(10);
+    expect(await as('owner', `select count(*)::int n from pg_trigger where tgname = 'release_lock'`)).toEqual([{ n: 0 }]);
+    note('full rollback: lock and functions removed in one step, the log and every record kept');
+
     const out = join(__dirname, '../../.gate/e2e');
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, 'release-gate-e2e.txt'), log.join('\n\n') + '\n');
