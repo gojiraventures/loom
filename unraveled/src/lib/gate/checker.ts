@@ -90,7 +90,26 @@ async function answerAll<I extends { id: string }, A>(items: I[], call: (subset:
   if (missing.length) for (const [k, v] of await call(missing).catch(() => new Map<string, A>())) got.set(k, v);
   return got;
 }
-const byId = <A extends { id?: unknown }>(xs: A[] | undefined) => new Map((xs ?? []).filter((x) => x.id != null).map((x) => [String(x.id), x] as const));
+/**
+ * Answers keyed by the item they are about. The checker sometimes names an item by the label shown
+ * beside its id ("Intro" for "@overview_summary") or with the "item " prefix; such an answer is
+ * matched to the one item with that label rather than dropped (found 26 Dec: contradictions lost).
+ */
+type Named = { id: string; label?: string; name?: string };
+const byId = <A extends { id?: unknown }>(xs: A[] | undefined, items?: Named[]) => {
+  const out = new Map<string, A>();
+  for (const x of xs ?? []) {
+    if (x.id == null) continue;
+    let k = String(x.id).trim();
+    if (items && !items.some((i) => i.id === k)) {
+      const bare = k.replace(/^item\s+/i, '');
+      const hit = items.filter((i) => i.id === bare || i.label === k || i.name === k || i.label === bare);
+      if (hit.length === 1) k = hit[0].id;
+    }
+    out.set(k, x);
+  }
+  return out;
+};
 
 const COMMON = `You are an independent fact checker for a research publication. You did not write this text.
 Judge truth and clarity only. Never judge style, tone, word choice or voice. Interpretation, argument and rhetorical framing are allowed when they are not presented as established fact.
@@ -175,7 +194,7 @@ Return {"items":[{"id":"...","verdict":"matches|mismatch|overstated|unsure","rea
 
 export async function checkPairs(ask: AskModel, pairs: PairInput[]): Promise<{ id: string; verdict: PairVerdict; reason: string }[]> {
   const got = await answerAll(pairs, async (subset) =>
-    byId((await askJSON<{ items?: { id?: string; verdict?: string; reason?: string }[] }>(ask, PAIRS_SYSTEM, subset.map((p) => `=== item ${p.id} (${p.kind})\nSHORT: ${p.short}\nTEXT: ${p.body}`).join('\n\n'))).items));
+    byId((await askJSON<{ items?: { id?: string; verdict?: string; reason?: string }[] }>(ask, PAIRS_SYSTEM, subset.map((p) => `=== item ${p.id} (${p.kind})\nSHORT: ${p.short}\nTEXT: ${p.body}`).join('\n\n'))).items, subset));
   return pairs.map((p) => {
     const a = got.get(p.id);
     const v = a?.verdict;
@@ -203,9 +222,12 @@ export async function checkVersions(ask: AskModel, pieces: VersionPiece[], full:
   let r = await askJSON<Reply>(ask, VERSIONS_SYSTEM, user);
   if (r.status !== 'checked') r = await askJSON<Reply>(ask, VERSIONS_SYSTEM, user); // unsure: ask once more
   const conflicts = (r.conflicts ?? []).map((c) => {
-    const piece = pieces.find((p) => p.id === String(c.id));
+    // The checker may name the piece by its label; failing that, the piece that holds its quote.
+    const named = String(c.id ?? '').trim();
+    const piece = pieces.find((p) => p.id === named) ?? (pieces.filter((p) => p.label === named).length === 1 ? pieces.find((p) => p.label === named) : undefined)
+      ?? (pieces.filter((p) => quoteFound(c.short_quote ?? '', p.text)).length === 1 ? pieces.find((p) => quoteFound(c.short_quote ?? '', p.text)) : undefined);
     const verified = !!piece && quoteFound(c.short_quote ?? '', piece.text) && quoteFound(c.full_quote ?? '', full);
-    return { id: String(c.id ?? ''), short_quote: c.short_quote ?? '', full_quote: c.full_quote ?? '', reason: c.reason ?? '', verified };
+    return { id: piece?.id ?? named, short_quote: c.short_quote ?? '', full_quote: c.full_quote ?? '', reason: c.reason ?? '', verified };
   });
   return { status: r.status === 'checked' ? 'checked' : 'unsure', conflicts };
 }
@@ -292,7 +314,7 @@ Return {"items":[{"id":"...","verdict":"on_topic|off_topic|unsure","reason":"one
 
 export async function checkRelevance(ask: AskModel, topic: string, items: RelevanceItem[]): Promise<{ id: string; verdict: 'on_topic' | 'off_topic' | 'unsure'; reason: string }[]> {
   const got = await answerAll(items, async (subset) =>
-    byId((await askJSON<{ items?: { id?: string; verdict?: string; reason?: string }[] }>(ask, RELEVANCE_SYSTEM, `TOPIC: ${topic}\n\n${subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n')}`)).items));
+    byId((await askJSON<{ items?: { id?: string; verdict?: string; reason?: string }[] }>(ask, RELEVANCE_SYSTEM, `TOPIC: ${topic}\n\n${subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n')}`)).items, subset));
   return items.map((i) => {
     const a = got.get(i.id);
     const v = a?.verdict;
@@ -331,7 +353,7 @@ Return {"items":[{"id":"...","kind":"core|filler|not_a_culture","reason":"one sh
 export type CultureKind = 'core' | 'filler' | 'not_a_culture' | 'unsure';
 export async function classifyCultures(ask: AskModel, topic: string, items: { id: string; name: string; text: string }[]): Promise<{ id: string; kind: CultureKind; reason: string }[]> {
   const got = await answerAll(items, async (subset) =>
-    byId((await askJSON<{ items?: { id?: string; kind?: string; reason?: string }[] }>(ask, CORE_SYSTEM, `TOPIC: ${topic}\n\n${subset.map((i) => `=== ${i.id} (${i.name}):\n${i.text}`).join('\n\n')}`)).items));
+    byId((await askJSON<{ items?: { id?: string; kind?: string; reason?: string }[] }>(ask, CORE_SYSTEM, `TOPIC: ${topic}\n\n${subset.map((i) => `=== ${i.id} (${i.name}):\n${i.text}`).join('\n\n')}`)).items, subset));
   return items.map((i) => {
     const a = got.get(i.id);
     return { id: i.id, kind: a?.kind === 'core' || a?.kind === 'filler' || a?.kind === 'not_a_culture' ? a.kind : 'unsure', reason: a?.reason ?? 'the checker did not answer for this entry, twice' };
@@ -355,7 +377,7 @@ export interface GrammarIssue { id: string; quote: string; reason: string; fix: 
 export async function checkGrammar(ask: AskModel, items: { id: string; label: string; text: string }[]): Promise<{ id: string; status: 'checked' | 'unsure'; issues: GrammarIssue[] }[]> {
   type A = { id?: string; status?: string; broken?: { quote?: string; reason?: string; fix?: string }[] };
   const got = await answerAll(items, async (subset) =>
-    byId((await askJSON<{ items?: A[] }>(ask, GRAMMAR_SYSTEM, subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n'))).items));
+    byId((await askJSON<{ items?: A[] }>(ask, GRAMMAR_SYSTEM, subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n'))).items, subset));
   return items.map((i) => {
     const a = got.get(i.id);
     const issues = (a?.broken ?? []).filter((b) => b.quote?.trim()).map((b) => ({ id: i.id, quote: b.quote!, reason: b.reason ?? '', fix: b.fix ?? '', verified: quoteFound(b.quote!, i.text) }));
@@ -377,7 +399,10 @@ export async function checkRemovedClaims(ask: AskModel, removed: string[], items
   const list = removed.map((r, i) => `${i + 1}. ${r}`).join('\n');
   const got = await answerAll(items, async (subset) =>
     byId((await askJSON<{ items?: { id?: string; restates?: { quote?: string; removed?: string }[] }[] }>(ask, REMOVED_SYSTEM,
-      `REMOVED CLAIMS:\n${list}\n\nTEXTS:\n${subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n')}`)).items));
+      `REMOVED CLAIMS:\n${list}\n\nTEXTS:\n${subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n')}`)).items, subset));
+  // A text the checker gave no answer for, twice, was not checked: never a pass.
+  const unanswered = items.filter((i) => !got.has(i.id));
+  if (unanswered.length) throw new Error(`the checker did not answer for ${unanswered.length} text(s): ${unanswered.slice(0, 3).map((i) => i.label).join(', ')}`);
   const out: RemovedHit[] = [];
   for (const i of items) for (const h of got.get(i.id)?.restates ?? []) {
     if (!h.quote?.trim()) continue;
