@@ -35,6 +35,10 @@
     {
       "path": "/api/cron/release-watch",
       "schedule": "5 * * * *"
+    },
+    {
+      "path": "/api/cron/release-watch?daily=1",
+      "schedule": "0 14 * * *"
     }
   ]
 }

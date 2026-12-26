@@ -2,14 +2,15 @@
  * GET /api/cron/release-watch — the hourly release check (Mike, 26 Dec).
  *
  * Asks the database whether every live page matches the version Mike approved, whether the release
- * log is intact, whether the lock itself was changed, and whether the other watcher (pg_cron, see
- * migration 018) is still running. Emails Mike the same hour if anything is wrong, including when
- * the database cannot be asked at all.
+ * log is intact, and whether the lock was changed or switched off. Emails Mike the same hour if
+ * anything is wrong, including when the database cannot be asked at all. With ?daily=1 (once a day)
+ * it always emails: the number of log entries, the latest fingerprint and "all pages match" or what
+ * doesn't. With ?test=1 it sends one test alert.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { createServerSupabaseClient } from '@/lib/supabase';
-import { ALERT_TO, runWatch, type TickResult } from '@/lib/gate/watch';
+import { ALERT_TO, runWatch, testAlert, type TickResult } from '@/lib/gate/watch';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,7 @@ function authorized(req: NextRequest): boolean {
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const tick = async () => {
-    const { data, error } = await createServerSupabaseClient().rpc('release_watch_tick', { watcher: 'vercel' });
+    const { data, error } = await createServerSupabaseClient().rpc('release_watch_tick');
     if (error) throw new Error(error.message);
     return data as TickResult;
   };
@@ -32,7 +33,8 @@ export async function GET(req: NextRequest) {
     if (error) throw new Error(`alert email failed: ${error.message}`);
   };
   try {
-    return NextResponse.json({ ok: true, ...(await runWatch(tick, send, new Date())) });
+    if (req.nextUrl.searchParams.get('test') === '1') { await send(testAlert(new Date())); return NextResponse.json({ ok: true, sent: 'test', to: ALERT_TO }); }
+    return NextResponse.json({ ok: true, ...(await runWatch(tick, send, new Date(), req.nextUrl.searchParams.get('daily') === '1')) });
   } catch (e) {
     console.error('[release-watch]', (e as Error).message);
     return NextResponse.json({ ok: false, error: (e as Error).message }, { status: 500 });

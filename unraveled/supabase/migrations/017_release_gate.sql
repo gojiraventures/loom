@@ -6,8 +6,9 @@
 -- What this cannot stop: the database owner (the Supabase SQL editor, the postgres password, and the
 -- claude.ai Supabase connector) can switch triggers off or write approvals directly. Every change
 -- to a locked table and every change to the lock itself is logged in release_log (hash-chained), and
--- release_watch() compares every live report with its last approved version; the hourly check emails
--- Mike on any mismatch, on a broken log chain, and when the check itself stops running.
+-- release_watch() compares every live report with its last approved version; the hourly check (sent
+-- from the site on Vercel) emails Mike on any mismatch, a broken log chain or a change to the lock, and
+-- a daily note says "all pages match" with the log's latest fingerprint: no daily note means the check is down.
 
 -- ── Who can approve ─────────────────────────────────────────────────────────
 -- Keyed by the account's user id, not the email: an email with no account (mike@xfuel.ai has none)
@@ -15,7 +16,8 @@
 create table if not exists public.gate_admins (user_id uuid primary key, email text not null);
 insert into public.gate_admins values ('3a5743a4-d434-4507-b07e-76adc69a6d9b', 'mikeburnsinnovate@gmail.com') on conflict do nothing;
 
-create or replace function public.gate_admin_email() returns text
+-- Mike's account, logged in (any method). Enough to take things down, so he is never locked out of that.
+create or replace function public.gate_admin_any() returns text
 language plpgsql stable security definer set search_path = public as $$
 declare c jsonb := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
 begin
@@ -23,6 +25,16 @@ begin
      and exists (select 1 from public.gate_admins a where a.user_id::text = c ->> 'sub' and a.email = c ->> 'email') then
     return c ->> 'email';
   end if;
+  return null;
+end $$;
+
+-- Mike's account with two-step login completed in this session (aal2). Needed for anything that can
+-- put words on a live page: approving a release, signing off a claim, undoing to an older version.
+create or replace function public.gate_admin_email() returns text
+language plpgsql stable security definer set search_path = public as $$
+declare c jsonb := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
+begin
+  if public.gate_admin_any() is not null and c ->> 'aal' = 'aal2' then return c ->> 'email'; end if;
   return null;
 end $$;
 
@@ -77,7 +89,7 @@ begin
   perform pg_advisory_xact_lock(170017);   -- one writer at a time keeps the chain intact
   new.at := clock_timestamp();
   new.actor := current_user;
-  new.actor_email := coalesce(new.actor_email, public.gate_admin_email());
+  new.actor_email := coalesce(new.actor_email, public.gate_admin_any());
   select l.hash into new.prev_hash from public.release_log l order by l.id desc limit 1;
   new.hash := md5(coalesce(new.prev_hash, '') || jsonb_build_array(new.id, new.at, new.action, new.dossier_id, new.candidate_id,
                   new.fingerprint, new.actor, new.actor_email, new.details)::text);
@@ -302,7 +314,7 @@ declare
   c public.release_candidates; g public.gate_runs; who text := public.gate_admin_email();
   live_now text; prior jsonb; others uuid[]; o uuid;
 begin
-  if who is null then raise exception using errcode = 'UT004', message = 'Only Mike''s logged-in account can approve a release.'; end if;
+  if who is null then raise exception using errcode = 'UT004', message = 'Only Mike''s logged-in account can approve a release, with two-step login.'; end if;
   select * into c from public.release_candidates where id = cand;
   if not found then raise exception 'No such candidate.'; end if;
   select * into g from public.gate_runs where candidate_id = cand and fingerprint = c.fingerprint order by ran_at desc limit 1;
@@ -368,7 +380,7 @@ create or replace function public.decide_signoff(run uuid, claim text, choice te
 language plpgsql security definer set search_path = public as $$
 declare who text := public.gate_admin_email();
 begin
-  if who is null then raise exception using errcode = 'UT004', message = 'Only Mike''s logged-in account can sign off a claim.'; end if;
+  if who is null then raise exception using errcode = 'UT004', message = 'Only Mike''s logged-in account can sign off a claim, with two-step login.'; end if;
   if choice not in ('accept', 'cut', 'send_back') then raise exception 'Choose accept, cut or send_back.'; end if;
   insert into public.release_signoffs as so (gate_run_id, claim_key, decision, decided_by) values (run, claim, choice, who)
   on conflict (gate_run_id, claim_key) do update set decision = excluded.decision, decided_by = excluded.decided_by, decided_at = now();
@@ -380,16 +392,30 @@ end $$;
 -- ── Take-downs: always one step, no gate run, logged ────────────────────────
 create or replace function public.take_down_report(dossier uuid, reason text) returns void
 language plpgsql security definer set search_path = public as $$
-declare who text := public.gate_admin_email();
+declare who text := public.gate_admin_any();
 begin
   if who is null then raise exception using errcode = 'UT004', message = 'Only Mike''s logged-in account can take a report down here.'; end if;
   perform set_config('release.reason', reason, true);
   update public.topic_dossiers set published = false where id = dossier;   -- the lock logs it, with the reason
 end $$;
 
+-- The version Mike last approved (or the baseline). A take-down done on a page that already holds
+-- changes nobody approved must not make those changes look approved: its entry is marked so the
+-- hourly check keeps reporting the page until a real release.
+create or replace function public.approved_fingerprint(dossier uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select l.fingerprint from public.release_log l
+  where l.dossier_id = dossier and l.action in ('baseline', 'release', 'hide_section', 'undo_release')
+  order by l.id desc limit 1
+$$;
+create or replace function public.carry_unapproved(dossier uuid, before_ok boolean) returns text
+language sql stable security definer set search_path = public as $$
+  select case when before_ok then public.live_fingerprint(dossier) else 'unapproved:' || public.live_fingerprint(dossier) end
+$$;
+
 create or replace function public.hide_section(dossier uuid, path text, reason text) returns text
 language plpgsql security definer set search_path = public as $$
-declare who text := public.gate_admin_email(); p jsonb;
+declare who text := public.gate_admin_any(); p jsonb; ok boolean := public.live_fingerprint(dossier) is not distinct from public.approved_fingerprint(dossier);
 begin
   if who is null then raise exception using errcode = 'UT004', message = 'Only Mike''s logged-in account can hide a section.'; end if;
   select plan into p from public.report_reader_plans where dossier_id = dossier;
@@ -400,7 +426,7 @@ begin
   on conflict (dossier_id) do update set plan = excluded.plan, approved_by = excluded.approved_by, approved_at = now(), gate_run = excluded.gate_run;
   delete from public.release_in_progress where txid = txid_current();
   insert into public.release_log (action, dossier_id, fingerprint, actor_email, details)
-  values ('hide_section', dossier, public.live_fingerprint(dossier), who, jsonb_build_object('path', path, 'reason', reason));
+  values ('hide_section', dossier, public.carry_unapproved(dossier, ok), who, jsonb_build_object('path', path, 'reason', reason));
   return public.live_fingerprint(dossier);
 end $$;
 
@@ -410,8 +436,9 @@ end $$;
 create or replace function public.undo_release(dossier uuid) returns text
 language plpgsql security definer set search_path = public as $$
 declare who text := public.gate_admin_email(); l public.release_log; prior jsonb; p jsonb; h record;
+        ok boolean := public.live_fingerprint(dossier) is not distinct from public.approved_fingerprint(dossier);
 begin
-  if who is null then raise exception using errcode = 'UT004', message = 'Only Mike''s logged-in account can undo a release.'; end if;
+  if who is null then raise exception using errcode = 'UT004', message = 'Only Mike''s logged-in account can undo a release, with two-step login.'; end if;
   select * into l from public.release_log r where r.dossier_id = dossier and r.action = 'release' and r.details ? 'prior'
     and not exists (select 1 from public.release_log u where u.action = 'undo_release' and u.dossier_id = dossier and (u.details ->> 'undid')::bigint = r.id)
     order by r.id desc limit 1;
@@ -434,7 +461,7 @@ begin
   if not coalesce((prior ->> 'published')::boolean, true) then update public.topic_dossiers set published = false where id = dossier; end if;
   delete from public.release_in_progress where txid = txid_current();
   insert into public.release_log (action, dossier_id, candidate_id, fingerprint, actor_email, details)
-  values ('undo_release', dossier, l.candidate_id, public.live_fingerprint(dossier), who, jsonb_build_object('undid', l.id));
+  values ('undo_release', dossier, l.candidate_id, public.carry_unapproved(dossier, ok), who, jsonb_build_object('undid', l.id));
   return public.live_fingerprint(dossier);
 end $$;
 
@@ -448,7 +475,9 @@ language sql stable security definer set search_path = public as $$
     order by l.dossier_id, l.id desc
   )
   select d.id, coalesce(d.title, d.topic), last.fingerprint, public.live_fingerprint(d.id),
-         case when last.fingerprint is null then 'live but never approved' else 'live page does not match the approved version' end
+         case when last.fingerprint is null then 'live but never approved'
+              when last.fingerprint like 'unapproved:%' then 'live page still holds changes you never approved'
+              else 'live page does not match the approved version' end
   from public.topic_dossiers d left join last on last.dossier_id = d.id
   where d.published and public.live_fingerprint(d.id) is distinct from last.fingerprint
   union all
@@ -456,25 +485,24 @@ language sql stable security definer set search_path = public as $$
   where public.release_log_broken_at() is not null
 $$;
 
--- Both watchers (the Vercel cron and pg_cron, see 018) call this every hour. It records the caller's
--- heartbeat and returns what to alert on: live pages that differ from what Mike approved, a broken
--- log chain, changes to the lock since the caller last ran, and the other watcher going quiet.
-create or replace function public.release_watch_tick(watcher text) returns jsonb
+-- The hourly check (the Vercel cron calls it; the site sends any email, the key stays in Vercel). It
+-- records a heartbeat and returns what to alert on: live pages that differ from what Mike approved,
+-- a broken log chain, changes to the lock since the last run, the lock being off on any table, and
+-- the log's size and latest fingerprint (in every alert and in the daily note).
+create or replace function public.release_watch_tick() returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare prev bigint; other text := case when watcher = 'vercel' then 'pg_cron' else 'vercel' end;
-        other_at timestamptz; out jsonb;
+declare prev bigint; out jsonb;
 begin
-  if watcher not in ('vercel', 'pg_cron') then raise exception 'unknown watcher %', watcher; end if;
-  select (h.details ->> 'log_id')::bigint into prev from public.watch_heartbeats h where h.source = watcher;
-  select h.at into other_at from public.watch_heartbeats h where h.source = other;
+  select (h.details ->> 'log_id')::bigint into prev from public.watch_heartbeats h where h.source = 'vercel';
   out := jsonb_build_object(
     'mismatches', coalesce((select jsonb_agg(to_jsonb(w)) from public.release_watch() w), '[]'::jsonb),
     'lock_changes', coalesce((select jsonb_agg(jsonb_build_object('at', l.at, 'actor', l.actor, 'details', l.details) order by l.id)
-                              from public.release_log l where l.action = 'lock_changed' and l.id > coalesce(prev, 0)), '[]'::jsonb),
-    'stale', case when other_at is null or other_at < now() - interval '75 minutes'
-                  then jsonb_build_array(jsonb_build_object('source', other, 'last_at', other_at)) else '[]'::jsonb end);
+                              from public.release_log l where l.action in ('lock_changed', 'lock_off', 'lock_on') and l.id > coalesce(prev, 0)), '[]'::jsonb),
+    'lock_off', coalesce((select jsonb_agg(t order by t) from unnest(array['topic_dossiers', 'report_reader_plans', 'people', 'institutions', 'people_topics', 'institution_topics']) t
+                          where not exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || t)::regclass and g.tgname = 'release_lock' and g.tgenabled <> 'D')), '[]'::jsonb),
+    'log', (select jsonb_build_object('entries', count(*), 'latest', (select l2.hash from public.release_log l2 order by l2.id desc limit 1)) from public.release_log));
   insert into public.watch_heartbeats as h (source, at, details)
-  values (watcher, now(), out || jsonb_build_object('log_id', (select max(id) from public.release_log)))
+  values ('vercel', now(), out || jsonb_build_object('log_id', (select max(id) from public.release_log)))
   on conflict (source) do update set at = excluded.at, details = excluded.details;
   return out;
 end $$;
@@ -528,13 +556,12 @@ begin
                            public.take_down_report(uuid, text), public.hide_section(uuid, text, text), public.undo_release(uuid) from public, anon, service_role;
     grant execute on function public.release_one(uuid, text), public.release_batch(uuid[], text), public.decide_signoff(uuid, text, text),
                               public.take_down_report(uuid, text), public.hide_section(uuid, text, text), public.undo_release(uuid) to authenticated;
-    revoke all on function public.release_watch_tick(text) from public, anon, authenticated;
-    grant execute on function public.release_watch(), public.release_watch_tick(text), public.live_fingerprint(uuid), public.release_log_broken_at() to service_role;
+    revoke all on function public.release_watch_tick() from public, anon, authenticated;
+    grant execute on function public.release_watch(), public.release_watch_tick(), public.live_fingerprint(uuid), public.release_log_broken_at() to service_role;
   end if;
 end $$;
 
--- Last: both watchers start from here, so this migration's own setup is not reported as a change to the lock.
+-- Last: the check starts from here, so this migration's own setup is not reported as a change to the lock.
 insert into public.watch_heartbeats (source, at, details)
-select w, clock_timestamp(), jsonb_build_object('log_id', (select max(id) from public.release_log), 'note', 'installed')
-from unnest(array['vercel', 'pg_cron']) w
+values ('vercel', clock_timestamp(), jsonb_build_object('log_id', (select max(id) from public.release_log), 'note', 'installed'))
 on conflict (source) do update set details = jsonb_set(public.watch_heartbeats.details, '{log_id}', to_jsonb((select max(id) from public.release_log)));

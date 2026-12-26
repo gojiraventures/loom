@@ -18,7 +18,8 @@ import { composeAlert, type TickResult } from '../../src/lib/gate/watch';
  * nothing"; the code checks still run on them for real.
  */
 const MIKE_ID = '3a5743a4-d434-4507-b07e-76adc69a6d9b';
-const MIKE = JSON.stringify({ role: 'authenticated', sub: MIKE_ID, email: 'mikeburnsinnovate@gmail.com' });
+const MIKE = JSON.stringify({ role: 'authenticated', sub: MIKE_ID, email: 'mikeburnsinnovate@gmail.com', aal: 'aal2' });
+const MIKE_ONE_STEP = JSON.stringify({ role: 'authenticated', sub: MIKE_ID, email: 'mikeburnsinnovate@gmail.com', aal: 'aal1' });
 const STRANGER_AS_XFUEL = JSON.stringify({ role: 'authenticated', sub: '11111111-1111-1111-1111-111111111111', email: 'mike@xfuel.ai' });
 const STRANGER_AS_MIKE = JSON.stringify({ role: 'authenticated', sub: '22222222-2222-2222-2222-222222222222', email: 'mikeburnsinnovate@gmail.com' });
 const JOB = JSON.stringify({ role: 'service_role' });
@@ -83,9 +84,9 @@ describe('017 release gate, end to end', () => {
   const note = (s: string) => { log.push(s); };
 
   /** Runs one statement as someone. Mike and strangers come in through the API as "authenticated"; jobs, scripts and Muse use the service key. */
-  async function as<T = Record<string, unknown>>(who: 'mike' | 'stranger_xfuel' | 'stranger_mike' | 'job' | 'owner', sql: string, params: unknown[] = []) {
-    const claims = { mike: MIKE, stranger_xfuel: STRANGER_AS_XFUEL, stranger_mike: STRANGER_AS_MIKE, job: JOB, owner: '' }[who];
-    const role = { mike: 'authenticated', stranger_xfuel: 'authenticated', stranger_mike: 'authenticated', job: 'service_role', owner: null }[who];
+  async function as<T = Record<string, unknown>>(who: 'mike' | 'mike_one_step' | 'stranger_xfuel' | 'stranger_mike' | 'job' | 'owner', sql: string, params: unknown[] = []) {
+    const claims = { mike: MIKE, mike_one_step: MIKE_ONE_STEP, stranger_xfuel: STRANGER_AS_XFUEL, stranger_mike: STRANGER_AS_MIKE, job: JOB, owner: '' }[who];
+    const role = { mike: 'authenticated', mike_one_step: 'authenticated', stranger_xfuel: 'authenticated', stranger_mike: 'authenticated', job: 'service_role', owner: null }[who];
     await db.query(`select set_config('request.jwt.claims', $1, false)`, [claims]);
     if (role) await db.exec(`set role ${role}`);
     try { return (await db.query<T>(sql, params)).rows; } finally { await db.exec('reset role'); }
@@ -211,7 +212,8 @@ describe('017 release gate, end to end', () => {
     await gateRun(c.id);
     await refused(as('stranger_xfuel', `select release_one($1, 'e2e')`, [c.id]), /Only Mike/);
     await refused(as('stranger_mike', `select release_one($1, 'e2e')`, [c.id]), /Only Mike/);
-    note('refused: logged-in stranger as mike@xfuel.ai, and with Mike\'s email but another account');
+    await refused(as('mike_one_step', `select release_one($1, 'e2e')`, [c.id]), /two-step login/);
+    note('refused: logged-in stranger as mike@xfuel.ai, with Mike\'s email but another account, and Mike himself without two-step login');
   });
 
   it('6. a live report can improve in steps: one fix, nothing new, an older problem still open → released; open fix items do not block it', async () => {
@@ -302,7 +304,9 @@ describe('017 release gate, end to end', () => {
   });
 
   it('12. take-downs are one step and logged; undo never brings back a hidden section; nothing comes back without the gate', async () => {
-    await as('mike', `select hide_section($1, 'skeptic_case', 'false claim')`, [A]);
+    // Take-downs need only Mike's normal login, so losing the two-step device never stops one.
+    await as('mike_one_step', `select hide_section($1, 'skeptic_case', 'false claim')`, [A]);
+    await refused(as('mike_one_step', `select undo_release($1)`, [A]), /two-step login/);
     await as('mike', `select undo_release($1)`, [A]);
     const [p] = await as<{ plan: { hides: { path: string }[] } }>('owner', `select plan from report_reader_plans where dossier_id = '${A}'`);
     expect(p.plan.hides.map((h) => h.path)).toContain('skeptic_case');
@@ -315,7 +319,6 @@ describe('017 release gate, end to end', () => {
   });
 
   it('13. owner access changing a live report directly: logged where possible, caught by the hourly check, alert sent', async () => {
-    await as('owner', `select release_watch_tick('pg_cron')`); // the other watcher has run
     // (a) switching the lock off: the change to the lock is logged
     await as('owner', `alter table topic_dossiers disable trigger release_lock`);
     await as('owner', `update topic_dossiers set overview_summary = overview_summary || ' Added by hand.' where id = '${A}'`);
@@ -326,10 +329,10 @@ describe('017 release gate, end to end', () => {
     await db.exec(`update topic_dossiers set audio_script = 'Edited quietly.' where id = '${C}'`); // taken down: not live, not reported
     await db.exec(`reset session_replication_role`);
 
-    const [{ release_watch_tick: t }] = await as<{ release_watch_tick: TickResult }>('job', `select release_watch_tick('vercel')`);
+    const [{ release_watch_tick: t }] = await as<{ release_watch_tick: TickResult }>('job', `select release_watch_tick()`);
     expect(t.mismatches.map((m) => m.title)).toEqual(['Report alpha']);
     expect(t.lock_changes.map((l) => l.details.command)).toEqual(['ALTER TABLE', 'ALTER TABLE']);
-    expect(t.stale).toEqual([]);
+    expect(t.lock_off).toEqual([]);
     const alert = composeAlert(t, '26 Dec 2026, 18:00');
     expect(alert?.subject).toBe('Unraveled Truth alert: 1 live page changed without your approval');
     note(`ALERT (owner change)\nSubject: ${alert!.subject}\n\n${alert!.text}`);
@@ -345,14 +348,29 @@ describe('017 release gate, end to end', () => {
     note('log: delete refused even for the owner; a forced edit is reported as a broken chain');
   });
 
-  it('15. if the other watcher stops, the alert says so', async () => {
-    await db.exec(`delete from watch_heartbeats where source = 'pg_cron'`); // as owner: the job cannot write heartbeats directly
-    await refused(as('job', `update watch_heartbeats set at = now()`), /permission denied/);
-    const [{ release_watch_tick: t }] = await as<{ release_watch_tick: TickResult }>('job', `select release_watch_tick('vercel')`);
-    expect(t.stale).toEqual([{ source: 'pg_cron', last_at: null }]);
-    const alert = composeAlert({ ...t, mismatches: [], lock_changes: [] }, '26 Dec 2026, 19:00');
-    expect(alert?.subject).toBe('Unraveled Truth alert: the release check has stopped running');
-    note(`ALERT (watcher stopped)\nSubject: ${alert!.subject}\n\n${alert!.text}`);
+  it('15. the emergency off switch removes the lock cleanly, is logged, and alerts every hour until it is back on', async () => {
+    await db.exec(readFileSync(join(__dirname, '../sql/017_release_lock_off.sql'), 'utf8'));
+    await as('job', `update topic_dossiers set link_checked_at = now(), title = 'Report alpha' where id = '${A}'`); // jobs write freely again
+    await as('job', `update people set short_bio = 'Edited while off.' where slug = 'patrick-nunn'`);
+    const [{ release_watch_tick: t }] = await as<{ release_watch_tick: TickResult }>('job', `select release_watch_tick()`);
+    expect(t.lock_off).toEqual(['institution_topics', 'institutions', 'people', 'people_topics', 'report_reader_plans', 'topic_dossiers']);
+    expect(t.lock_changes[0].details).toEqual({ how: 'emergency off switch: 017_release_lock_off.sql' });
+    const alert = composeAlert(t, '26 Dec 2026, 20:00');
+    expect(alert?.subject).toBe('Unraveled Truth alert: the release lock is OFF');
+    note(`ALERT (emergency off switch used)\nSubject: ${alert!.subject}\n\n${alert!.text}`);
+    // Approvals and take-downs still work while it is off.
+    await as('mike', `select hide_section($1, 'advocate_case', 'still works with the lock off')`, [A]);
+    const [{ release_watch_tick: again }] = await as<{ release_watch_tick: TickResult }>('job', `select release_watch_tick()`);
+    expect(composeAlert(again, 'next hour')?.subject).toBe('Unraveled Truth alert: the release lock is OFF'); // repeats
+    await db.exec(readFileSync(join(__dirname, '../sql/017_release_lock_on.sql'), 'utf8'));
+    await refused(as('job', `update topic_dossiers set overview_summary = 'x' where id = '${A}'`), /locked/);
+    const [{ release_watch_tick: on }] = await as<{ release_watch_tick: TickResult }>('job', `select release_watch_tick()`);
+    expect(on.lock_off).toEqual([]);
+    // What changed while it was off is still reported, even after a take-down on that page.
+    expect(on.mismatches.map((m) => [m.title, m.problem])).toEqual(expect.arrayContaining([
+      ['Report alpha', 'live page still holds changes you never approved'],
+      ['Report beta', 'live page does not match the approved version']]));
+    note('off switch: lock off in one step, logged, alert repeats hourly; approvals and take-downs keep working; back on refuses jobs again');
 
     const out = join(__dirname, '../../.gate/e2e');
     mkdirSync(out, { recursive: true });
