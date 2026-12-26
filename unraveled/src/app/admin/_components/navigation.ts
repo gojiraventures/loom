@@ -14,7 +14,11 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
   },
   {
     label: 'Articles',
-    items: [{ id: 'dossiers', label: 'All articles', href: '/admin/editorial/articles' }],
+    items: [
+      { id: 'dossiers', label: 'All articles', href: '/admin/editorial/articles' },
+      { id: 'releases', label: 'Releases', href: '/admin/releases' },
+      { id: 'security', label: 'Two-step login', href: '/admin/security' },
+    ],
   },
   {
     label: 'Knowledge',

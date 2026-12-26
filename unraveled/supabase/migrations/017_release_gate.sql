@@ -346,6 +346,20 @@ create trigger release_lock before insert or update or delete on public.people_t
 drop trigger if exists release_lock on public.institution_topics;
 create trigger release_lock before insert or update or delete on public.institution_topics for each row execute function public.enforce_release_lock_link();
 
+-- For the approval screen (read only): the live version of a report, and whether a candidate still
+-- matches the report as it stands (if not, it needs a new gate run before it can be approved).
+create or replace function public.live_version(dossier uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('report', public.reader_columns(d), 'plan', (select p.plan from public.report_reader_plans p where p.dossier_id = d.id),
+                            'cards', public.live_cards(d.id), 'published', d.published, 'fingerprint', public.live_fingerprint(d.id))
+  from public.topic_dossiers d where d.id = dossier
+$$;
+create or replace function public.candidate_is_current(cand uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.release_fingerprint(public.reader_columns(d), c.plan, public.cards_after(c.dossier_id, c.card_edits)) = c.fingerprint
+  from public.release_candidates c join public.topic_dossiers d on d.id = c.dossier_id where c.id = cand
+$$;
+
 -- ── Release (gate run + Mike's approval, for this exact version) ────────────
 create or replace function public.release_one(cand uuid, batch_label text) returns text
 language plpgsql security definer set search_path = public as $$
@@ -604,7 +618,8 @@ begin
     grant execute on function public.release_one(uuid, text), public.release_batch(uuid[], text), public.decide_signoff(uuid, text, text),
                               public.take_down_report(uuid, text), public.hide_section(uuid, text, text), public.undo_release(uuid) to authenticated;
     revoke all on function public.release_watch_tick() from public, anon, authenticated;
-    grant execute on function public.release_watch(), public.release_watch_tick(), public.live_fingerprint(uuid), public.release_log_broken_at() to service_role;
+    grant execute on function public.release_watch(), public.release_watch_tick(), public.live_fingerprint(uuid), public.release_log_broken_at(),
+                              public.live_version(uuid), public.candidate_is_current(uuid) to service_role;
   end if;
 end $$;
 

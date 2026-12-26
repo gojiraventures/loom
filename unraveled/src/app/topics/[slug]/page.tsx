@@ -10,7 +10,8 @@ import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
 import { applyEdits, applyHides, baseName, hiddenCultureBases } from '@/lib/gate/hides';
 import { Prose } from '@/components/topic/Prose';
-import { readerPlan } from '@/lib/gate/reader-plan';
+import { parsePlan, readerPlan } from '@/lib/gate/reader-plan';
+import { isAdminViewer } from '@/lib/auth';
 import type { ReportRow } from '@/lib/gate/types';
 import { slugToTopic, getTopicEntities } from '@/lib/topics';
 import { FLOOD_NARRATIVES, MIN_MAP_TRADITIONS, sourcedTraditions } from '@/lib/viz/topics/flood';
@@ -147,11 +148,14 @@ export default async function TopicPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ view?: string; preview?: string }>;
+  searchParams: Promise<{ view?: string; preview?: string; candidate?: string }>;
 }) {
-  const [{ slug }, { view, preview }] = await Promise.all([params, searchParams]);
+  const [{ slug }, { view, preview, candidate }] = await Promise.all([params, searchParams]);
   const viewMode: 'overview' | 'deep' = view === 'deep' ? 'deep' : 'overview';
-  const topic = await slugToTopic(slug);
+  // Admin preview of a version waiting for approval (approval screen). Never shown to readers.
+  const candidatePlan = candidate && /^[0-9a-f-]{36}$/.test(candidate) && (await isAdminViewer())
+    ? await (await import('@/lib/gate/release-data')).candidatePreview(candidate) : null;
+  const topic = candidatePlan?.topic ?? await slugToTopic(slug);
   if (!topic) notFound();
 
   const dossier = await getDossier(topic);
@@ -197,7 +201,7 @@ export default async function TopicPage({
   // Safe removals: hide, never delete. The page renders a filtered copy, so a
   // hidden section leaves no gap. Only a local preview supplies hides for now.
   // Always rendered through applyHides: it also strips raw markdown and scores.
-  const plan = await readerPlan(dossier.id, slug, preview);
+  const plan = candidatePlan && candidatePlan.dossier_id === dossier.id ? parsePlan(candidatePlan.plan) : await readerPlan(dossier.id, slug, preview);
   const stored = { ...(storedMeta ?? {}), id: dossier.id, topic, slug, title: dossier.title ?? topic, synthesized_output: storedOutput } as unknown as ReportRow;
   let shown: ReportRow;
   try {
@@ -209,7 +213,11 @@ export default async function TopicPage({
   }
   const output = shown.synthesized_output;
   const hiddenBases = hiddenCultureBases(plan.hides);
-  const entities = allEntities.filter((e) => !plan.hideEntities.includes(e.slug));
+  // In a candidate preview the cards are the candidate's: the cards it shows, with its wording.
+  const candCards = candidatePlan ? new Map(candidatePlan.cards.map((c) => [`${c.kind}:${c.slug}`, c])) : null;
+  const entities = allEntities
+    .filter((e) => !plan.hideEntities.includes(e.slug) && (!candCards || candCards.has(`${e.kind}:${e.slug}`)))
+    .map((e) => { const c = candCards?.get(`${e.kind}:${e.slug}`); return c ? { ...e, bio: c.bio, context: c.context ?? null } : e; });
   const shownCultureBases = Object.keys(output.how_cultures_describe).map(baseName);
   const dossierMeta = { ...storedMeta, ...Object.fromEntries(Object.entries(shown).filter(([k]) => storedMeta && k in storedMeta)) } as typeof storedMeta;
 
@@ -344,6 +352,11 @@ export default async function TopicPage({
 
   return (
     <div className="min-h-screen flex flex-col">
+      {candidatePlan && (
+        <div role="note" style={{ background: '#fbefd5', color: '#5a3d00', padding: '8px 16px', fontSize: 14, textAlign: 'center' }}>
+          Preview of version {candidatePlan.fingerprint.slice(0, 8)}, waiting for your approval. Readers do not see this.
+        </div>
+      )}
       {/* ── Structured Data ───────────────────────────────────────────────── */}
       <script
         type="application/ld+json"

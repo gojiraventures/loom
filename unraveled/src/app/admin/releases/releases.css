@@ -1,0 +1,43 @@
+/* Approval screen. Admin is always light (see admin/layout.tsx). */
+.rel { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 18px; color: #1e1c19; }
+.rel h1 { font: 600 clamp(22px, 3.4vw, 30px)/1.2 var(--font-serif, Georgia, serif); margin: 4px 0 6px; }
+.rel h2 { font: 600 18px/1.3 var(--font-serif, Georgia, serif); margin: 0 0 10px; }
+.rel-card { background: #fffdf8; border: 1px solid #ddd6c8; padding: 18px; min-width: 0; }
+.rel-kicker { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6a655b; }
+.rel-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13px; color: #6a655b; }
+.rel-meta code, .rel code { font-size: 12px; overflow-wrap: anywhere; }
+.rel-access { border-left: 4px solid #2b4a7a; background: #eef2f8; padding: 12px 14px; font-size: 14px; }
+.rel-pill { display: inline-flex; font-weight: 600; font-size: 13px; padding: 3px 10px; border-radius: 999px; }
+.rel-ok { background: #e2f2e7; color: #1d6b3a; } .rel-bad { background: #f8e3e0; color: #a8231b; } .rel-warnpill { background: #fbefd5; color: #8a5a00; }
+.rel-verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.rel-v { border: 1px solid #ddd6c8; padding: 12px; } .rel-v b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; } .rel-v span { font-size: 13px; color: #6a655b; }
+.rel-ch { border-top: 1px solid #ddd6c8; padding: 12px 0; } .rel-ch:first-of-type { border-top: 0; }
+.rel-where { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #6a655b; margin: 0 0 6px; }
+.rel-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .rel-pair > div { min-width: 0; }
+@media (max-width: 640px) { .rel-pair { grid-template-columns: 1fr; } }
+.rel-lab { font-size: 12px; font-weight: 600; color: #6a655b; }
+.rel-t { margin: 3px 0 0; font: 15px/1.6 var(--font-serif, Georgia, serif); overflow-wrap: anywhere; white-space: pre-wrap; }
+.rel del { background: #f8e3e0; color: #a8231b; } .rel ins { background: #e2f2e7; color: #1d6b3a; text-decoration: none; }
+.rel-none { font-style: italic; color: #6a655b; }
+.rel-small { font-size: 13px; color: #6a655b; margin: 6px 0 0; }
+.rel-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.rel-sign { border: 1px solid #ddd6c8; padding: 12px; display: grid; gap: 8px; }
+.rel-passage { border-left: 3px solid #ddd6c8; padding: 4px 10px; font: 14px/1.55 var(--font-serif, Georgia, serif); color: #3b3832; white-space: pre-wrap; }
+.rel-agree { border: 2px solid #2b4a7a; padding: 16px; display: grid; gap: 12px; }
+.rel-btns { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+.rel button, .rel select, .rel input { font: 600 14px var(--font-sans, system-ui); padding: 9px 14px; border: 1px solid #ddd6c8; background: #fffdf8; color: #1e1c19; border-radius: 4px; max-width: 100%; }
+.rel input { font-weight: 400; width: 100%; }
+.rel label { display: grid; gap: 4px; font-size: 13px; color: #3b3832; }
+.rel .rel-primary { background: #2b4a7a; color: #fff; border-color: #2b4a7a; }
+.rel .rel-danger { color: #a8231b; border-color: #a8231b; }
+.rel .rel-chosen { outline: 2px solid #2b4a7a; }
+.rel button[disabled] { opacity: .45; cursor: not-allowed; }
+.rel-code { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 10px; } .rel-code label { min-width: 220px; }
+.rel-error { color: #a8231b; font-size: 14px; } .rel-done { color: #1d6b3a; font-size: 14px; }
+.rel-warn { background: #fbefd5; border: 1px solid #e8c98a; padding: 12px; margin-top: 10px; }
+.rel-takedown { display: grid; gap: 10px; }
+.rel-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rel-table th, .rel-table td { text-align: left; padding: 8px 6px; border-top: 1px solid #ddd6c8; vertical-align: top; }
+.rel-scroll { overflow-x: auto; }
+.rel-links a { margin-right: 14px; white-space: nowrap; }
+.rel-phone { width: 390px; max-width: 100%; height: 844px; border: 10px solid #1e1c19; border-radius: 28px; background: #fff; }
