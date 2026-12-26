@@ -337,3 +337,28 @@ export async function classifyCultures(ask: AskModel, topic: string, items: { id
     return { id: i.id, kind: a?.kind === 'core' || a?.kind === 'filler' || a?.kind === 'not_a_culture' ? a.kind : 'unsure', reason: a?.reason ?? 'the checker did not answer for this entry, twice' };
   });
 }
+
+// ── 8. Broken grammar: every sentence read (Mike, 25 Dec) ───────────────────
+
+const GRAMMAR_SYSTEM = `${COMMON}
+Read every sentence of each text below. Report only sentences that are broken, where a reader cannot tell what is meant:
+- a missing subject or verb ("where earlier theologians blamed the Fall, increasingly had to address, a shift…");
+- a clause that is cut off or dangles with nothing to attach to ("…of the escape reflex, for days while wasp larvae consume it");
+- two pieces of text spliced together, a phrase repeated next to itself, or a sentence that restarts in the middle;
+- punctuation that breaks the sentence (".;", ".:", ",,", a full stop in the middle of a clause).
+Do not report style, tone, long sentences, word choice, or grammar a careful reader would accept. Citation markers like [3] are normal.
+For each broken sentence copy the exact words that are broken (a short exact quote from the text), say what is wrong in one short sentence, and give the smallest fix that only deletes words or fixes punctuation, adding at most two connecting words and never a new fact, name, date or number.
+Set "status" to "checked" for an item only when you read all of it.
+Return {"items":[{"id":"...","status":"checked|unsure","broken":[{"quote":"...","reason":"...","fix":"..."}]}]}`;
+
+export interface GrammarIssue { id: string; quote: string; reason: string; fix: string; verified: boolean }
+export async function checkGrammar(ask: AskModel, items: { id: string; label: string; text: string }[]): Promise<{ id: string; status: 'checked' | 'unsure'; issues: GrammarIssue[] }[]> {
+  type A = { id?: string; status?: string; broken?: { quote?: string; reason?: string; fix?: string }[] };
+  const got = await answerAll(items, async (subset) =>
+    byId((await askJSON<{ items?: A[] }>(ask, GRAMMAR_SYSTEM, subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n'))).items));
+  return items.map((i) => {
+    const a = got.get(i.id);
+    const issues = (a?.broken ?? []).filter((b) => b.quote?.trim()).map((b) => ({ id: i.id, quote: b.quote!, reason: b.reason ?? '', fix: b.fix ?? '', verified: quoteFound(b.quote!, i.text) }));
+    return { id: i.id, status: a?.status === 'checked' ? 'checked' as const : 'unsure' as const, issues };
+  });
+}

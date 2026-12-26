@@ -15,7 +15,14 @@ const SOURCE_PAGE = 'MKUltra Subproject 68 records. Ewen Cameron served as presi
   'Funding for Subproject 68 at the Allan Memorial Institute began in 1957 through the Society for the Investigation of Human Ecology, a CIA front. '.repeat(3) +
   'Cameron described psychic driving in the American Journal of Psychiatry in 1956.';
 
-const INTRO = Array.from({ length: 6 }, (_, i) => `Part ${i + 1}: in 1953 the CIA began MKUltra, a secret program testing drugs on people in the United States and Canada, run through universities and hospitals.`).join(' ');
+const INTRO = [
+  'In 1953 the CIA began MKUltra, a secret program testing drugs on people in the United States and Canada, run through universities and hospitals.',
+  'Subjects were often not told what they were given, and some never learned they had been part of an experiment at all.',
+  'Funding moved through front foundations so that researchers and their institutions could deny any link to the agency.',
+  'Most records were destroyed in 1973 on the order of director Richard Helms, which left large gaps in what can be known.',
+  'About 20,000 financial documents survived by accident and were found in 1977 after a request under the Freedom of Information Act.',
+  'Senate hearings that year put the program on the public record and led to the first official accounts of its scope.',
+].join(' ');
 
 function report(): ReportRow {
   return {

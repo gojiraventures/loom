@@ -332,6 +332,36 @@ describe('garbled text (Mike, 25 Dec)', () => {
   });
 });
 
+describe('broken grammar the punctuation check missed (Mike, 25 Dec)', () => {
+  it('Seat of the Soul: ".[1]: beings" (the citation marker hid the broken join)', () => {
+    expect(checksFor(withLayer("Some accounts describe communication or an unusually vivid sense of reality.[1]: beings that seemed to have their own agendas.[1]"))).toContain('garbled_text');
+  });
+  it('Seat of the Soul: "so much so that Pineal calcifications…" repeats the clause it follows', () => {
+    expect(checksFor(withLayer('Pineal calcifications are common and can be visible on skull X-rays and brain scans, so much so that Pineal calcifications are common and can be visible on skull X-rays and brain scans.[1]'))).toContain('garbled_text');
+  });
+  it('Nature\'s Exit: "… neurochemistry. offers a historical subjective report" is a splice', () => {
+    expect(checksFor(withLayer("The account has been compared with tonic immobility, though it cannot establish its underlying neurochemistry. offers a historical subjective report that can be compared with what neuroethology would explain.[1]"))).toContain('cut_off');
+  });
+  it('a citation after a full stop, then a new sentence, is fine', () => {
+    expect(checksFor(withLayer('Strassman gave DMT to 60 volunteers.[1] Some described beings.[2]'))).not.toContain('garbled_text');
+  });
+  it('Druids: a whole entry wrapped in stray quote marks', () => {
+    expect(checksFor(withLayer('"Julius Caesar reports that Druids did not commit their teachings to writing.[1]"'))).toContain('garbled_text');
+  });
+  it('a real quotation is not stray quote marks', () => {
+    expect(checksFor(withLayer('Caesar wrote that "they consider it improper to commit these to writing."[1] Later writers agreed.[2]'))).not.toContain('garbled_text');
+  });
+  it('Anunnaki: a claim restated later to refute it is not a repeat', () => {
+    const t = 'Sitchin claimed Nibiru was a rogue planet on a 3,600-year orbit, home to the Anunnaki.[1] ' +
+      'The problem is that Nibiru appears in genuine Babylonian astronomical texts, including the MUL.APIN star catalogue and the Enuma Anu Enlil omen series, where it names a crossing point or a visible object such as Jupiter.[2] ' +
+      'The cited texts do not describe a rogue planet on a 3,600-year orbit.[2]';
+    expect(checksFor(withLayer(t))).not.toContain('garbled_text');
+  });
+  it('a short phrase used twice is fine', () => {
+    expect(checksFor(withLayer('The pineal gland is small. The pineal gland secretes melatonin at night.[1]'))).not.toContain('garbled_text');
+  });
+});
+
 describe('pattern grids (Mike, 25 Dec)', () => {
   it('the shared-elements grid is off on every report until its cells are checked', () => {
     const page = readFileSync('src/app/topics/[slug]/page.tsx', 'utf8');

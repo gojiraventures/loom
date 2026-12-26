@@ -49,7 +49,7 @@ const GENERIC_WE = /\b(?:our (?:(?:current|modern|present|scientific|own) )?(?:u
  * Broken joins left by automated edits (25 Dec): ".;" ".:" ".," "?," ",," ";;" ".." and a clause that
  * restarts with a capitalised function word after a comma or semicolon ("a trilemma; One of its…").
  */
-const GARBLED_PUNCT = /(\S*)([.!?])[,;:](?=\s|[a-z])|,,|;;|(?<![.…])\.\.(?![.])(?=\s|$)/g;
+const GARBLED_PUNCT = /(\S*)([.!?])(?:\[\d+[^\]]*\])*[,;:](?=\s|[a-z])|,,|;;|(?<![.…])\.\.(?![.])(?=\s|$)/g;
 const STRAY_CAPITAL = /[;,]\s+(?:One|The|This|That|These|Those|It|Its|In|A|An|And|But|However|Some|Most|Many|For|As|If|When|While|Both|Each|There|Such|We|Our|They|Their)\s/;
 function garbled(text: string): string | null {
   for (const m of text.matchAll(GARBLED_PUNCT)) {
@@ -59,7 +59,25 @@ function garbled(text: string): string | null {
     return text.slice(Math.max(0, at - 50), at + m[0].length + 40);
   }
   const c = text.match(STRAY_CAPITAL);
-  return c ? text.slice(Math.max(0, (c.index ?? 0) - 50), (c.index ?? 0) + 50) : null;
+  if (c) return text.slice(Math.max(0, (c.index ?? 0) - 50), (c.index ?? 0) + 50);
+  // The whole field wrapped in quote marks, with no other quotation inside (raw data shown to readers).
+  const t = text.trim();
+  if (/^["“]/.test(t) && /["”]$/.test(t) && (t.match(/["“”]/g) ?? []).length === 2) return `${t.slice(0, 60)}… (wrapped in stray quote marks)`;
+  return repeatedRun(text);
+}
+
+/** The same run of 8+ words twice in one field: a replaced sentence left in place next to its replacement. */
+function repeatedRun(text: string, n = 8): string | null {
+  const words = text.replace(/\[\d+[^\]]*\]/g, ' ').toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+  const seen = new Map<string, number>();
+  for (let i = 0; i + n <= words.length; i++) {
+    const key = words.slice(i, i + n).join(' ');
+    const first = seen.get(key);
+    // Only a repeat close by: a claim restated later to refute it is not garbled.
+    if (first != null && i >= first + n && i - (first + n) <= 25) return `“${key}…” appears twice`;
+    if (first == null) seen.set(key, i);
+  }
+  return null;
 }
 
 /** The report claiming to have done primary research itself ("We Reconstructed…", "our analysis found"). */
