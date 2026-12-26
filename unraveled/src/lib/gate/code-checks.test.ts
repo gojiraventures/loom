@@ -206,6 +206,9 @@ describe('gate code checks: real bugs that reached the live site', () => {
     expect(cta).not.toMatch(/free with an account|Create Free Account|\/signup/);
     expect(cta).toMatch(/Read the full research/i);
     for (const f of ['src/components/topic/TraditionSamples.tsx', 'src/app/topics/[slug]/page.tsx']) expect(readFileSync(f, 'utf8')).not.toMatch(/In Their Own Words/i);
+    // 25 Dec (Mike): "Paraphrased from the sources" claims the entry was checked against its source.
+    // No entry records that yet, so the label is not shown anywhere.
+    for (const f of ['src/components/topic/TraditionSamples.tsx', 'src/app/topics/[slug]/page.tsx']) expect(readFileSync(f, 'utf8')).not.toMatch(/Paraphrased from the sources/i);
     // The brief is shown once; empty pull quotes and thin comparison grids are not rendered; map captions make no claims.
     expect(page).toMatch(/\{quickBrief && \(\s*<section id="research-summary"|showResearchSummary/);
     expect(page).toMatch(/MIN_GRID_TRADITIONS/);

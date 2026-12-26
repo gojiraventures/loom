@@ -868,10 +868,7 @@ export default async function TopicPage({
       {Object.keys(output.how_cultures_describe).length > 0 && (
         <section id="in-their-own-words" className="border-b border-border">
           <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
-            <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
-              Paraphrased from the sources
-            </span>
-            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-8">How Each Tradition Tells It</h2>
+            <h2 className="font-serif text-2xl sm:text-3xl mb-8">How Each Tradition Tells It</h2>
             <div className="grid sm:grid-cols-2 gap-px border border-border">
               {Object.entries(output.how_cultures_describe).map(([tradition, description]) => (
                 <div key={tradition} className="p-5 bg-ground-light/20 border-b border-r border-border">
