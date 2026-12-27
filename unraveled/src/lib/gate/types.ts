@@ -43,7 +43,7 @@ export type CheckId =
   // an approved removal (Mike's decision on record), not a check result
   | 'removed_claim'
   // independent checker
-  | 'wrong_source' | 'contradicted_by_source' | 'unsupported_claim' | 'uncited_fact' | 'heading_mismatch'
+  | 'wrong_source' | 'citation_not_found' | 'citation_mismatch' | 'contradicted_by_source' | 'unsupported_claim' | 'uncited_fact' | 'heading_mismatch'
   | 'overstated' | 'versions_disagree' | 'unclear_intro' | 'off_topic' | 'numbers_wrong'
   | 'change_conflict' | 'dangling_reference' | 'not_in_report'
   // the gate itself
@@ -247,6 +247,16 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     name: 'Untouched text still relies on what was removed', by: 'checker', status: 'proven',
     cause: 'A claim was removed or withdrawn in one place while another section still refers to it or repeats it.',
     source_fix: 'Every release asks the checker, fresh, whether untouched text still points at what the change removed; it blocks.',
+  },
+  citation_not_found: {
+    name: 'Cited work not found', by: 'gate', status: 'n/a',
+    cause: "A citation's DOI is not registered: the link points to no published work, so the citation may be invented.",
+    source_fix: 'Every cited DOI is looked up in the registry on every release and when a report is generated; one that is not registered blocks and is never saved.',
+  },
+  citation_mismatch: {
+    name: 'Citation does not match the work at its link', by: 'gate', status: 'n/a',
+    cause: "The link's registered title, authors or year differ from the citation, or the page shows neither the cited title nor an author.",
+    source_fix: 'Every citation is compared with the registry record or the page on every release; a mismatch blocks.',
   },
   contradicted_by_source: {
     name: 'The cited source says otherwise', by: 'checker', status: 'n/a',

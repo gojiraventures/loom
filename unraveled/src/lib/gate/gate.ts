@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { codeChecks, reusedPassages } from './code-checks';
 import { readerFields, type Field } from './fields';
 import { cleanSourceText, isLandingPage, keyPassages, quoteFound, selectPassages } from './passages';
+import { checkCitationIdentity, crossrefLookup, doiOf, type LookupDoi } from '@/lib/research/integrity/citation-identity';
 import { citations, clip, sentences, wordCount } from './text';
 import { abstractOnly, type SourceText } from './source-text';
 import {
@@ -21,6 +22,8 @@ import type { GateIssue, GateResult, ReportRow } from './types';
 export interface GateDeps {
   ask: AskModel;
   fetchSource: (url: string) => Promise<SourceText>;
+  /** The DOI registry (Crossref by default): a cited DOI must be registered to the cited work (Mike, 27 Dec). */
+  lookupDoi?: LookupDoi;
   /** Other reports, for the reused-passage check. */
   corpus?: ReportRow[];
   /** Parallel checker calls per report. */
@@ -159,6 +162,26 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   const verdicts = new Map<string, { n: number; verdict: 'supported' | 'contradicted' | 'not_supported' | 'unsure'; reason: string }[]>();
   const tasks: (() => Promise<void>)[] = [];
   const wrongSource = new Set<number>();
+  // Is each cited work the work at its link, and does it exist? A DOI that is not registered, or belongs
+  // to another work, or a readable page with neither the cited title nor an author, always blocks.
+  // A registry that does not answer needs Mike's sign-off (Mike, 27 Dec).
+  const idents = await pool(sources.map((s, i) => async () => {
+    const st = fetched[i];
+    if (!s.url || !/^https?:\/\//i.test(s.url) || st?.verdict === 'dead') return null;
+    if (!doiOf(s.url) && st?.text && isLandingPage(s.url, st.text)) return null; // the landing-page check reports it
+    return checkCitationIdentity(s, { // Tests never reach the real registry: without a stand-in it counts as not answering (sign-off, not a pass).
+    lookupDoi: deps.lookupDoi ?? (process.env.VITEST ? async () => 'unavailable' as const : crossrefLookup), pageText: st?.text ? cleanSourceText(st.text) : null, pageTitle: st?.title ?? null });
+  }), 6);
+  idents.forEach((r, i) => {
+    if (!r) return;
+    const where = `Source [${i + 1}]: ${clip(sources[i].title ?? '', 80)}`;
+    if (r.status === 'not_found' || r.status === 'mismatch') {
+      wrongSource.add(i + 1);
+      blockers.push({ check: r.status === 'not_found' ? 'citation_not_found' : 'citation_mismatch', path: `sources.${i}.url`, where, reason: r.reason, excerpt: sources[i].url ?? undefined });
+    } else if (r.status === 'unchecked' && doiOf(sources[i].url)) {
+      couldNot(`sources.${i}.url`, where, `source [${i + 1}] could not be read: ${r.reason}`);
+    }
+  });
   for (let n = 1; n <= sources.length; n++) {
     const mine = claims.filter((c) => c.nums.includes(n));
     if (!mine.length) continue;

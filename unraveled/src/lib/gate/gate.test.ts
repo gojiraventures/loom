@@ -410,3 +410,23 @@ describe('every cited part of a sentence must be supported by one of its own sou
     expect(await unsupported(r)).toEqual([]);
   });
 });
+
+describe('a citation that is not the work at its link always blocks (Mike, 27 Dec)', () => {
+  const withDoi = (url: string, title = 'MKUltra Subproject 68 records') => { const r = report(); r.synthesized_output.sources = [{ ...r.synthesized_output.sources![0], url, title, author: 'Smith, John', year: 1977 } as never]; return r; };
+  it('a DOI that is not registered blocks', async () => {
+    const res = await runGate(withDoi('https://doi.org/10.1234/fake'), { ask: scripted(), fetchSource: readable, lookupDoi: async () => null });
+    expect(res.blockers.some((b) => b.check === 'citation_not_found')).toBe(true);
+  });
+  it('a DOI registered to a different work blocks', async () => {
+    const res = await runGate(withDoi('https://doi.org/10.1234/other'), { ask: scripted(), fetchSource: readable, lookupDoi: async () => ({ title: 'Early fossil record of Euarthropoda', families: ['Daley'], year: 2018 }) });
+    expect(res.blockers.some((b) => b.check === 'citation_mismatch')).toBe(true);
+  });
+  it('a registry that does not answer needs a sign-off, not a pass', async () => {
+    const res = await runGate(withDoi('https://doi.org/10.1234/x'), { ask: scripted(), fetchSource: readable, lookupDoi: async () => 'unavailable' });
+    expect(res.blockers.some((b) => b.check === 'check_could_not_run' && /could not be read: the DOI registry did not answer/.test(b.reason))).toBe(true);
+  });
+  it('the right work passes', async () => {
+    const res = await runGate(withDoi('https://doi.org/10.1234/ok'), { ask: scripted(), fetchSource: readable, lookupDoi: async () => ({ title: 'MKUltra Subproject 68 records', families: ['Smith'], year: 1977 }) });
+    expect(res.blockers.filter((b) => /citation_/.test(b.check))).toEqual([]);
+  });
+});

@@ -7,6 +7,7 @@ import { updateSessionStatus } from '@/lib/research/storage/sessions';
 import { getJobsForSession } from '@/lib/research/storage/jobs';
 import { resolveSourceLinks } from '@/lib/research/integrity/source-resolver';
 import { stripUnverifiedUrls } from '@/lib/research/integrity/source-verify';
+import { removeInventedSources } from '@/lib/research/integrity/citation-identity';
 import { classifyReportType } from '@/lib/research/report-type';
 import { generateWhereItStands } from '@/lib/research/where-it-stands';
 import { isHealthSensitive } from '@/lib/research/health-sensitivity';
@@ -202,6 +203,16 @@ export async function handleSynthesisAssembly(job: ResearchJob): Promise<Record<
       }
     } catch (err) {
       console.warn('[synthesis-assembly] source verification failed:', err instanceof Error ? err.message : err);
+    }
+    // Never save an invented source (Mike, 27 Dec): a DOI that is not registered, or is registered to a
+    // different work, drops the source before the prose cites anything. If the registry does not answer,
+    // the source is kept and the publishing gate checks it again (and blocks or asks Mike).
+    try {
+      const real = await removeInventedSources(sources);
+      sources = real.sources;
+      if (real.removed.length) console.warn(`[synthesis-assembly] removed ${real.removed.length} source(s) that are not the work at their DOI: ${real.removed.map((r) => `${r.title}: ${r.reason}`).join('; ')}`);
+    } catch (err) {
+      console.warn('[synthesis-assembly] citation registry check failed (the publishing gate checks again):', err instanceof Error ? err.message : err);
     }
 
     // shared_elements_matrix lives inside convergence_deep_dive
