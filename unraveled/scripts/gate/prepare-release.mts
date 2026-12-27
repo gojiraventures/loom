@@ -34,9 +34,9 @@ const codeOnly = process.argv.includes('--code-only');
 const fetchSource = codeOnly ? undefined : cachedFetcher('.gate/cache');
 // A retry really fetches the page again (and refreshes the cache), for sources cited by changed text.
 const refetch = codeOnly ? undefined : cachedFetcher('.gate/cache', 0);
-const { data: removedRows, error: re } = await db.from('removed_claims').select('claim').order('id');
+const { data: removedRows, error: re } = await db.from('removed_claims').select('claim, tier').order('id');
 if (re) throw new Error(`could not read removed_claims: ${re.message}`);
-const removed = (removedRows ?? []).map((r) => r.claim as string);
+const removed = (removedRows ?? []).map((r) => ({ claim: r.claim as string, tier: r.tier as 'false' | 'unsupported' }));
 
 for (const ch of changes) {
   const { data: d } = await db.from('topic_dossiers').select('id, title, published').eq('slug', ch.slug).single();

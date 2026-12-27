@@ -21,9 +21,9 @@ const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPAB
 console.error(`database: ${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host} (read only); checker ${CHECKER_MODEL}, fresh, twice`);
 const { data: ds, error } = await db.from('topic_dossiers').select('id, slug, title').eq('published', true).order('slug');
 if (error || !ds) throw new Error(`could not list reports: ${error?.message}`);
-const { data: removedRows, error: re } = await db.from('removed_claims').select('claim').order('id');
+const { data: removedRows, error: re } = await db.from('removed_claims').select('claim, tier').order('id');
 if (re) throw new Error(`could not read removed_claims: ${re.message}`);
-const removed = (removedRows ?? []).map((r) => r.claim as string);
+const removed = (removedRows ?? []).map((r) => ({ claim: r.claim as string, tier: r.tier as 'false' | 'unsupported' }));
 const fetchSource = cachedFetcher('.gate/cache');
 
 const key = (i: GateIssue) => `${i.check}|${i.path}|${(i.excerpt ?? i.reason).slice(0, 160)}`;

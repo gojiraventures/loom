@@ -302,4 +302,6 @@ export interface GateResult {
   checker_model: string | null;
   /** sha256 of the reader-visible content that was checked. */
   content_hash: string;
+  /** Cited sentences whose every cited part a source was confirmed to support (for removed claims of the unsupported tier). */
+  supported?: { path: string; sentence: string }[];
 }

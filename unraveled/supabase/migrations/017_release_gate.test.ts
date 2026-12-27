@@ -148,7 +148,9 @@ describe('017 release gate, end to end', () => {
     await db.exec(`update ops_switches set enabled = false where key = 'content_freeze'`); // the gate on its own, as after the freeze is lifted
     await db.exec(readFileSync(join(__dirname, '017_release_gate.sql'), 'utf8'));
     await db.exec(readFileSync(join(__dirname, '017_release_gate.sql'), 'utf8')); // re-runnable
-    await db.query(`insert into removed_claims (dossier_id, claim, why) values ($1, $2, 'false'), ($1, $3, 'false')`, [A, fx.removed[0], fx.removed[1]]);
+    await db.exec(readFileSync(join(__dirname, '019_removed_claim_tiers.sql'), 'utf8'));
+    await db.exec(readFileSync(join(__dirname, '019_removed_claim_tiers.sql'), 'utf8')); // re-runnable
+    await db.query(`insert into removed_claims (dossier_id, claim, why, tier) values ($1, $2, 'false', 'false'), ($1, $3, 'false', 'false')`, [A, fx.removed[0], fx.removed[1]]);
   });
 
   it('locks every live report as it stands; nothing is out of line at the start', async () => {
@@ -180,6 +182,14 @@ describe('017 release gate, end to end', () => {
     await refused(as('job', `select take_down_report('${A}', 'x')`), /permission denied/);
     await refused(as('job', `insert into gate_admins values (gen_random_uuid(), 'me@x.com')`), /permission denied/);
     note('refused: job tries to approve, write the log, add an approver, or take down');
+  });
+
+  it('removed claims: every row names its tier, and jobs cannot change or delete a row (only Mike moves a claim out of "false")', async () => {
+    await refused(as('job', `insert into removed_claims (claim, why) values ('x', 'y')`), /null value in column "tier"/);
+    await refused(as('job', `insert into removed_claims (claim, why, tier) values ('x', 'y', 'maybe')`), /removed_claims_tier_check/);
+    await refused(as('job', `update removed_claims set tier = 'unsupported'`), /permission denied/);
+    await refused(as('job', `delete from removed_claims`), /permission denied/);
+    expect((await as<{ tier: string }>('job', 'select tier from removed_claims order by id')).map((r) => r.tier)).toEqual(['false', 'false']);
   });
 
   it('2. a new report with a false card is stopped (the Nunn card, reworded)', async () => {

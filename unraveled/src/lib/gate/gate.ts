@@ -341,10 +341,12 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   await pool(tasks, conc);
 
   // ── Resolve cited claims: pass only if some cited source supports it ──────
+  const unsupportedSentences = new Set<string>();
   for (const c of claims) {
     const vs = verdicts.get(c.id) ?? [];
     const good = vs.filter((v) => v.verdict === 'supported' && !wrongSource.has(v.n));
     if (good.length) continue;
+    unsupportedSentences.add(`${c.field.path}\u0000${c.sentence}`);
     // A source that contradicts the claim (with its words quoted) makes it false; one that does not cover it
     // is a sourcing problem. Both block (Mike, 27 Dec).
     const against = vs.filter((v) => v.verdict === 'contradicted');
@@ -359,8 +361,11 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     else couldNot(c.field.path, c.field.where, vs.map((v) => (v.reason.startsWith('source') || v.reason.startsWith('checking') ? v.reason : `source [${v.n}]: ${v.reason}`)).join('; ') || 'no cited source could be checked', stripMarkers(c.sentence));
   }
 
+  // Sentences every cited part of which a readable, matching source supports.
+  const supported = [...new Map(claims.filter((c) => !unsupportedSentences.has(`${c.field.path}\u0000${c.sentence}`))
+    .map((c) => [`${c.field.path}\u0000${c.sentence}`, { path: c.field.path, sentence: c.sentence }])).values()];
   return {
-    slug: r.slug ?? r.topic, title, pass: blockers.length === 0, blockers, notes,
+    slug: r.slug ?? r.topic, title, pass: blockers.length === 0, blockers, notes, supported,
     ran_at: new Date().toISOString(), checker_model: CHECKER_MODEL, content_hash: contentHash(r),
   };
 }

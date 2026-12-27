@@ -71,7 +71,13 @@ export function splitUnread(blockers: GateIssue[], sources: { title?: string | n
   return { issues, unread };
 }
 
-export interface GateDepsLite { ask: AskModel; removed: string[]; fetchSource?: GateDeps['fetchSource']; concurrency?: number; isolate?: (path: string) => boolean }
+/**
+ * A removed claim and its tier (Mike, 27 Dec). "false": a reliable source contradicts it; it may never
+ * be stated as fact again (described as a myth or debunked is fine). "unsupported": no source backed it;
+ * it may come back only in a cited sentence the gate confirms its source supports. A bare string is "false".
+ */
+export interface RemovedClaim { claim: string; tier: 'false' | 'unsupported' }
+export interface GateDepsLite { ask: AskModel; removed: (string | RemovedClaim)[]; fetchSource?: GateDeps['fetchSource']; concurrency?: number; isolate?: (path: string) => boolean }
 
 /**
  * Every problem in what readers would see of this version: the full gate on the page after the plan
@@ -86,8 +92,10 @@ export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ iss
   const shown = applyHides(applyEdits(v.report, plan.edits), plan.hides);
   const issues: GateIssue[] = [];
   const unread: SoftFail[] = [];
+  let supported: { path: string; sentence: string }[] = [];
   if (opts.fetchSource) {
     const res = await runGate(shown, { ask: opts.ask, fetchSource: opts.fetchSource, concurrency: opts.concurrency ?? 6, isolate: opts.isolate });
+    supported = res.supported ?? [];
     const split = splitUnread(res.blockers, shown.synthesized_output.sources ?? []);
     issues.push(...split.issues); unread.push(...split.unread);
   } else {
@@ -131,15 +139,35 @@ export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ iss
     }
   }
   try {
-    for (const h of await checkRemovedClaims(opts.ask, opts.removed, items)) {
+    const removed = opts.removed.map((r): RemovedClaim => (typeof r === 'string' ? { claim: r, tier: 'false' } : r));
+    // The same words on both lists count as false: the stricter tier wins.
+    const tierOf = new Map<string, RemovedClaim['tier']>();
+    for (const r of removed) if (tierOf.get(r.claim) !== 'false') tierOf.set(r.claim, r.tier);
+    for (const h of await checkRemovedClaims(opts.ask, [...tierOf.keys()], items)) {
       const item = items.find((i) => i.id === h.id);
+      const tier = tierOf.get(h.removed) ?? 'false';
+      if (tier === 'unsupported' && item && h.verified && supportedRestatement(h.id, h.quote, item.text, supported)) continue;
       issues.push({ check: 'removed_claim', path: h.id, where: item?.label ?? h.id, excerpt: h.quote,
-        reason: `Repeats a claim removed as false: "${h.removed}"${h.verified ? '' : ' (the checker\'s quote was not found word for word; failing to be safe)'}` });
+        reason: (tier === 'false'
+          ? `Repeats a claim removed as false: "${h.removed}"`
+          : `Repeats a claim removed as unsupported: "${h.removed}". It may come back only in a cited sentence whose source the gate confirms supports it`)
+          + (h.verified ? '' : ' (the checker\'s quote was not found word for word; failing to be safe)') });
     }
   } catch (e) {
     issues.push({ check: 'check_could_not_run', path: 'removed_claims', where: 'Whole report', reason: `The removed-claims check could not run: ${(e as Error).message}` });
   }
   return { issues, unread };
+}
+
+/**
+ * An unsupported-tier claim may come back only where the full gate confirmed it: the restating words
+ * sit inside one cited sentence of a checked field, and every cited part of that sentence was found
+ * supported by its source. Cards and the audio script are not source-checked, so it never passes there.
+ */
+export function supportedRestatement(path: string, quote: string, text: string, supported: { path: string; sentence: string }[]): boolean {
+  const s = sentences(text).find((x) => quoteFound(quote, x));
+  if (!s || !citations(s).length) return false;
+  return supported.some((x) => x.path === path && x.sentence === s);
 }
 
 /** Kept for the code-only callers: the issues alone. */
