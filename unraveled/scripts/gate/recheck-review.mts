@@ -59,9 +59,10 @@ for (const r of data.results) {
       if (st.text.length < 9000 && /Internet Archive|Borrow|Add to cart|Google Books|Sign in to|Buy this book|View Metadata|Download options/i.test(st.text)) { console.log('    LANDING OR CATALOGUE PAGE: the work itself is not at this link'); continue; }
       // The claim's names and numbers, searched for across the whole page (not only the checker's passages).
       const keys = [...new Set((i.excerpt.match(/\b(\d[\d,.]*|[A-Z][\p{L}'’-]{2,})\b/gu) ?? []).filter((w) => !/^(The|This|That|These|In|On|A|An|And|But|Both|It|Its|While|However|Some|Many|Genesis)$/.test(w)))];
-      const hits = keys.map((k) => ({ k, n: st.text.split(k).length - 1 }));
+      const full = st.text;
+      const hits = keys.map((k) => ({ k, n: full.split(k).length - 1 }));
       console.log(`    key words found: ${hits.map((h) => `${h.k}×${h.n}`).join(', ') || '(none to search)'}`);
-      const low = st.text;
+      const low = full;
       const wins: { at: number; score: number }[] = [];
       for (let at = 0; at < low.length; at += 200) {
         const w = low.slice(at, at + 400);
