@@ -13,7 +13,7 @@ import { runGate, type GateDeps } from './gate';
 import { readerFields } from './fields';
 import { applyEdits, applyHides } from './hides';
 import { quoteFound } from './passages';
-import { sentences } from './text';
+import { citations, sentences } from './text';
 import { parsePlan } from './reader-plan';
 import { shownFields, versionChanges } from './release-view';
 import type { CheckId, GateIssue, ReportRow } from './types';
@@ -159,11 +159,23 @@ export const worstFirst = (xs: GateIssue[]) => [...xs].sort((a, b) => rank(a.che
  * untouched sentences in the same section stay old (found on the Dragon run, 26 Dec). A whole new
  * or removed section stays whole.
  */
-export function sentencePieces(changed: ChangedPiece[]): ChangedPiece[] {
+type SourceRef = { title?: string | null; url?: string | null };
+/**
+ * A sentence with each citation number replaced by the work it points to, so a sentence whose numbers
+ * only moved (a source removed or added earlier in the list) reads the same (Mike, 27 Dec).
+ */
+function byWork(sentence: string, sources?: SourceRef[]): string {
+  if (!sources) return sentence;
+  return sentence.replace(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g, (_m, inner: string) =>
+    `[${citations(`[${inner}]`).map((n) => { const s = sources[n - 1]; return s ? (s.url || s.title || `#${n}`).toLowerCase() : `missing#${n}`; }).join('|')}]`);
+}
+
+export function sentencePieces(changed: ChangedPiece[], sources?: { before: SourceRef[]; after: SourceRef[] }): ChangedPiece[] {
   return changed.map((c) => {
     if (c.before == null || c.after == null) return c;
     const b = sentences(c.before).map((x) => x.trim()), a = sentences(c.after).map((x) => x.trim());
-    const added = a.filter((x) => !b.includes(x)), removed = b.filter((x) => !a.includes(x));
+    const bKeys = b.map((x) => byWork(x, sources?.before)), aKeys = a.map((x) => byWork(x, sources?.after));
+    const added = a.filter((_, i) => !bKeys.includes(aKeys[i])), removed = b.filter((_, i) => !aKeys.includes(bKeys[i]));
     return { ...c, before: removed.length ? removed.join(' ') : null, after: added.length ? added.join(' ') : null };
   }).filter((c) => c.before != null || c.after != null);
 }
@@ -271,8 +283,11 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
   removalReasons?: Record<string, string>;
 }): Promise<RunResult> {
   const isNew = cand.isNewReport || !live;
+  // Sentences are compared by the works they cite, not their numbers (removing a source renumbers the rest).
+  const shownSources = (v: Version) => applyEdits(v.report, parsePlan(v.plan).edits).synthesized_output.sources ?? [];
   const changed: ChangedPiece[] = sentencePieces(versionChanges(isNew ? null : live, cand).map((c) => ({ id: c.path, label: c.where, before: c.before, after: c.after,
-    ...(c.after == null && opts.removalReasons?.[c.path] ? { why: opts.removalReasons[c.path] } : {}) })));
+    ...(c.after == null && opts.removalReasons?.[c.path] ? { why: opts.removalReasons[c.path] } : {}) })),
+  isNew || !live ? undefined : { before: shownSources(live), after: shownSources(cand) });
   const needles = changeNeedles(changed);
   const ask: AskModel = (system, user) => (isNew || needles.some((n) => user.includes(n)) ? opts.askFresh(system, user) : opts.ask(system, user));
   const isolate = (p: string) => changed.some((c) => c.id === p);

@@ -151,3 +151,20 @@ describe('citation numbers inside a changed sentence (found on Dragon, 27 Dec)',
     expect(touchesChange(i, [{ id: 'advocate_case', label: 'Case for', before: null, after: "Tehom is a cognate of tiāmtum;[19] the rest is debated.[20]" }])).toBe(false);
   });
 });
+
+describe('renumbered citations are not a change (Mike, 27 Dec: removing a source renumbers the rest)', () => {
+  const before = [{ title: 'A' }, { title: 'Invented' }, { title: 'B' }, { title: 'C' }];
+  const after = [{ title: 'A' }, { title: 'B' }, { title: 'C' }];
+  it('a sentence whose citations point to the same works is unchanged', () => {
+    const p = sentencePieces([{ id: 'x', label: 'X', before: 'Bots are common.[3] Humans remain.[4]', after: 'Bots are common.[2] Humans remain.[3]' }], { before, after });
+    expect(p).toEqual([]);
+  });
+  it('a sentence now citing a different work is changed', () => {
+    const p = sentencePieces([{ id: 'x', label: 'X', before: 'Bots are common.[3]', after: 'Bots are common.[1]' }], { before, after });
+    expect(p).toHaveLength(1);
+  });
+  it('a sentence that cited the removed work is changed', () => {
+    const p = sentencePieces([{ id: 'x', label: 'X', before: 'It is unfalsifiable.[2] Bots are common.[3]', after: 'Bots are common.[2]' }], { before, after });
+    expect(p).toEqual([{ id: 'x', label: 'X', before: 'It is unfalsifiable.[2]', after: null }]);
+  });
+});
