@@ -151,7 +151,14 @@ function overlaps(excerpt: string, text: string | null): boolean {
 export function touchesChange(i: GateIssue, changed: ChangedPiece[], side: 'after' | 'before' = 'after'): boolean {
   // In a changed section, a problem with a quoted sentence is the change's only if that sentence is one the change wrote.
   const piece = changed.find((c) => c.id === i.path);
-  if (piece && (!i.excerpt || overlaps(i.excerpt, piece[side]))) return true;
+  if (piece) {
+    if (i.excerpt) { if (overlaps(i.excerpt, piece[side])) return true; }
+    else {
+      // No excerpt: judge by the passages the reason quotes; with none, fail safe (the change's).
+      const quoted = [...i.reason.matchAll(/"([^"]{12,})"/g)].map((m) => m[1]).filter((q) => q.trim().split(/\s+/).length >= 5);
+      if (!quoted.length || quoted.some((q) => overlaps(q, piece[side]))) return true;
+    }
+  }
   // A quote ties a problem to the change only if it is a real passage (five words or more): a short
   // shared phrase such as "dragon bones" does not (found on Dragon, 26 Dec).
   const quotes = [...`${i.reason} ${i.excerpt ?? ''}`.matchAll(/"([^"]{12,})"/g)].map((m) => m[1]);
@@ -226,9 +233,12 @@ export function changeNeedles(changed: ChangedPiece[]): string[] {
  */
 export async function gateCandidate(cand: Version & { isNewReport: boolean }, live: Version | null, opts: GateDepsLite & {
   askFresh: AskModel; refetch?: (url: string) => Promise<unknown>;
+  /** Why a removed section was removed (e.g. misplaced, not false): the conflict check is told. */
+  removalReasons?: Record<string, string>;
 }): Promise<RunResult> {
   const isNew = cand.isNewReport || !live;
-  const changed: ChangedPiece[] = sentencePieces(versionChanges(isNew ? null : live, cand).map((c) => ({ id: c.path, label: c.where, before: c.before, after: c.after })));
+  const changed: ChangedPiece[] = sentencePieces(versionChanges(isNew ? null : live, cand).map((c) => ({ id: c.path, label: c.where, before: c.before, after: c.after,
+    ...(c.after == null && opts.removalReasons?.[c.path] ? { why: opts.removalReasons[c.path] } : {}) })));
   const needles = changeNeedles(changed);
   const ask: AskModel = (system, user) => (isNew || needles.some((n) => user.includes(n)) ? opts.askFresh(system, user) : opts.ask(system, user));
   const isolate = (p: string) => changed.some((c) => c.id === p);

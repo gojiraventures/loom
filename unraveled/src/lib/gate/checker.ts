@@ -417,14 +417,14 @@ export async function checkRemovedClaims(ask: AskModel, removed: string[], items
 // (headings, pull quotes, quick brief, summaries, cards, audio), or if untouched text still refers to
 // something the change removed.
 
-export interface ChangedPiece { id: string; label: string; before: string | null; after: string | null }
+export interface ChangedPiece { id: string; label: string; before: string | null; after: string | null; why?: string }
 export interface ChangeConflict { kind: 'contradiction' | 'dangling'; id: string; where: string; changed_quote: string; other_quote: string; reason: string; verified: boolean }
 
 const CHANGE_SYSTEM = `${COMMON}
 A page is about to change. You get the CHANGED pieces (what they said BEFORE and what they say AFTER; AFTER "(removed)" means the piece is gone) and the rest of the PAGE exactly as readers will see it after the change, including card text and the audio script.
 Find two kinds of problem:
 1. "contradiction": a changed piece's AFTER text contradicts anything else on the PAGE: a different fact, number, date or name, or a claim the page elsewhere says is unproven, disputed or false. Wording differences and added caution are not contradictions.
-2. "dangling": text elsewhere on the PAGE that still refers to, repeats or relies on something the change removed or withdrew (a claim, name, number or finding in BEFORE that is no longer in AFTER), so it now points at nothing or keeps the withdrawn claim alive.
+2. "dangling": text elsewhere on the PAGE that still refers to or relies on something the change removed (a claim, name, number or finding in BEFORE that is no longer in AFTER), so it now points at nothing; or that repeats a claim the change withdrew as wrong. A piece marked WHY REMOVED as hidden for being misplaced (not false) withdraws nothing: other text repeating its claims is not "dangling", only text that refers to the removed piece itself is.
 For each, copy the exact words from the changed piece (or from BEFORE, for "dangling") and the exact words from the PAGE.
 Set "status" to "checked" only if you compared every changed piece with the whole page.
 Return {"status":"checked|unsure","problems":[{"kind":"contradiction|dangling","id":"<changed piece id>","changed_quote":"...","other_quote":"...","where":"<page section label>","reason":"one short sentence"}]}`;
@@ -432,7 +432,7 @@ Return {"status":"checked|unsure","problems":[{"kind":"contradiction|dangling","
 export async function checkChangeConflicts(ask: AskModel, changed: ChangedPiece[], page: { label: string; text: string }[]): Promise<{ status: 'checked' | 'unsure'; problems: ChangeConflict[] }> {
   if (!changed.length) return { status: 'checked', problems: [] };
   const pageText = page.map((p) => `[${p.label}]\n${p.text}`).join('\n\n');
-  const user = `CHANGED:\n${changed.map((c) => `--- ${c.id} (${c.label})\nBEFORE: ${c.before ?? '(new)'}\nAFTER: ${c.after ?? '(removed)'}`).join('\n\n')}\n\nPAGE AFTER THE CHANGE:\n"""${pageText}"""`;
+  const user = `CHANGED:\n${changed.map((c) => `--- ${c.id} (${c.label})\nBEFORE: ${c.before ?? '(new)'}\nAFTER: ${c.after ?? '(removed)'}${c.why ? `\nWHY REMOVED: ${c.why}` : ''}`).join('\n\n')}\n\nPAGE AFTER THE CHANGE:\n"""${pageText}"""`;
   type Reply = { status?: string; problems?: { kind?: string; id?: string; changed_quote?: string; other_quote?: string; where?: string; reason?: string }[] };
   let r = await askJSON<Reply>(ask, CHANGE_SYSTEM, user);
   if (r.status !== 'checked') r = await askJSON<Reply>(ask, CHANGE_SYSTEM, user);

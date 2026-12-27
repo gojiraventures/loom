@@ -119,3 +119,22 @@ describe('only the sentences a change wrote count as the change (found on the Dr
     expect(r.stillOpen.map((i) => i.excerpt)).toEqual([old.excerpt]);
   });
 });
+
+describe('more precise attribution (Dragon run 2, 26 Dec)', () => {
+  const pieces = [{ id: '@overview_summary', label: 'Intro (overview)', before: 'In China, dinosaur fossils became "dragon bones" used as medicine.', after: 'In China, fossils were sold as "dragon bones" for medicine.' }];
+  it('a problem with no excerpt but quoting only an unchanged sentence of a changed section is old', () => {
+    const v: GateIssue = { check: 'versions_disagree', path: '@overview_summary', where: 'Intro (overview)', reason: 'The summary states a causal link the report says is unproven. Short version: "In Australia, memories of real seven-meter lizards became giant serpent legends.". Full report: "These are unproven."' };
+    const r = judgeChange({ isNewReport: false, changed: pieces, runs: [[v]], baseline: [], conflicts: { status: 'checked', problems: [] }, softFails: [] });
+    expect(r.verdict).toBe('improves');
+  });
+  it('a problem with no excerpt and no quotes in a changed section still counts as the change\'s (fail safe)', () => {
+    const v: GateIssue = { check: 'unclear_intro', path: '@overview_summary', where: 'Intro (overview)', reason: 'A new reader cannot tell when.' };
+    expect(judgeChange({ isNewReport: false, changed: pieces, runs: [[v]], baseline: [], conflicts: { status: 'checked', problems: [] }, softFails: [] }).verdict).toBe('fail');
+  });
+  it('the conflict check is told why a piece was removed', async () => {
+    let seen = '';
+    await checkChangeConflicts(async (_s, u) => { seen = u; return '{"status":"checked","problems":[]}'; },
+      [{ id: '@overview_findings.0', label: 'Overview finding 1', before: 'Klagenfurt text.', after: null, why: 'hidden because it sat under the wrong finding, not because it is false' }], [{ label: 'Intro', text: 'x' }]);
+    expect(seen).toContain('WHY REMOVED: hidden because it sat under the wrong finding, not because it is false');
+  });
+});

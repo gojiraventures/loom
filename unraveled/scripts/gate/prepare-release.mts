@@ -22,7 +22,7 @@ import { askOpenAI, CHECKER_MODEL } from '../../src/lib/gate/checker';
 import { FALSE_OR_CONTRADICTORY, gateCandidate, type Version } from '../../src/lib/gate/release';
 import { cachedFetcher } from '../../src/lib/gate/source-text';
 
-interface Change { slug: string; add_hides?: unknown[]; add_edits?: unknown[]; add_hide_entities?: string[]; add_hide_audio?: boolean; card_edits?: unknown[]; note?: string }
+interface Change { removal_reasons?: Record<string, string>; slug: string; add_hides?: unknown[]; add_edits?: unknown[]; add_hide_entities?: string[]; add_hide_audio?: boolean; card_edits?: unknown[]; note?: string }
 const [file] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--batch');
 const batch = process.argv.includes('--batch') ? process.argv[process.argv.indexOf('--batch') + 1] : null;
 if (!file) { console.error('usage: prepare-release.mts <change.json> [--batch label]'); process.exit(2); }
@@ -53,7 +53,7 @@ for (const ch of changes) {
   const res = await gateCandidate(
     { report: cand.report as Version['report'], plan: cand.plan, cards: cand.cards as Version['cards'], isNewReport: !d.published },
     d.published ? { report: live.report, plan: live.plan, cards: live.cards } : null,
-    { ask, askFresh: askOpenAI, refetch, removed, fetchSource, concurrency: 6 });
+    { ask, askFresh: askOpenAI, refetch, removed, fetchSource, concurrency: 6, removalReasons: ch.removal_reasons });
   if (codeOnly) console.log('  (code checks and removed-claims check only)');
   const { error: ge } = await db.from('gate_runs').insert({ candidate_id: cand.id, fingerprint: cand.fingerprint, verdict: res.verdict,
     fixed: res.fixed, new_failures: res.newFailures, still_open: res.stillOpen, soft_fails: res.softFails, checker: codeOnly ? 'code checks only (test copy)' : CHECKER_MODEL });
