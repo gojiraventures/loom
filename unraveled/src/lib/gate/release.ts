@@ -13,6 +13,7 @@ import { runGate, type GateDeps } from './gate';
 import { readerFields } from './fields';
 import { applyEdits, applyHides } from './hides';
 import { quoteFound } from './passages';
+import { sentences } from './text';
 import { parsePlan } from './reader-plan';
 import { shownFields, versionChanges } from './release-view';
 import type { CheckId, GateIssue, ReportRow } from './types';
@@ -123,9 +124,34 @@ const ORDER: CheckId[] = [...FALSE_OR_CONTRADICTORY, 'unsourced_certainty', 'unc
 const rank = (c: CheckId) => { const i = ORDER.indexOf(c); return i < 0 ? ORDER.length : i; };
 export const worstFirst = (xs: GateIssue[]) => [...xs].sort((a, b) => rank(a.check) - rank(b.check));
 
+/**
+ * A changed section reduced to the sentences the change actually wrote or removed, so that old,
+ * untouched sentences in the same section stay old (found on the Dragon run, 26 Dec). A whole new
+ * or removed section stays whole.
+ */
+export function sentencePieces(changed: ChangedPiece[]): ChangedPiece[] {
+  return changed.map((c) => {
+    if (c.before == null || c.after == null) return c;
+    const b = sentences(c.before).map((x) => x.trim()), a = sentences(c.after).map((x) => x.trim());
+    const added = a.filter((x) => !b.includes(x)), removed = b.filter((x) => !a.includes(x));
+    return { ...c, before: removed.length ? removed.join(' ') : null, after: added.length ? added.join(' ') : null };
+  }).filter((c) => c.before != null || c.after != null);
+}
+
+/** An excerpt overlaps changed text if either contains the other, sentence by sentence (excerpts may be clipped). */
+function overlaps(excerpt: string, text: string | null): boolean {
+  if (!text) return false;
+  const ex = excerpt.replace(/[.…]+$/, '').trim();
+  if (quoteFound(ex, text)) return true;
+  return sentences(text).some((s) => { const t = s.replace(/[.…]+$/, '').trim(); return t.length >= 12 && quoteFound(t, ex); })
+    || sentences(ex).some((s) => { const t = s.replace(/[.…]+$/, '').trim(); return t.split(/\s+/).length >= 5 && quoteFound(t, text); });
+}
+
 /** Does this problem sit in, or quote, text the change wrote? (Then it is the change's problem.) */
 export function touchesChange(i: GateIssue, changed: ChangedPiece[], side: 'after' | 'before' = 'after'): boolean {
-  if (changed.some((c) => c.id === i.path)) return true;
+  // In a changed section, a problem with a quoted sentence is the change's only if that sentence is one the change wrote.
+  const piece = changed.find((c) => c.id === i.path);
+  if (piece && (!i.excerpt || overlaps(i.excerpt, piece[side]))) return true;
   // A quote ties a problem to the change only if it is a real passage (five words or more): a short
   // shared phrase such as "dragon bones" does not (found on Dragon, 26 Dec).
   const quotes = [...`${i.reason} ${i.excerpt ?? ''}`.matchAll(/"([^"]{12,})"/g)].map((m) => m[1]);
@@ -172,8 +198,10 @@ export function judgeChange(o: {
   }
   const newFailures = worstFirst(dedupe([...mine, ...conflictIssues]));
   const mineKeys = new Set(mine.map(issueKey));
-  const stillOpen = worstFirst(dedupe([...all, ...o.baseline].filter((i) => !mineKeys.has(issueKey(i)) && !touchesChange(i, o.changed))));
-  const fixed = worstFirst(o.baseline.filter((i) => (o.changed.some((c) => c.id === i.path) || touchesChange(i, o.changed, 'before')) && !mineKeys.has(issueKey(i))));
+  const allKeys = new Set(all.map(issueKey));
+  const fixed = worstFirst(o.baseline.filter((i) => touchesChange(i, o.changed, 'before') && !allKeys.has(issueKey(i))));
+  const fixedKeys = new Set(fixed.map(issueKey));
+  const stillOpen = worstFirst(dedupe([...all, ...o.baseline].filter((i) => !mineKeys.has(issueKey(i)) && !fixedKeys.has(issueKey(i)) && !touchesChange(i, o.changed))));
   const verdict: Verdict = newFailures.some((i) => i.check === 'check_could_not_run') ? 'could_not_run' : newFailures.length ? 'fail' : stillOpen.length ? 'improves' : 'pass';
   return { verdict, fixed, newFailures, stillOpen, softFails: o.softFails };
 }
@@ -200,7 +228,7 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
   askFresh: AskModel; refetch?: (url: string) => Promise<unknown>;
 }): Promise<RunResult> {
   const isNew = cand.isNewReport || !live;
-  const changed: ChangedPiece[] = versionChanges(isNew ? null : live, cand).map((c) => ({ id: c.path, label: c.where, before: c.before, after: c.after }));
+  const changed: ChangedPiece[] = sentencePieces(versionChanges(isNew ? null : live, cand).map((c) => ({ id: c.path, label: c.where, before: c.before, after: c.after })));
   const needles = changeNeedles(changed);
   const ask: AskModel = (system, user) => (isNew || needles.some((n) => user.includes(n)) ? opts.askFresh(system, user) : opts.ask(system, user));
   const isolate = (p: string) => changed.some((c) => c.id === p);

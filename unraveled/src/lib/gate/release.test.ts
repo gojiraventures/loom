@@ -100,3 +100,22 @@ describe('steadier checker runs', () => {
     expect(r.problems.map((p) => [p.id, p.verified])).toEqual([['p', true], ['p', false]]);
   });
 });
+
+import { sentencePieces } from './release';
+
+describe('only the sentences a change wrote count as the change (found on the Dragon run, 26 Dec)', () => {
+  const before = 'Old claim one stays here. The philological case is unambiguous and disputed. Old claim three stays too.';
+  const after = 'Old claim one stays here. The philological links are unambiguous, and the root is shared.[19] Old claim three stays too.';
+  it('a changed section becomes just its changed sentences', () => {
+    expect(sentencePieces([{ id: 'skeptic_case', label: 'Case against', before, after }])).toEqual([
+      { id: 'skeptic_case', label: 'Case against', before: 'The philological case is unambiguous and disputed.', after: 'The philological links are unambiguous, and the root is shared.[19]' }]);
+  });
+  it('an old, unchanged sentence in a changed section is an old problem, not the change\'s', () => {
+    const pieces = sentencePieces([{ id: 'skeptic_case', label: 'Case against', before, after }]);
+    const old: GateIssue = { check: 'uncited_fact', path: 'skeptic_case', where: 'Case against', reason: 'Makes a specific claim a reader would rely on, with no citation.', excerpt: 'Old claim three stays too.' };
+    const mine: GateIssue = { check: 'uncited_fact', path: 'skeptic_case', where: 'Case against', reason: 'Makes a specific claim a reader would rely on, with no citation.', excerpt: 'The philological links are unambiguous, and the root is shared.' };
+    const r = judgeChange({ isNewReport: false, changed: pieces, runs: [[old, mine]], baseline: [], conflicts: { status: 'checked', problems: [] }, softFails: [] });
+    expect(r.newFailures.map((i) => i.excerpt)).toEqual([mine.excerpt]);
+    expect(r.stillOpen.map((i) => i.excerpt)).toEqual([old.excerpt]);
+  });
+});
