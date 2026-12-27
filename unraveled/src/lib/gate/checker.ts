@@ -130,7 +130,7 @@ export interface ClaimInput {
   part?: string | null;
 }
 export interface SourceMeta { n: number; title: string; author?: string | null; year?: number | null; page_or_section?: string | null; abstract_only?: boolean }
-export type SupportVerdict = 'supported' | 'not_supported' | 'unsure';
+export type SupportVerdict = 'supported' | 'contradicted' | 'not_supported' | 'unsure';
 export interface SupportResult {
   identity: 'match' | 'mismatch' | 'unsure';
   identity_reason: string;
@@ -140,10 +140,15 @@ export interface SupportResult {
 const SUPPORT_SYSTEM = `${COMMON}
 You get one cited source: its bibliographic details, the opening of the page found at its link, and for each claim the passages of that page most related to the claim. All page text was fetched from the link; nobody summarised it.
 1. identity: is the page the cited work, or does it host or describe that exact work? "match", "mismatch" (a different work or subject, e.g. a music album when the citation is a Bible chapter), or "unsure".
-2. For each claim: does the page text state it? "supported" only if the passages state every factual part of the claim (names, dates, numbers, who did what, causation). Quote the exact words that support it, copied character for character from the passages. If the support is in more than one place, give each piece as a separate quote; never join pieces into one. "not_supported" if the passages do not state it, state something different, or support only part of it. "unsure" if the passages are not enough to tell.
+2. For each claim: does the page text state it?
+- "supported" only if the passages state every factual part of the claim (names, dates, numbers, who did what, causation). A fair paraphrase counts as stated, but never one that adds certainty, a cause, a number, a date or a name the passages do not state. Quote the exact words that support it, copied character for character from the passages. If the support is in more than one place, give each piece as a separate quote; never join pieces into one.
+- "contradicted" if the passages state something different. Quote the exact conflicting words from the passages.
+- "not_supported" if the passages do not cover the claim, or cover only part of it.
+- "unsure" if the passages are not enough to tell.
+Every verdict other than "supported" must either quote the conflicting words ("contradicted") or say the source does not cover the claim ("not_supported").
 When a claim shows PART CITED TO THIS SOURCE, the sentence cites other sources for its other parts: judge only that part, using the sentence to understand it.
 A claim may mix facts with the author's own reasoning: what the evidence does or does not show, what remains unknown, how to weigh it. The source must state the factual parts. The reasoning needs no source unless it slips in a new fact.
-Return {"identity":"match|mismatch|unsure","identity_reason":"...","claims":[{"id":"...","verdict":"supported|not_supported|unsure","quotes":["exact words", "..."],"reason":"one short sentence"}]}`;
+Return {"identity":"match|mismatch|unsure","identity_reason":"...","claims":[{"id":"...","verdict":"supported|contradicted|not_supported|unsure","quotes":["exact words", "..."],"reason":"one short sentence"}]}`;
 
 export async function checkSupport(ask: AskModel, src: SourceMeta, opening: string, claims: ClaimInput[], fullText: string): Promise<SupportResult> {
   const userFor = (claims: ClaimInput[]) => `${src.abstract_only ? 'ONLY THE ABSTRACT OF THIS WORK IS READABLE. If the abstract does not state a claim, answer "unsure", not "not_supported": the full text may state it.\n\n' : ''}CITED SOURCE [${src.n}]: ${src.title}${src.author ? ` by ${src.author}` : ''}${src.year ? ` (${src.year})` : ''}${src.page_or_section ? `, ${src.page_or_section}` : ''}
@@ -177,6 +182,13 @@ ${claims.map((c) => `--- claim ${c.id}: ${c.claim}${c.part ? `\nPART CITED TO TH
       }
       // Only the abstract was readable: absence there is "can't confirm", never "does not support" (bug BF19).
       if (src.abstract_only && got.verdict !== 'supported') return { id: c.id, verdict: 'unsure' as const, reason: 'only the abstract is readable, so we can\'t confirm this (not the same as unsupported)' };
+      // "Contradicted" stands only with the conflicting words really in the source; otherwise it is "does not cover" (still a block, never a pass).
+      if (got.verdict === 'contradicted') {
+        const quotes = [...(Array.isArray(got.quotes) ? got.quotes : []), ...(got.quote ? [got.quote] : [])].filter((q) => typeof q === 'string' && q.trim());
+        return quotes.some((q) => quoteFound(q, fullText))
+          ? { id: c.id, verdict: 'contradicted' as const, reason: got.reason ?? '' }
+          : { id: c.id, verdict: 'not_supported' as const, reason: `${got.reason ?? ''} (the conflicting words were not found in the source, so this counts as not covered)`.trim() };
+      }
       return { id: c.id, verdict: got.verdict === 'not_supported' ? 'not_supported' as const : 'unsure' as const, reason: got.reason ?? '' };
     }),
   };
@@ -197,6 +209,7 @@ A heading may be punchy; it fails only if a reader would come away believing som
 A debate teaser summarises a whole side of the debate, and its facts are checked against the whole report separately. For a debate teaser, judge only whether it is about the same subject as its text: "matches" or "mismatch". Never call a teaser "overstated", or a mismatch because a fact is missing from this text.
 An overview explanation sits under one finding and must explain that finding: judge it against its text like any other item.
 Do not fail a short piece for something that follows plainly from the text or from common knowledge (for example, that ancient tablets are older than a modern author).
+Leaving something out is not a mismatch, and equivalent forms match ("400 BCE" and "the fifth century BCE"). A short piece fails if it adds certainty, a cause, a number, a date or a name its text does not state.
 Return {"items":[{"id":"...","verdict":"matches|mismatch|overstated|unsure","reason":"one short sentence naming the exact words at fault"}]}`;
 
 export async function checkPairs(ask: AskModel, pairs: PairInput[]): Promise<{ id: string; verdict: PairVerdict; reason: string }[]> {
@@ -222,6 +235,30 @@ Read each short version as a whole. A short version may open with a hook: a popu
 For each, copy the exact words from the short version and the exact contradicting words from the full report.
 Set "status" to "checked" if you compared everything, or "unsure" if you could not.
 Return {"status":"checked|unsure","conflicts":[{"id":"<short piece id>","short_quote":"...","full_quote":"...","reason":"one short sentence"}]}`;
+
+// ── Cards and the audio script against the report (Mike, 27 Dec) ──────────
+export interface ExtraItem { id: string; label: string; text: string }
+export type ExtraVerdict = 'supported' | 'unsupported' | 'contradicts' | 'unsure';
+const EXTRAS_SYSTEM = `${COMMON}
+You get passages readers see beside a report (cards about people, places, institutions and works, and parts of the audio script) and the full report. For each passage, decide whether it states anything as fact that the report does not say, or that the report contradicts.
+- "supported": everything it states as fact is stated by the report at the same strength, or is uncontroversial background that does not bear on the report's claims (a person's profession or lifetime, where a place is).
+- "unsupported": it states a fact (a number, date, name, finding, discovery, confirmation or cause) that the report does not contain, or claims more certainty, scale, precision or intent than the report does. A claim the report presents as disputed, possible or proposed may not be stated as established.
+- "contradicts": the report says something different.
+- "unsure": cannot tell.
+For "unsupported" or "contradicts", copy the exact words at fault from the passage.
+Return {"items":[{"id":"...","verdict":"supported|unsupported|contradicts|unsure","quote":"exact words from the passage","reason":"one short sentence"}]}`;
+
+export async function checkExtrasAgainstReport(ask: AskModel, items: ExtraItem[], full: string): Promise<{ id: string; verdict: ExtraVerdict; quote: string; reason: string }[]> {
+  type A = { id?: string; verdict?: string; quote?: string; reason?: string };
+  const got = await answerAll(items, async (subset) =>
+    byId((await askJSON<{ items?: A[] }>(ask, EXTRAS_SYSTEM, `PASSAGES:\n${subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n')}\n\nFULL REPORT:\n"""${full}"""`)).items, subset));
+  return items.map((i) => {
+    const a = got.get(i.id);
+    if (!a) return { id: i.id, verdict: 'unsure' as const, quote: '', reason: NOT_CHECKED };
+    const v = a.verdict === 'supported' || a.verdict === 'unsupported' || a.verdict === 'contradicts' ? a.verdict : 'unsure';
+    return { id: i.id, verdict: v, quote: typeof a.quote === 'string' ? a.quote : '', reason: a.reason ?? '' };
+  });
+}
 
 export async function checkVersions(ask: AskModel, pieces: VersionPiece[], full: string): Promise<{ status: 'checked' | 'unsure'; conflicts: Conflict[] }> {
   const user = `SHORT VERSIONS:\n${pieces.map((p) => `--- ${p.id} (${p.label}):\n${p.text}`).join('\n\n')}\n\nFULL REPORT:\n"""${full}"""`;
@@ -291,6 +328,7 @@ Find:
 1. Arithmetic or date errors: an interval, age, duration, total or "X before/after Y" that is wrong given dates the report gives or well-known dates ("1200 CE, eight centuries before Columbus" is wrong: Columbus sailed in 1492, about three centuries later).
 2. The same quantity or date given differently in two places (16,000 pages in one place, 20,000 in another), when both refer to the same thing.
 A date can belong to different events: when something was described, written or published is not when it happened. Different things may have different numbers. Approximate figures that agree ("about 1,000" and "1,034") are fine.
+Two accounts the report attributes to different sources ("one researcher cites X; the official summary says Y") are reported evidence, not a disagreement. A situation that changed over time (Papal States until 1870, Italy after) is not a disagreement.
 Copy the exact words for each issue; for a disagreement, also copy the other place's exact words.
 Set "status" to "checked" if you went through the whole report, or "unsure".
 Return {"status":"checked|unsure","issues":[{"quote":"...","other_quote":"...","reason":"one short sentence"}]}`;

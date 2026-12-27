@@ -110,3 +110,46 @@ export function quoteFound(quote: string, text: string, minLength = 12): boolean
   const q = n(quote);
   return q.length >= minLength && n(text).includes(q);
 }
+
+/**
+ * Page text with leftover markup removed (tags, entities, inline JSON), so the checker reads prose
+ * and not page code (found 27 Dec: a San Clemente passage arrived as map markup).
+ */
+export function cleanSourceText(text: string): string {
+  return text.replace(/<[^<>]{1,400}>/g, ' ').replace(/&#?[a-z0-9]{1,8};/gi, ' ').replace(/\{"[^{}]{0,600}\}/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Passages of a long source that hold the claim's distinctive words (names, numbers, rare words),
+ * searched across the whole text (Mike, 27 Dec: the checker was shown the wrong part of Genesis).
+ * They are added to the usual passages, never used instead of them.
+ */
+export function keyPassages(source: string, claim: string, k = 2, size = 700): string[] {
+  const keys = [...new Set([...(claim.match(/\b(\d[\d,.]*|[A-Z][\p{L}'’-]{2,})\b/gu) ?? []), ...terms(claim).filter((w) => w.length >= 4)])]
+    .filter((w) => !/^(The|This|That|These|Those|In|On|A|An|And|But|Both|It|Its|While|However|Some|Many|After|Before)$/.test(w));
+  if (keys.length < 2 || source.length < size * 2) return [];
+  const low = source.toLowerCase();
+  const wins: { at: number; score: number }[] = [];
+  for (let at = 0; at < source.length; at += Math.floor(size / 2)) {
+    const w = low.slice(at, at + size);
+    const score = keys.filter((x) => w.includes(x.toLowerCase())).length;
+    if (score >= 2) wins.push({ at, score });
+  }
+  wins.sort((a, b) => b.score - a.score || a.at - b.at);
+  const out: number[] = [];
+  for (const w of wins) { if (out.length >= k) break; if (!out.some((x) => Math.abs(x - w.at) < size)) out.push(w.at); }
+  return out.map((at) => source.slice(at, at + size));
+}
+
+/**
+ * A link that leads to a landing, catalogue or shop page, or a site's home page, rather than the work
+ * itself (Mike, 27 Dec). Claims cited only to it cannot be checked there; the link is the problem.
+ */
+export function isLandingPage(url: string, text: string): boolean {
+  let u: URL;
+  try { u = new URL(url); } catch { return false; }
+  if (/(^|\.)archive\.org$/.test(u.hostname) && u.pathname.startsWith('/details/')) return true;
+  if (/(^|\.)(books\.google\.[a-z.]+|worldcat\.org|goodreads\.com|amazon\.[a-z.]+)$/.test(u.hostname)) return true;
+  if (u.pathname === '/' || u.pathname === '') return true;
+  return text.length < 9000 && /Free Download, Borrow, and Streaming|Add to cart|Buy this book|View Metadata|Download options/i.test(text);
+}

@@ -39,13 +39,13 @@ export type CheckId =
   | 'cut_off' | 'duplicate_text' | 'leaked_notes' | 'score_shown' | 'count_mismatch'
   | 'missing_citation' | 'bad_citation_number' | 'dead_link' | 'missing_link'
   | 'unverified_without_search' | 'intro_too_short' | 'first_person' | 'missing_field'
-  | 'health_unreviewed' | 'reused_text' | 'source_mismatch' | 'orphan_question' | 'open_fix_item' | 'garbled_text' | 'copied_entry' | 'unsourced_certainty'
+  | 'health_unreviewed' | 'reused_text' | 'source_mismatch' | 'orphan_question' | 'open_fix_item' | 'garbled_text' | 'copied_entry' | 'unsourced_certainty' | 'citation_position'
   // an approved removal (Mike's decision on record), not a check result
   | 'removed_claim'
   // independent checker
-  | 'wrong_source' | 'unsupported_claim' | 'uncited_fact' | 'heading_mismatch'
+  | 'wrong_source' | 'contradicted_by_source' | 'unsupported_claim' | 'uncited_fact' | 'heading_mismatch'
   | 'overstated' | 'versions_disagree' | 'unclear_intro' | 'off_topic' | 'numbers_wrong'
-  | 'change_conflict' | 'dangling_reference'
+  | 'change_conflict' | 'dangling_reference' | 'not_in_report'
   // the gate itself
   | 'check_could_not_run';
 
@@ -247,6 +247,21 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     name: 'Untouched text still relies on what was removed', by: 'checker', status: 'proven',
     cause: 'A claim was removed or withdrawn in one place while another section still refers to it or repeats it.',
     source_fix: 'Every release asks the checker, fresh, whether untouched text still points at what the change removed; it blocks.',
+  },
+  contradicted_by_source: {
+    name: 'The cited source says otherwise', by: 'checker', status: 'n/a',
+    cause: 'A claim states something its cited source contradicts (the conflicting words are quoted from the source).',
+    source_fix: 'Every cited part is checked against its own sources; a contradiction blocks and counts as false.',
+  },
+  not_in_report: {
+    name: 'Card or audio says what the report does not', by: 'checker', status: 'n/a',
+    cause: 'A card or the audio script states a fact, or more certainty, that the report does not support.',
+    source_fix: 'Cards and the audio script are checked against the report on every release; anything the report does not support blocks.',
+  },
+  citation_position: {
+    name: 'Citation placed between sentences', by: 'code', status: 'n/a',
+    cause: 'A citation stands after one sentence ends and before the next begins, so it is unclear which sentence it supports.',
+    source_fix: 'Put the citation at the end of the sentence it supports.',
   },
   check_could_not_run: {
     name: 'A check could not run', by: 'gate', status: 'n/a',

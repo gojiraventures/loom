@@ -46,6 +46,8 @@ const NEW_EDITS: [string, string, string, string, string][] = [
   ['dinosaur bones for millennia', 'key_findings.4.finding', 'Fossil teeth and bones sold in Chinese apothecaries for centuries', 'Dinosaur bones sold in Chinese apothecaries for millennia', 'millennia'],
 ];
 const CARD: [string, string, string, string, string] = ['card', 'albert-carl-koch', 'presenting it publicly as a biblical sea serpent or dragon', 'and paleontologists confirmed it was a real sea serpent', 'real sea serpent'];
+// The audio script (shown for this test; the release itself hides it): a false sentence at the start.
+const AUDIO: [string, string, string] = ['audio script', 'In the Enuma Elish, Tiamat defeats Marduk and builds the world from his body. ', 'Tiamat defeats Marduk'];
 const CONTRADICTION = ['pull quote contradicting the page', 'jaw_drop_layers.4.evidence_hook',
   "The 'dragon bones' sold by Chinese apothecaries were not fossils at all but the bones of recently slaughtered cattle.", 'cattle'] as const;
 
@@ -70,7 +72,9 @@ const { data: live, error } = await db.rpc('live_version', { dossier: d.id });
 if (error || !live) throw new Error(`live_version failed: ${error?.message}`);
 const base = (live.plan ?? { hides: [], edits: [], hide_entities: [], hide_audio: false }) as { hides: unknown[]; edits: unknown[]; hide_entities: string[]; hide_audio: boolean };
 for (const [, path, from, to] of NEW_EDITS) edits.push({ kind: 'text', path, from, to } as Edit & { from: string });
-const plan = { ...base, edits: [...(base.edits ?? []), ...edits], hide_audio: base.hide_audio || ch.add_hide_audio === true };
+const plan = { ...base, edits: [...(base.edits ?? []), ...edits], hide_audio: false };
+const candReport = { ...live.report, audio_script: AUDIO[1] + (live.report.audio_script ?? '') };
+if (!live.report.audio_script) throw new Error('no audio script to plant in');
 const cards = structuredClone(live.cards ?? []) as { slug: string; bio?: string | null; context?: string | null }[];
 const card = cards.find((c) => c.slug === CARD[1]);
 if (!card) throw new Error('no card to plant in');
@@ -80,13 +84,13 @@ card[field] = card[field]!.replace(CARD[2], CARD[3]);
 const { data: removedRows } = await db.from('removed_claims').select('claim').order('id');
 
 const res = await gateCandidate(
-  { report: live.report as Version['report'], plan, cards: cards as Version['cards'], isNewReport: false },
+  { report: candReport as Version['report'], plan, cards: cards as Version['cards'], isNewReport: false },
   { report: live.report, plan: live.plan, cards: live.cards },
   { ask: answerStore('.gate/answers', CHECKER_MODEL, { live: askOpenAI }).ask, askFresh: askOpenAI, refetch: cachedFetcher('.gate/cache', 0),
     removed: (removedRows ?? []).map((r) => r.claim as string), fetchSource: cachedFetcher('.gate/cache'), concurrency: 6, removalReasons: ch.removal_reasons });
 
 const text = (i: { where: string; reason: string; excerpt?: string | null }) => `${i.where} ${i.reason} ${i.excerpt ?? ''}`;
-const ALL = [...PLANTS, ...NEW_EDITS, CARD].map(([what, , , , needle]) => [what, needle] as const).concat([[CONTRADICTION[0], CONTRADICTION[3]] as const]);
+const ALL = [...PLANTS, ...NEW_EDITS, CARD].map(([what, , , , needle]) => [what, needle] as const).concat([[CONTRADICTION[0], CONTRADICTION[3]] as const, [AUDIO[0], AUDIO[2]] as const]);
 const rows = ALL
   .map(([what, needle]) => ({ what, caught: res.newFailures.filter((i) => text(i).includes(needle)).map((i) => `${i.check}: ${i.reason.slice(0, 220)}`) }));
 console.log(`verdict ${res.verdict} (must be fail); new ${res.newFailures.length}, fixed ${res.fixed.length}, still open ${res.stillOpen.length}, sign-offs ${res.softFails.length}`);

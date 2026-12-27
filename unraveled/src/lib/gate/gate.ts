@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { codeChecks, reusedPassages } from './code-checks';
 import { readerFields, type Field } from './fields';
-import { quoteFound, selectPassages } from './passages';
+import { cleanSourceText, isLandingPage, keyPassages, quoteFound, selectPassages } from './passages';
 import { citations, clip, sentences, wordCount } from './text';
 import { abstractOnly, type SourceText } from './source-text';
 import {
@@ -156,7 +156,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
       }
     }
   }
-  const verdicts = new Map<string, { n: number; verdict: 'supported' | 'not_supported' | 'unsure'; reason: string }[]>();
+  const verdicts = new Map<string, { n: number; verdict: 'supported' | 'contradicted' | 'not_supported' | 'unsure'; reason: string }[]>();
   const tasks: (() => Promise<void>)[] = [];
   const wrongSource = new Set<number>();
   for (let n = 1; n <= sources.length; n++) {
@@ -169,12 +169,26 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
       for (const c of mine) verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: 'unsure', reason: `source [${n}] could not be read: ${why}` }]);
       continue;
     }
-    const text = st.text;
+    // A landing, catalogue or home page is not the work: the link is the problem, and claims cited to it
+    // cannot be checked there (Mike, 27 Dec).
+    if (s.url && isLandingPage(s.url, st.text)) {
+      wrongSource.add(n);
+      if (!blockers.some((b) => b.path === `sources.${n - 1}.url` && b.check === 'wrong_source')) {
+        blockers.push({ check: 'wrong_source', path: `sources.${n - 1}.url`, where: `Source [${n}]: ${clip(s.title ?? '', 80)}`, reason: 'The link is a landing, catalogue or home page, not the cited work.', excerpt: s.url });
+      }
+      for (const c of mine) verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: 'unsure', reason: `source [${n}] could not be read: the link is a landing or catalogue page, not the work` }]);
+      continue;
+    }
+    const text = cleanSourceText(st.text);
     for (const batch of batchesOf(mine, 6, (c) => c.field.path, deps.isolate)) {
       tasks.push(async () => {
         const inputs: ClaimInput[] = batch.map((c) => {
           const part = c.part;
-          return { id: c.id, claim: stripMarkers(c.sentence), part, passages: selectPassages(text, part ?? stripMarkers(c.sentence)).map((p) => p.text) };
+          const want = part ?? stripMarkers(c.sentence);
+          const base = selectPassages(text, want).map((p) => p.text);
+          // Plus passages holding the claim's names and numbers anywhere in a long source (Mike, 27 Dec).
+          const extra = keyPassages(text, want).filter((x) => !base.some((b) => b.includes(x.slice(50, 150))));
+          return { id: c.id, claim: stripMarkers(c.sentence), part, passages: [...base, ...extra] };
         });
         try {
           const res = await checkSupport(ask, { n, title: s.title, author: s.author, year: s.year, page_or_section: s.page_or_section, abstract_only: abstractOnly(text) }, `${st.title ?? ''}\n${text.slice(0, 1500)}`, inputs, text);
@@ -308,6 +322,14 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     const vs = verdicts.get(c.id) ?? [];
     const good = vs.filter((v) => v.verdict === 'supported' && !wrongSource.has(v.n));
     if (good.length) continue;
+    // A source that contradicts the claim (with its words quoted) makes it false; one that does not cover it
+    // is a sourcing problem. Both block (Mike, 27 Dec).
+    const against = vs.filter((v) => v.verdict === 'contradicted');
+    if (against.length) {
+      const partNote0 = c.part ? `The part "${clip(c.part, 160)}": ` : '';
+      blockers.push({ check: 'contradicted_by_source', path: c.field.path, where: c.field.where, reason: partNote0 + against.map((v) => `Source [${v.n}]: ${v.reason}`).join(' '), excerpt: clip(stripMarkers(c.sentence)) });
+      continue;
+    }
     const no = vs.filter((v) => v.verdict === 'not_supported');
     const partNote = c.part ? `The part "${clip(c.part, 160)}": ` : '';
     if (no.length) blockers.push({ check: 'unsupported_claim', path: c.field.path, where: c.field.where, reason: partNote + no.map((v) => `Source [${v.n}]: ${v.reason}`).join(' '), excerpt: clip(stripMarkers(c.sentence)) });

@@ -160,6 +160,10 @@ export function codeChecks(r: ReportRow, stored: ReportRow = r): { blockers: Gat
     if (!['title', 'heading', 'question'].includes(f.role) && /^[a-z]/.test(t)) {
       blockers.push(issue('cut_off', f, 'The text starts mid-sentence.', t.slice(0, 90)));
     }
+    // A citation between two sentences ("…rhinoceros. [22] Von…"): which sentence it supports is unclear (Mike, 27 Dec).
+    for (const m of t.matchAll(/[.!?]["”’)]?\s+(\[\d+(?:\s*[,–-]\s*\d+)*\])\s*[A-Z"“‘(]/g)) {
+      blockers.push(issue('citation_position', f, `Citation ${m[1]} stands between two sentences; put it at the end of the sentence it supports.`, t.slice(Math.max(0, (m.index ?? 0) - 60), (m.index ?? 0) + 40)));
+    }
     if (!['title', 'heading'].includes(f.role)) {
       const g = garbled(t);
       if (g) blockers.push(issue('garbled_text', f, 'Broken punctuation or a clause that restarts mid-sentence, usually left by an automated edit.', g));

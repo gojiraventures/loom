@@ -11,10 +11,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
-import { askOpenAI, CHECKER_MODEL, checkVersions, usage } from '../../src/lib/gate/checker';
-import { readerFields } from '../../src/lib/gate/fields';
-import { applyEdits, applyHides } from '../../src/lib/gate/hides';
-import { parsePlan } from '../../src/lib/gate/reader-plan';
+import { askOpenAI, CHECKER_MODEL, usage } from '../../src/lib/gate/checker';
 import { gateVersion, type Version } from '../../src/lib/gate/release';
 import { cachedFetcher } from '../../src/lib/gate/source-text';
 import type { GateIssue } from '../../src/lib/gate/types';
@@ -29,32 +26,6 @@ if (re) throw new Error(`could not read removed_claims: ${re.message}`);
 const removed = (removedRows ?? []).map((r) => r.claim as string);
 const fetchSource = cachedFetcher('.gate/cache');
 
-/** Cards and the audio script against the full report: anything that contradicts it. */
-async function extrasAgainstReport(v: Version): Promise<GateIssue[]> {
-  const plan = parsePlan(v.plan);
-  const shown = applyHides(applyEdits(v.report, plan.edits), plan.hides);
-  const full = readerFields(shown).filter((f) => f.role === 'body' && !f.path.startsWith('@')).map((f) => `[${f.where}]\n${f.text}`).join('\n\n');
-  const pieces = v.cards.filter((c) => !plan.hideEntities.includes(c.slug) && (c.context?.trim() || c.bio?.trim()))
-    .map((c) => ({ id: `card:${c.kind}:${c.slug}`, label: `Card: ${c.name}`, text: (c.context?.trim() || c.bio?.trim())! }));
-  if (!plan.hideAudio && v.report.audio_script?.trim()) pieces.push({ id: 'audio_script', label: 'Audio script', text: v.report.audio_script });
-  if (!pieces.length) return [];
-  const out: GateIssue[] = [];
-  for (let i = 0; i < pieces.length; i += 8) {
-    const batch = pieces.slice(i, i + 8);
-    try {
-      const r = await checkVersions(askOpenAI, batch, full);
-      if (r.status !== 'checked') for (const p of batch) out.push({ check: 'check_could_not_run', path: p.id, where: p.label, reason: 'not checked: the checker could not finish comparing this with the full report' });
-      for (const c of r.conflicts) {
-        const p = batch.find((x) => x.id === c.id);
-        out.push({ check: 'versions_disagree', path: c.id, where: p?.label ?? c.id, reason: `${c.reason} Short version: "${c.short_quote}". Full report: "${c.full_quote}".` });
-      }
-    } catch (e) {
-      for (const p of batch) out.push({ check: 'check_could_not_run', path: p.id, where: p.label, reason: `not checked: ${(e as Error).message}` });
-    }
-  }
-  return out;
-}
-
 const key = (i: GateIssue) => `${i.check}|${i.path}|${(i.excerpt ?? i.reason).slice(0, 160)}`;
 const results = [];
 const t0 = Date.now();
@@ -67,8 +38,7 @@ for (const d of ds) {
   const unread: unknown[] = [];
   for (const run of [1, 2]) {
     const g = await gateVersion(v, { ask: askOpenAI, removed, fetchSource, concurrency: 6 });
-    const extra = await extrasAgainstReport(v);
-    for (const i of [...g.issues, ...extra]) {
+    for (const i of g.issues) {
       const k = key(i);
       const m = merged.get(k);
       if (m) { if (!m.runs.includes(run)) m.runs.push(run); } else merged.set(k, { ...i, runs: [run] });

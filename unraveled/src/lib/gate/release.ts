@@ -7,7 +7,7 @@
  *   - a check that could not run is never a pass;
  *   - claims whose source could not be read are soft fails: they block until Mike decides, one by one.
  */
-import { checkChangeConflicts, checkRemovedClaims, type AskModel, type ChangeConflict, type ChangedPiece } from './checker';
+import { checkChangeConflicts, checkExtrasAgainstReport, checkRemovedClaims, type AskModel, type ChangeConflict, type ChangedPiece, type ExtraItem } from './checker';
 import { codeChecks } from './code-checks';
 import { runGate, type GateDeps } from './gate';
 import { readerFields } from './fields';
@@ -100,6 +100,36 @@ export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ iss
     items.push({ id: `card:${c.kind}:${c.slug}`, label: `Card: ${c.name}`, text });
   }
   if (!plan.hideAudio && v.report.audio_script?.trim()) items.push({ id: 'audio_script', label: 'Audio script', text: v.report.audio_script });
+  // Cards and the audio script against the report (Mike, 27 Dec): they may not state as fact what the
+  // report does not support. Only with the full gate (the checker); the audio is read in parts.
+  if (opts.fetchSource) {
+    const extras: ExtraItem[] = items.filter((i) => i.id.startsWith('card:'));
+    if (!plan.hideAudio && v.report.audio_script?.trim()) {
+      let part = '', n = 0;
+      for (const s of sentences(v.report.audio_script)) {
+        if (part && part.length + s.length > 1500) { extras.push({ id: `audio_script#${++n}`, label: `Audio script, part ${n}`, text: part.trim() }); part = ''; }
+        part += `${s} `;
+      }
+      if (part.trim()) extras.push({ id: `audio_script#${++n}`, label: `Audio script, part ${n}`, text: part.trim() });
+    }
+    if (extras.length) {
+      const full = readerFields(shown).filter((f) => f.role === 'body' && !f.path.startsWith('@')).map((f) => `[${f.where}]\n${f.text}`).join('\n\n');
+      try {
+        for (let i = 0; i < extras.length; i += 8) {
+          for (const r of await checkExtrasAgainstReport(opts.ask, extras.slice(i, i + 8), full)) {
+            if (r.verdict === 'supported') continue;
+            const item = extras.find((x) => x.id === r.id)!;
+            const path = r.id.startsWith('audio_script') ? 'audio_script' : r.id;
+            const excerpt = r.quote && quoteFound(r.quote, item.text) ? r.quote : item.text.slice(0, 200);
+            if (r.verdict === 'unsure') issues.push({ check: 'check_could_not_run', path, where: item.label, reason: `The checker could not tell whether this matches the report: ${r.reason}`, excerpt });
+            else issues.push({ check: r.verdict === 'contradicts' ? 'versions_disagree' : 'not_in_report', path, where: item.label, reason: r.reason, excerpt });
+          }
+        }
+      } catch (e) {
+        issues.push({ check: 'check_could_not_run', path: 'cards', where: 'Cards and audio', reason: `not checked: the card and audio check could not run: ${(e as Error).message}` });
+      }
+    }
+  }
   try {
     for (const h of await checkRemovedClaims(opts.ask, opts.removed, items)) {
       const item = items.find((i) => i.id === h.id);
