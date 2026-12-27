@@ -2,7 +2,7 @@
 
 /**
  * Every decision on the approval screen goes from Mike's own logged-in browser straight to the
- * database (release_one, release_batch, decide_signoff, take_down_report, hide_section,
+ * database (release_one, decide_signoff, take_down_report, hide_section,
  * undo_release). The database checks his account, and two-step login for anything that can put words
  * on a live page; the site's server cannot approve anything.
  */
@@ -111,24 +111,6 @@ export function SignOff({ runId, claimKey, current }: { runId: string; claimKey:
         <button className={current === 'accept' ? 'rel-chosen' : ''} disabled={d.busy} onClick={() => choose('accept', 'Accepted, with your name and the date.')}>I accept this claim</button>
         <button className={current === 'cut' ? 'rel-chosen' : ''} disabled={d.busy} onClick={() => choose('cut', 'Marked to cut. This version stays blocked; a new version without the claim goes through the gate.')}>Cut the claim</button>
         <button className={current === 'send_back' ? 'rel-chosen' : ''} disabled={d.busy} onClick={() => choose('send_back', 'Sent back. This version stays blocked.')}>Send back</button>
-      </div>
-      {d.prompt}{d.status}
-    </div>
-  );
-}
-
-export function BatchApprove({ items }: { items: { id: string; title: string }[] }) {
-  const d = useDecision();
-  if (!items.length) return null;
-  return (
-    <div className="rel-agree">
-      <p>{items.length === 1 ? 'Approve this report. It has no sign-offs waiting and the gate passed it.' : `Approve these ${items.length} reports. They have no sign-offs waiting and the gate passed each one.`}{' '}Each goes live at its own exact version, the one checked by the gate. If any report has changed since then, nothing in this batch goes live.</p>
-      <ul className="rel-list">{items.map((i) => <li key={i.id}>{i.title}</li>)}</ul>
-      <div className="rel-btns">
-        <button className="rel-primary" disabled={d.busy}
-          onClick={() => d.run((sb) => sb.rpc('release_batch', { cands: items.map((i) => i.id), batch_label: `screen batch ${new Date().toISOString().slice(0, 16)}` }), `Released ${items.length} reports.`, true)}>
-          Approve all {items.length}
-        </button>
       </div>
       {d.prompt}{d.status}
     </div>

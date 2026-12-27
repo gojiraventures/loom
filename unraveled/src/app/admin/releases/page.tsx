@@ -2,7 +2,6 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { isAdminViewer } from '@/lib/auth';
 import { listPending } from '@/lib/gate/release-data';
-import { BatchApprove } from './actions';
 import './releases.css';
 
 export const dynamic = 'force-dynamic';
@@ -21,15 +20,14 @@ export default async function ReleasesPage() {
   const rows = pending.map((p) => {
     const waiting = (p.run?.soft_fails ?? []).filter((s) => !p.signoffs.some((o) => o.claim_key === s.key && o.decision === 'accept'));
     const ok = !!p.run && (p.run.verdict === 'pass' || (p.run.verdict === 'improves' && !p.candidate.is_new_report));
-    return { p, waiting, ok, oneClick: ok && p.current && waiting.length === 0 };
+    return { p, waiting, ok };
   });
-  const oneClick = rows.filter((r) => r.oneClick);
   return (
     <main className="rel">
       <section className="rel-card">
         <span className="rel-kicker">Releases</span>
         <h1>Every report a change touches</h1>
-        <p className="rel-small">Each row is one report at one exact version, checked by the gate. Open any row to read every change before you approve it.</p>
+        <p className="rel-small">Each row is one report at one exact version, checked by the gate. Open a row to read every change; approval is only on that page, one report at a time.</p>
       </section>
       <section className="rel-card rel-access">
         The app, scripts, background jobs and Muse can&apos;t approve. Someone with owner access to the database, including Claude&apos;s connector, could bypass this. Any bypass is logged and you&apos;d be alerted.
@@ -55,10 +53,8 @@ export default async function ReleasesPage() {
           </table>
         )}
       </section>
-      <BatchApprove items={oneClick.map(({ p }) => ({ id: p.candidate.id, title: p.title }))} />
-      {rows.some((r) => !r.oneClick) && (
-        <p className="rel-small">Reports with a sign-off waiting, a blocked gate, or a change since the gate run are left out of &ldquo;Approve all&rdquo;. Open each one to decide.</p>
-      )}
+      {/* No "Approve all" (Mike, 27 Dec): each release is approved on its own page, after it has been opened and read,
+          so a take-down-only version, a health report or anything unread can never be swept in. */}
     </main>
   );
 }
