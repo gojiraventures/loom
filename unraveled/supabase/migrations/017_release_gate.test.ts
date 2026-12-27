@@ -6,6 +6,7 @@ import type { AskModel } from '../../src/lib/gate/checker';
 import { gateCandidate, type SoftFail, type Version } from '../../src/lib/gate/release';
 import { clean } from '../../src/lib/gate/test-report';
 import { composeAlert, type TickResult } from '../../src/lib/gate/watch';
+import { decide, withCode, type DecisionClient } from '../../src/app/admin/releases/decide';
 
 /**
  * End-to-end test of the release gate (Mike, 26 Dec): the real migrations 014-017 on a copy of the
@@ -347,6 +348,63 @@ describe('017 release gate, end to end', () => {
     expect((await as<{ action: string }>('owner', `select action from release_log where action in ('hide_section', 'undo_release', 'take_down') order by id`)).map((r) => r.action))
       .toEqual(['hide_section', 'undo_release', 'hide_section', 'hide_section', 'take_down']);
     note('take-downs: hide a section, undo (section stays hidden), hide the audio, hide one card, unpublish; republishing refused without the gate');
+  });
+
+  it('12b. the approval screen, press to finish: every press ends in "Done" or a clear reason, with the live login and two-step rules (Mike, 27 Dec)', async () => {
+    // The browser's login as the database sees it: who, and whether two-step is confirmed in this session.
+    type Who = 'mike' | 'mike_one_step' | 'stranger_xfuel' | null;
+    const client = (start: Who, opts: { factor?: boolean; network?: 'down' | 'silent' } = {}) => {
+      let who: Who = start;
+      const net = <T,>(v: T): Promise<T> => (opts.network === 'down' ? Promise.reject(new Error('Failed to fetch'))
+        : opts.network === 'silent' ? new Promise<T>(() => {}) : Promise.resolve(v));
+      const c: DecisionClient & { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: { message: string } | null }> } = {
+        auth: {
+          getUser: () => net({ data: { user: who ? { email: who === 'stranger_xfuel' ? 'mike@xfuel.ai' : 'mikeburnsinnovate@gmail.com' } : null } }),
+          mfa: {
+            getAuthenticatorAssuranceLevel: () => net({ data: { currentLevel: who === 'mike' ? 'aal2' : 'aal1' } }),
+            listFactors: () => net({ data: { totp: opts.factor === false ? [] : [{ id: 'f1' }] } }),
+            challengeAndVerify: ({ code }) => net(code === '246810' ? (who = 'mike', { error: null }) : { error: { message: 'Invalid TOTP code entered' } }),
+          },
+        },
+        rpc: async (fn, args) => {
+          const names = Object.keys(args);
+          try { await as(who ?? 'job', `select public.${fn}(${names.map((n, i) => `${n} => $${i + 1}`).join(', ')})`, names.map((n) => args[n])); return { error: null }; }
+          catch (e) { return { error: { message: (e as Error).message } }; }
+        },
+      };
+      return c;
+    };
+    // A version of A identical to what is live, passed by the gate (recorded directly: this test is about the buttons).
+    const [lp] = await as<{ plan: unknown }>('owner', `select plan from report_reader_plans where dossier_id = '${A}'`);
+    const c = await candidate(A, lp.plan);
+    await as('owner', `insert into gate_runs (candidate_id, fingerprint, verdict, fixed, new_failures, still_open, soft_fails, checker) values ($1, $2, 'improves', '[]', '[]', '[]', '[]', 'test')`, [c.id, c.fingerprint]);
+    const approve = (sb: ReturnType<typeof client>) => sb.rpc('release_one', { cand: c.id, batch_label: 'screen: test' });
+    const opts = { doneText: 'Released.', twoStep: true, ms: 200 };
+
+    // Signed out, two-step not set up, network down, no answer: each a clear reason, nothing changed.
+    expect(await decide(client(null), approve, opts)).toMatchObject({ kind: 'refused', reason: expect.stringMatching(/not signed in.*Nothing was changed/) });
+    expect(await decide(client('mike_one_step', { factor: false }), approve, opts)).toMatchObject({ kind: 'refused', reason: expect.stringMatching(/Two-step login is not set up/) });
+    expect(await decide(client('mike', { network: 'down' }), approve, opts)).toMatchObject({ kind: 'refused', reason: expect.stringMatching(/did not go through: Failed to fetch.*Nothing was changed/) });
+    expect(await decide(client('mike', { network: 'silent' }), approve, opts)).toMatchObject({ kind: 'refused', reason: expect.stringMatching(/did not answer within/) });
+    // The wrong account is refused by the database, with its reason shown.
+    const stranger = client('stranger_xfuel');
+    expect(await decide(stranger, approve, { ...opts, twoStep: false })).toMatchObject({ kind: 'refused', reason: expect.stringMatching(/Refused: Only Mike/) });
+    // Mike without two-step in this session: asked for the code; a wrong code keeps it refused; the right one releases.
+    const mike = client('mike_one_step');
+    expect(await decide(mike, approve, opts)).toEqual({ kind: 'needs_code' });
+    expect(await withCode(mike, '12345', approve, opts)).toMatchObject({ kind: 'refused', reason: expect.stringMatching(/6 digits/) });
+    expect(await withCode(mike, '111111', approve, opts)).toMatchObject({ kind: 'refused', reason: expect.stringMatching(/code was not accepted/) });
+    expect(await as('owner', `select count(*)::int n from release_approvals where candidate_id = $1`, [c.id])).toEqual([{ n: 0 }]);
+    expect(await withCode(mike, '246810', approve, opts)).toEqual({ kind: 'done', text: 'Released.' });
+    expect(await as('owner', `select count(*)::int n from release_approvals where candidate_id = $1`, [c.id])).toEqual([{ n: 1 }]);
+
+    // "Hide": normal login only; done, and the live-page check runs; a failed check is reported.
+    const hide = (sb: ReturnType<typeof client>) => sb.rpc('hide_section', { dossier: A, path: 'key_findings.0', reason: 'screen test' });
+    expect(await decide(client('mike_one_step'), hide, { doneText: 'Section hidden.', twoStep: false, verify: async () => null, ms: 200 })).toEqual({ kind: 'done', text: 'Section hidden. Confirmed on the live page.' });
+    expect(await decide(client('mike_one_step'), hide, { doneText: 'Section hidden.', twoStep: false, verify: async () => 'The text is still on the live page.', ms: 200 }))
+      .toMatchObject({ kind: 'refused', reason: 'The text is still on the live page.' });
+    expect(await decide(client('stranger_xfuel'), hide, { doneText: 'Section hidden.', twoStep: false, ms: 200 })).toMatchObject({ kind: 'refused', reason: expect.stringMatching(/^Refused: /) });
+    note('approval screen: signed out, no two-step, network down, no answer, wrong account, short code, wrong code → clear reasons, nothing changed; right code → released; hide → done and checked on the live page');
   });
 
   it('13. owner access changing a live report directly: logged where possible, caught by the hourly check, alert sent', async () => {

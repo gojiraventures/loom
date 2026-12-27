@@ -6,76 +6,81 @@
  * undo_release). The database checks his account, and two-step login for anything that can put words
  * on a live page; the site's server cannot approve anything.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { decide, withCode, type Outcome } from './decide';
 import { verifyHidden, verifyTakenDown } from '@/lib/gate/live-check';
 import { useRouter } from 'next/navigation';
 import { createBrowserSupabaseClient } from '@/lib/supabase';
 
 type SB = ReturnType<typeof createBrowserSupabaseClient>;
 
-async function twoStepState(sb: SB): Promise<'ok' | 'needs_code' | 'not_set_up'> {
-  const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (data?.currentLevel === 'aal2') return 'ok';
-  const { data: f } = await sb.auth.mfa.listFactors();
-  return f?.totp?.length ? 'needs_code' : 'not_set_up';
-}
-
-/** Runs an action, asking for the two-step code first when it needs one. */
+/**
+ * Runs a decision: every press ends in a clear "Done" or a clear reason why not, including a
+ * missing reason, a lapsed login, a refused code, a network failure or no answer (Mike, 27 Dec).
+ */
 function useDecision() {
   const router = useRouter();
   const [sb] = useState(() => createBrowserSupabaseClient());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [askCode, setAskCode] = useState<null | (() => Promise<void>)>(null);
+  const [pending, setPending] = useState<null | { act: (sb: SB) => PromiseLike<{ error: { message: string } | null }>; doneText: string; verify?: () => Promise<string | null> }>(null);
   const [code, setCode] = useState('');
+  const [who, setWho] = useState<string | null>(null);
+  const codeBox = useRef<HTMLDivElement>(null);
 
-  /** `verify`: after success, checks the live page; a returned message is shown as an error (Mike, 27 Dec). */
-  async function run(fn: (sb: SB) => PromiseLike<{ error: { message: string } | null }>, doneText: string, twoStep: boolean, verify?: () => Promise<string | null>) {
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const { data } = await sb.auth.getUser();
+      const { data: aal } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (live) setWho(data.user ? `Signed in as ${data.user.email}${aal?.currentLevel === 'aal2' ? ', two-step confirmed' : ''}.` : 'Not signed in: sign in again before pressing anything.');
+    })().catch(() => { if (live) setWho('Could not check your login. Reload the page.'); });
+    return () => { live = false; };
+  }, [sb]);
+  useEffect(() => { if (pending) codeBox.current?.scrollIntoView({ block: 'center' }); }, [pending]);
+
+  function show(o: Outcome) {
+    if (o.kind === 'done') { setDone(o.text); router.refresh(); }
+    else if (o.kind === 'refused') setError(o.reason);
+  }
+  /** `blocked`: a reason this press cannot go ahead; it is shown instead of doing nothing. */
+  async function run(act: (sb: SB) => PromiseLike<{ error: { message: string } | null }>, doneText: string, twoStep: boolean, verify?: () => Promise<string | null>, blocked?: string | null) {
     setError(null); setDone(null);
-    const go = async () => {
-      setBusy(true);
-      const { error } = await fn(sb);
-      if (error) { setBusy(false); setError(error.message); return; }
-      if (verify) {
-        setDone(`${doneText} Checking the live page…`);
-        const problem = await verify().catch((e: Error) => `Could not check the live page: ${e.message}. Check it yourself.`);
-        setBusy(false);
-        if (problem) { setDone(null); setError(problem); router.refresh(); return; }
-        setDone(`${doneText} Confirmed on the live page.`); router.refresh(); return;
-      }
-      setBusy(false);
-      setDone(doneText); router.refresh();
-    };
-    if (twoStep) {
-      const st = await twoStepState(sb);
-      if (st === 'not_set_up') { setError('Two-step login is not set up on your account yet. Set it up at Admin → Two-step login, then come back.'); return; }
-      if (st === 'needs_code') { setAskCode(() => go); return; }
-    }
-    await go();
+    if (blocked) { setError(blocked); return; }
+    setBusy(true);
+    const o = await decide(sb, act, { doneText, twoStep, verify });
+    setBusy(false);
+    if (o.kind === 'needs_code') { setPending({ act, doneText, verify }); return; }
+    show(o);
   }
 
   async function submitCode() {
-    setError(null);
-    const { data: f } = await sb.auth.mfa.listFactors();
-    const factor = f?.totp?.[0];
-    if (!factor) { setError('No two-step device found.'); return; }
-    const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: factor.id, code: code.trim() });
-    if (error) { setError(`That code did not work: ${error.message}`); return; }
-    const next = askCode; setAskCode(null); setCode('');
-    await next?.();
+    if (!pending) return;
+    setError(null); setBusy(true);
+    const o = await withCode(sb, code, pending.act, pending);
+    setBusy(false);
+    if (o.kind === 'refused' && /code/.test(o.reason)) { setError(o.reason); return; } // keep the box open for another try
+    setPending(null); setCode('');
+    show(o);
   }
 
-  const prompt = askCode && (
-    <div className="rel-code">
+  const prompt = pending && (
+    <div className="rel-code" ref={codeBox}>
       <label>Two-step code from your authenticator app
-        <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={6} />
+        <input inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(e.target.value)} maxLength={6}
+          onKeyDown={(e) => { if (e.key === 'Enter') void submitCode(); }} />
       </label>
-      <button className="rel-primary" onClick={submitCode} disabled={code.trim().length < 6}>Confirm</button>
-      <button onClick={() => { setAskCode(null); setCode(''); }}>Cancel</button>
+      <button className="rel-primary" onClick={submitCode} disabled={busy}>Confirm</button>
+      <button onClick={() => { setPending(null); setCode(''); setError('Cancelled. Nothing was changed.'); }}>Cancel</button>
     </div>
   );
-  const status = <>{error && <p className="rel-error" role="alert">{error}</p>}{done && <p className="rel-done" role="status">{done}</p>}</>;
+  const status = <>
+    {busy && <p className="rel-small" role="status">Working…</p>}
+    {error && <p className="rel-error" role="alert">{error}</p>}
+    {done && <p className="rel-done" role="status">{done}</p>}
+    {who && <p className="rel-small">{who}</p>}
+  </>;
   return { run, busy, prompt, status, sb };
 }
 
@@ -84,8 +89,9 @@ export function ApproveButton({ candidateId, title, ready, blockedReason }: { ca
   return (
     <div>
       <div className="rel-btns">
-        <button className="rel-primary" disabled={!ready || d.busy}
-          onClick={() => d.run((sb) => sb.rpc('release_one', { cand: candidateId, batch_label: `screen: ${title}` }), 'Released. The live page now shows this version.', true)}>
+        <button className="rel-primary" disabled={d.busy}
+          onClick={() => d.run((sb) => sb.rpc('release_one', { cand: candidateId, batch_label: `screen: ${title}` }), 'Released. The live page now shows this version.', true,
+            undefined, ready ? null : `This version cannot be approved: ${blockedReason ?? 'it is not ready'} Nothing was changed.`)}>
           Approve and release
         </button>
       </div>
@@ -143,9 +149,9 @@ export function TakeDown({ dossierId, slug, sections, undo }: {
         <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. false date in finding 3" />
       </label>
       <div className="rel-btns">
-        <button className="rel-danger" disabled={d.busy || !reason.trim()}
+        <button className="rel-danger" disabled={d.busy}
           onClick={() => d.run((sb) => sb.rpc('take_down_report', { dossier: dossierId, reason }), 'Report taken down. It cannot come back without the gate and your approval.', false,
-            slug ? () => verifyTakenDown(slug) : undefined)}>
+            slug ? () => verifyTakenDown(slug) : undefined, reason.trim() ? null : 'Type a reason in the box above first (it is kept in the log). Nothing was changed.')}>
           Hide this report
         </button>
       </div>
@@ -153,11 +159,12 @@ export function TakeDown({ dossierId, slug, sections, undo }: {
         <select value={path} onChange={(e) => setPath(e.target.value)} aria-label="Section to hide">
           {sections.map((s) => <option key={s.path} value={s.path}>{s.where}</option>)}
         </select>
-        <button className="rel-danger" disabled={d.busy || !reason.trim() || !path}
+        <button className="rel-danger" disabled={d.busy}
           onClick={() => {
             const text = sections.find((x) => x.path === path)?.text;
             d.run((sb) => sb.rpc('hide_section', { dossier: dossierId, path, reason }), 'Section hidden.', false,
-              slug && text ? () => verifyHidden(slug, text) : undefined);
+              slug && text ? () => verifyHidden(slug, text) : undefined,
+              !reason.trim() ? 'Type a reason in the box above first (it is kept in the log). Nothing was changed.' : !path ? 'Choose a section to hide first. Nothing was changed.' : null);
           }}>
           Hide this section
         </button>
