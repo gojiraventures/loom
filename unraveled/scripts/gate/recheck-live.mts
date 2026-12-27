@@ -9,6 +9,7 @@
  *
  *   npx tsx --env-file=.env.local scripts/gate/recheck-live.mts [slug-substring ...]
  */
+import { spend } from '../../src/lib/gate/budget';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { askOpenAI, CHECKER_MODEL, usage } from '../../src/lib/gate/checker';
@@ -21,9 +22,9 @@ const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPAB
 console.error(`database: ${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host} (read only); checker ${CHECKER_MODEL}, fresh, twice`);
 const { data: ds, error } = await db.from('topic_dossiers').select('id, slug, title').eq('published', true).order('slug');
 if (error || !ds) throw new Error(`could not list reports: ${error?.message}`);
-const { data: removedRows, error: re } = await db.from('removed_claims').select('claim, tier').order('id');
+const { data: removedRows, error: re } = await db.from('removed_claims').select('*').order('id');
 if (re) throw new Error(`could not read removed_claims: ${re.message}`);
-const removed = (removedRows ?? []).map((r) => ({ claim: r.claim as string, tier: r.tier as 'false' | 'unsupported' }));
+const removed = (removedRows ?? []).map((r) => ({ claim: r.claim as string, tier: (r.tier ?? 'false') as 'false' | 'unsupported' }));
 const fetchSource = cachedFetcher('.gate/cache');
 
 const key = (i: GateIssue) => `${i.check}|${i.path}|${(i.excerpt ?? i.reason).slice(0, 160)}`;
@@ -55,3 +56,5 @@ mkdirSync('.gate/recheck', { recursive: true });
 const file = `.gate/recheck/${new Date().toISOString().replace(/[:.]/g, '')}.json`;
 writeFileSync(file, JSON.stringify({ checker: CHECKER_MODEL, ran_at: new Date().toISOString(), usage, cost_usd: cost, results }, null, 1));
 console.error(`-> ${file}`);
+
+console.log(spend.summary());

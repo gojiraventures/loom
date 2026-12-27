@@ -15,6 +15,7 @@
  *
  * change.json: [{ "slug": "...", "remove_hides": [{ "path": "..." }], "add_hides": [Hide], "add_edits": [Edit], "add_hide_entities": [slug], "add_hide_audio": true, "card_edits": [{kind, slug, bio?, context?}], "note": "..." }]
  */
+import { spend } from '../../src/lib/gate/budget';
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { answerStore } from '../../src/lib/gate/answers';
@@ -34,9 +35,9 @@ const codeOnly = process.argv.includes('--code-only');
 const fetchSource = codeOnly ? undefined : cachedFetcher('.gate/cache');
 // A retry really fetches the page again (and refreshes the cache), for sources cited by changed text.
 const refetch = codeOnly ? undefined : cachedFetcher('.gate/cache', 0);
-const { data: removedRows, error: re } = await db.from('removed_claims').select('claim, tier').order('id');
+const { data: removedRows, error: re } = await db.from('removed_claims').select('*').order('id');
 if (re) throw new Error(`could not read removed_claims: ${re.message}`);
-const removed = (removedRows ?? []).map((r) => ({ claim: r.claim as string, tier: r.tier as 'false' | 'unsupported' }));
+const removed = (removedRows ?? []).map((r) => ({ claim: r.claim as string, tier: (r.tier ?? 'false') as 'false' | 'unsupported' }));
 
 for (const ch of changes) {
   const { data: d } = await db.from('topic_dossiers').select('id, title, published').eq('slug', ch.slug).single();
@@ -82,3 +83,5 @@ for (const ch of changes) {
     }
   }
 }
+
+console.log(spend.summary());

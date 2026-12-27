@@ -8,6 +8,7 @@
  *
  *   npx tsx --env-file=.env.local scripts/gate/planted-change-test.mts <change.json>
  */
+import { spend } from '../../src/lib/gate/budget';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { answerStore } from '../../src/lib/gate/answers';
@@ -81,13 +82,13 @@ if (!card) throw new Error('no card to plant in');
 const field = card.context?.includes(CARD[2]) ? 'context' : card.bio?.includes(CARD[2]) ? 'bio' : null;
 if (!field) throw new Error(`cannot plant card: "${CARD[2]}" not in the card`);
 card[field] = card[field]!.replace(CARD[2], CARD[3]);
-const { data: removedRows } = await db.from('removed_claims').select('claim, tier').order('id');
+const { data: removedRows } = await db.from('removed_claims').select('*').order('id');
 
 const res = await gateCandidate(
   { report: candReport as Version['report'], plan, cards: cards as Version['cards'], isNewReport: false },
   { report: live.report, plan: live.plan, cards: live.cards },
   { ask: answerStore('.gate/answers', CHECKER_MODEL, { live: askOpenAI }).ask, askFresh: askOpenAI, refetch: cachedFetcher('.gate/cache', 0),
-    removed: (removedRows ?? []).map((r) => ({ claim: r.claim as string, tier: r.tier as 'false' | 'unsupported' })), fetchSource: cachedFetcher('.gate/cache'), concurrency: 6, removalReasons: ch.removal_reasons });
+    removed: (removedRows ?? []).map((r) => ({ claim: r.claim as string, tier: (r.tier ?? 'false') as 'false' | 'unsupported' })), fetchSource: cachedFetcher('.gate/cache'), concurrency: 6, removalReasons: ch.removal_reasons });
 
 const text = (i: { where: string; reason: string; excerpt?: string | null }) => `${i.where} ${i.reason} ${i.excerpt ?? ''}`;
 const ALL = [...PLANTS, ...NEW_EDITS, CARD].map(([what, , , , needle]) => [what, needle] as const).concat([[CONTRADICTION[0], CONTRADICTION[3]] as const, [AUDIO[0], AUDIO[2]] as const]);
@@ -105,4 +106,5 @@ for (const i of other) console.log(`OTHER NEW ${i.check} @ ${i.where}: ${i.reaso
 console.log(`checker ${CHECKER_MODEL}, ${usage.calls} live calls`);
 mkdirSync('.gate/planted-test', { recursive: true });
 writeFileSync(`.gate/planted-test/${new Date().toISOString().replace(/[:.]/g, '')}.json`, JSON.stringify({ checker: CHECKER_MODEL, plants: PLANTS, contradiction: CONTRADICTION, rows, result: res }, null, 1));
+console.log(spend.summary());
 process.exit(res.verdict !== 'pass' && res.verdict !== 'improves' && rows.every((r) => r.caught.length) && !filedOld.length ? 0 : 1);

@@ -11,6 +11,7 @@
  *  - It checks truth and clarity, not style. Voice is not its business.
  */
 import { assertDifferentLineage } from '@/lib/research/llm/lineage';
+import { spend } from './budget';
 import { quoteFound } from './passages';
 
 // gpt-6.1-terra chosen by Mike on 24 Dec 2026 for cost (about $4 a full run vs $31 on gpt-6.3-astra).
@@ -32,7 +33,7 @@ export function checkerRequest(system: string, user: string): Record<string, unk
   return { model: CHECKER_MODEL, instructions: system, input: `${user}\n\nReply in JSON.`, text: { format: { type: 'json_object' } }, max_output_tokens: 16000 };
 }
 
-export interface ResponsesReply { status?: string; output?: { type: string; content?: { text?: string }[] }[]; usage?: { input_tokens?: number; output_tokens?: number }; incomplete_details?: { reason?: string } }
+export interface ResponsesReply { status?: string; output?: { type: string; content?: { text?: string }[] }[]; usage?: { input_tokens?: number; output_tokens?: number; output_tokens_details?: { reasoning_tokens?: number } }; incomplete_details?: { reason?: string } }
 
 /** The reply text, counting its tokens; throws on a cut-off or empty reply. */
 export function replyText(d: ResponsesReply): string {
@@ -52,13 +53,16 @@ export const askOpenAI: AskModel = async (system, user) => {
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw new Error('OPENAI_API_KEY is not set');
   for (let attempt = 0; ; attempt++) {
+    // Hard limits, $3 a run and $15 a day (Mike, 27 Dec): refused before the call is made.
+    const held = spend.reserve(system.length + user.length);
     const res = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(checkerRequest(system, user)),
       signal: AbortSignal.timeout(240_000),
     }).catch((e: Error) => ({ ok: false, status: 0, text: async () => e.message }) as Response);
-    if (res.ok) return replyText(await res.json() as ResponsesReply);
+    if (res.ok) { const d = await res.json() as ResponsesReply; spend.settle(held, d.usage); return replyText(d); }
+    spend.settle(held);
     const body = (await res.text()).replace(/\s+/g, ' ');
     if (OUT_OF_CREDITS.test(body)) throw new Error(OUT_OF_CREDITS_MESSAGE);
     const retriable = res.status === 0 || res.status === 429 || res.status >= 500;
