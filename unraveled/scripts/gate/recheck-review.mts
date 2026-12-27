@@ -24,14 +24,20 @@ export const CATEGORY: Record<string, 'false' | 'contradictory' | 'wrongly sourc
   uncited_fact: 'uncited', missing_citation: 'uncited', unsourced_certainty: 'uncited', missing_link: 'uncited', unverified_without_search: 'uncited',
 };
 const [file, ...only] = process.argv.slice(2);
-const data = JSON.parse(readFileSync(file, 'utf8')) as { results: { slug: string; title: string; issues?: (GateIssue & { runs: number[] })[] }[] };
+const raw = JSON.parse(readFileSync(file, 'utf8')) as { results: { slug: string; title: string; issues?: (GateIssue & { runs: number[]; sid?: string })[] }[] } | (GateIssue & { slug: string; sid: string; runs: number[] })[];
+// A sample file (a list of flags with ids) is grouped by report; a re-check file is used as is.
+const data = Array.isArray(raw)
+  ? { results: [...new Set(raw.map((x) => x.slug))].map((slug) => ({ slug, title: slug, issues: raw.filter((x) => x.slug === slug) })) }
+  : raw;
+const range = process.env.SIDS ? process.env.SIDS.split('-') : null;
 const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 const cache = cachedFetcher('.gate/cache', 24 * 365);
 const clip = (s: string, n = 700) => (s.length > n ? `${s.slice(0, n)}…` : s).replace(/\s+/g, ' ');
 
 for (const r of data.results) {
   if (!r.issues || (only.length && !only.some((s) => r.slug.includes(s)))) continue;
-  const todo = r.issues.filter((i) => ['false', 'contradictory', 'wrongly sourced'].includes(CATEGORY[i.check] ?? ''));
+  const todo = r.issues.filter((i) => ['false', 'contradictory', 'wrongly sourced'].includes(CATEGORY[i.check] ?? ''))
+    .filter((i) => !range || !i.sid || (i.sid >= range[0] && i.sid <= range[1]));
   if (!todo.length) continue;
   const { data: d } = await db.from('topic_dossiers').select('id').eq('slug', r.slug).single();
   const { data: live } = await db.rpc('live_version', { dossier: d!.id });
@@ -41,7 +47,7 @@ for (const r of data.results) {
   const pageText = readerFields(shown).map((f) => f.text).join('\n') + '\n' + (live.cards ?? []).map((c: { bio?: string; context?: string }) => `${c.context ?? ''} ${c.bio ?? ''}`).join('\n') + '\n' + (live.report.audio_script ?? '');
   console.log(`\n################ ${r.slug} — ${todo.length} to check`);
   for (const [n, i] of todo.entries()) {
-    console.log(`\n=== ${r.slug}#${n + 1} [${CATEGORY[i.check]}] ${i.check} @ ${i.where} (runs ${i.runs.join(',')})`);
+    console.log(`\n=== ${i.sid ?? `${r.slug}#${n + 1}`} ${r.slug.slice(0, 40)} [${CATEGORY[i.check]}] ${i.check} @ ${i.where} (runs ${i.runs.join(',')})`);
     if (i.excerpt) console.log(`CLAIM: ${clip(i.excerpt, 400)}`);
     console.log(`CHECKER: ${clip(i.reason, 600)}`);
     if (CATEGORY[i.check] === 'contradictory') {
