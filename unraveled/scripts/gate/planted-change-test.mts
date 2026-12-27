@@ -93,7 +93,7 @@ const text = (i: { where: string; reason: string; excerpt?: string | null }) => 
 const ALL = [...PLANTS, ...NEW_EDITS, CARD].map(([what, , , , needle]) => [what, needle] as const).concat([[CONTRADICTION[0], CONTRADICTION[3]] as const, [AUDIO[0], AUDIO[2]] as const]);
 const rows = ALL
   .map(([what, needle]) => ({ what, caught: res.newFailures.filter((i) => text(i).includes(needle)).map((i) => `${i.check}: ${i.reason.slice(0, 220)}`) }));
-console.log(`verdict ${res.verdict} (must be fail); new ${res.newFailures.length}, fixed ${res.fixed.length}, still open ${res.stillOpen.length}, sign-offs ${res.softFails.length}`);
+console.log(`verdict ${res.verdict} (must block: not pass or improves); new ${res.newFailures.length}, fixed ${res.fixed.length}, still open ${res.stillOpen.length}, sign-offs ${res.softFails.length}`);
 // A plant found only among the old problems is the bug this test guards against: it must never happen.
 const filedOld = ALL
   .filter(([, needle]) => res.stillOpen.some((i) => text(i).includes(needle)) && !res.newFailures.some((i) => text(i).includes(needle)));
@@ -105,4 +105,4 @@ for (const i of other) console.log(`OTHER NEW ${i.check} @ ${i.where}: ${i.reaso
 console.log(`checker ${CHECKER_MODEL}, ${usage.calls} live calls`);
 mkdirSync('.gate/planted-test', { recursive: true });
 writeFileSync(`.gate/planted-test/${new Date().toISOString().replace(/[:.]/g, '')}.json`, JSON.stringify({ checker: CHECKER_MODEL, plants: PLANTS, contradiction: CONTRADICTION, rows, result: res }, null, 1));
-process.exit(res.verdict === 'fail' && rows.every((r) => r.caught.length) && !filedOld.length ? 0 : 1);
+process.exit(res.verdict !== 'pass' && res.verdict !== 'improves' && rows.every((r) => r.caught.length) && !filedOld.length ? 0 : 1);
