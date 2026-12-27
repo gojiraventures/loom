@@ -83,10 +83,19 @@ describe('017 release gate, end to end', () => {
   let db: PGlite;
   const log: string[] = [];
   const note = (s: string) => { log.push(s); };
+  let codes = 0;
+  /** Runs one statement with exact login claims (for the two-step code tests). */
+  async function withClaims<T = Record<string, unknown>>(claims: object, sql: string, params: unknown[] = []) {
+    await db.query(`select set_config('request.jwt.claims', $1, false)`, [JSON.stringify(claims)]);
+    await db.exec('set role authenticated');
+    try { return (await db.query<T>(sql, params)).rows; } finally { await db.exec('reset role'); }
+  }
 
   /** Runs one statement as someone. Mike and strangers come in through the API as "authenticated"; jobs, scripts and Muse use the service key. */
   async function as<T = Record<string, unknown>>(who: 'mike' | 'mike_one_step' | 'stranger_xfuel' | 'stranger_mike' | 'job' | 'owner', sql: string, params: unknown[] = []) {
-    const claims = { mike: MIKE, mike_one_step: MIKE_ONE_STEP, stranger_xfuel: STRANGER_AS_XFUEL, stranger_mike: STRANGER_AS_MIKE, job: JOB, owner: '' }[who];
+    // Mike's two-step code is entered fresh for each call (Mike, 27 Dec: a fresh code for every release).
+    const fresh = () => JSON.stringify({ ...JSON.parse(MIKE), amr: [{ method: 'password', timestamp: 1 }, { method: 'totp', timestamp: Math.floor(Date.now() / 1000) + (++codes) }] });
+    const claims = { mike: fresh(), mike_one_step: MIKE_ONE_STEP, stranger_xfuel: STRANGER_AS_XFUEL, stranger_mike: STRANGER_AS_MIKE, job: JOB, owner: '' }[who];
     const role = { mike: 'authenticated', mike_one_step: 'authenticated', stranger_xfuel: 'authenticated', stranger_mike: 'authenticated', job: 'service_role', owner: null }[who];
     await db.query(`select set_config('request.jwt.claims', $1, false)`, [claims]);
     if (role) await db.exec(`set role ${role}`);
@@ -151,6 +160,8 @@ describe('017 release gate, end to end', () => {
     await db.exec(readFileSync(join(__dirname, '017_release_gate.sql'), 'utf8')); // re-runnable
     await db.exec(readFileSync(join(__dirname, '019_removed_claim_tiers.sql'), 'utf8'));
     await db.exec(readFileSync(join(__dirname, '019_removed_claim_tiers.sql'), 'utf8')); // re-runnable
+    await db.exec(readFileSync(join(__dirname, '020_fresh_code_per_release.sql'), 'utf8'));
+    await db.exec(readFileSync(join(__dirname, '020_fresh_code_per_release.sql'), 'utf8')); // re-runnable
     await db.query(`insert into removed_claims (dossier_id, claim, why, tier) values ($1, $2, 'false', 'false'), ($1, $3, 'false', 'false')`, [A, fx.removed[0], fx.removed[1]]);
   });
 
@@ -407,6 +418,29 @@ describe('017 release gate, end to end', () => {
     note('approval screen: signed out, no two-step, network down, no answer, wrong account, short code, wrong code → clear reasons, nothing changed; right code → released; hide → done and checked on the live page');
   });
 
+  it('12c. every release needs a fresh two-step code, used once (Mike, 27 Dec)', async () => {
+    const [lp] = await as<{ plan: unknown }>('owner', `select plan from report_reader_plans where dossier_id = '${A}'`);
+    const mk = async () => {
+      const c = await candidate(A, lp.plan);
+      await as('owner', `insert into gate_runs (candidate_id, fingerprint, verdict, fixed, new_failures, still_open, soft_fails, checker) values ($1, $2, 'improves', '[]', '[]', '[]', '[]', 'test')`, [c.id, c.fingerprint]);
+      return c;
+    };
+    const now = Math.floor(Date.now() / 1000);
+    const mike = (totpAt: number | null) => ({ ...JSON.parse(MIKE), amr: [{ method: 'password', timestamp: now - 3600 }, ...(totpAt == null ? [] : [{ method: 'totp', timestamp: totpAt }])] });
+    const c1 = await mk();
+    // Two-step confirmed (aal2) but no code in the session, or a code from 10 minutes ago: refused.
+    await refused(withClaims(mike(null), `select release_one($1, 'test')`, [c1.id]), /fresh two-step code/);
+    await refused(withClaims(mike(now - 600), `select release_one($1, 'test')`, [c1.id]), /fresh two-step code/);
+    // A fresh code releases once; the same code cannot release a second report.
+    await withClaims(mike(now - 5), `select release_one($1, 'test')`, [c1.id]);
+    const c2 = await mk();
+    await refused(withClaims(mike(now - 5), `select release_one($1, 'test')`, [c2.id]), /already used for another release/);
+    await withClaims(mike(now - 1), `select release_one($1, 'test')`, [c2.id]);
+    // Take-downs still need only the normal login, with no code.
+    await as('mike_one_step', `select hide_section($1, 'key_findings.1', 'code test')`, [A]);
+    note('fresh code: none or a 10-minute-old code refused; a fresh code releases once; reusing it refused; take-downs need no code');
+  });
+
   it('13. owner access changing a live report directly: logged where possible, caught by the hourly check, alert sent', async () => {
     // (a) switching the lock off: the change to the lock is logged
     await as('owner', `alter table topic_dossiers disable trigger release_lock`);
@@ -420,7 +454,9 @@ describe('017 release gate, end to end', () => {
 
     const [{ release_watch_tick: t }] = await as<{ release_watch_tick: TickResult }>('job', `select release_watch_tick()`);
     expect(t.mismatches.map((m) => m.title)).toEqual(['Report alpha']);
-    expect(t.lock_changes.map((l) => l.details.command)).toEqual(['ALTER TABLE', 'ALTER TABLE']);
+    // The two lock switches by hand are caught; before them, installing 020 (the fresh-code rule) is reported too.
+    expect(t.lock_changes.map((l) => l.details.command).slice(-2)).toEqual(['ALTER TABLE', 'ALTER TABLE']);
+    expect(t.lock_changes.slice(0, -2).every((l) => /gate_fresh_code|release_log_fresh_code|gate_code_uses/.test(String(l.details.object)))).toBe(true);
     expect(t.lock_off).toEqual([]);
     const alert = composeAlert(t, '26 Dec 2026, 18:00');
     expect(alert?.subject).toBe('Unraveled Truth alert: 1 live page changed without your approval');

@@ -45,7 +45,8 @@ export async function decide<C extends DecisionClient>(sb: C, act: Act<C>, opts:
     if (st === 'signed_out') return { kind: 'refused', reason: `You are not signed in (or your login has expired). Sign in again, then press the button again. ${NOTHING}` };
     if (opts.twoStep) {
       if (st === 'not_set_up') return { kind: 'refused', reason: `Two-step login is not set up on this account. Set it up at Admin → Two-step login, then come back. ${NOTHING}` };
-      if (st === 'needs_code') return { kind: 'needs_code' };
+      // A fresh code for every release, even when two-step was confirmed earlier (Mike, 27 Dec).
+      return { kind: 'needs_code' };
     }
     return await perform(sb, act, opts, ms);
   } catch (e) {

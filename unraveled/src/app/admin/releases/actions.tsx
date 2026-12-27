@@ -86,14 +86,27 @@ function useDecision() {
 
 export function ApproveButton({ candidateId, title, ready, blockedReason }: { candidateId: string; title: string; ready: boolean; blockedReason: string | null }) {
   const d = useDecision();
+  // Every release: a final "Yes, publish this report" step, then a fresh two-step code (Mike, 27 Dec).
+  const [confirming, setConfirming] = useState(false);
   return (
     <div>
       <div className="rel-btns">
-        <button className="rel-primary" disabled={d.busy}
-          onClick={() => d.run((sb) => sb.rpc('release_one', { cand: candidateId, batch_label: `screen: ${title}` }), 'Released. The live page now shows this version.', true,
-            undefined, ready ? null : `This version cannot be approved: ${blockedReason ?? 'it is not ready'} Nothing was changed.`)}>
-          Approve and release
-        </button>
+        {!confirming ? (
+          <button className="rel-primary" disabled={d.busy}
+            onClick={() => (ready ? setConfirming(true)
+              : d.run(async () => ({ error: null }), '', true, undefined, `This version cannot be approved: ${blockedReason ?? 'it is not ready'} Nothing was changed.`))}>
+            Approve and release
+          </button>
+        ) : (
+          <div className="rel-confirm" role="group" aria-label="Confirm publishing">
+            <p><b>Publish &ldquo;{title}&rdquo; to readers now?</b> You will be asked for a new two-step code.</p>
+            <button className="rel-primary" disabled={d.busy}
+              onClick={() => { setConfirming(false); void d.run((sb) => sb.rpc('release_one', { cand: candidateId, batch_label: `screen: ${title}` }), 'Released. The live page now shows this version.', true); }}>
+              Yes, publish this report
+            </button>
+            <button onClick={() => setConfirming(false)}>Cancel</button>
+          </div>
+        )}
       </div>
       {!ready && blockedReason && <p className="rel-small">{blockedReason}</p>}
       {d.prompt}{d.status}
@@ -162,7 +175,7 @@ export function TakeDown({ dossierId, slug, sections, undo }: {
             </div>
           ) : (
             <button className="rel-danger" disabled={d.busy}
-              onClick={() => d.run((sb) => sb.rpc('undo_release', { dossier: dossierId }), 'Undone. Sections hidden since that release stay hidden.', true)}>
+              onClick={() => { if (window.confirm('Put the older version back on the live page? You will be asked for a new two-step code.')) void d.run((sb) => sb.rpc('undo_release', { dossier: dossierId }), 'Undone. Sections hidden since that release stay hidden.', true); }}>
               Undo the last release
             </button>
           )}
