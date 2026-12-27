@@ -33,7 +33,7 @@ export const SAFETY_NOTES: Record<string, SafetyNote> = {
       },
       {
         lead: 'Good reviews aren’t proof of safety.',
-        text: 'An experienced guide can’t make this risk-free. No death has been seen in a clinical study, where people are monitored by clinicians in a controlled setting.',
+        text: 'An experienced guide can’t make this risk-free. In psychedelic-assisted therapy, a clinician monitors the person in a controlled setting.',
       },
       {
         lead: 'If someone becomes seriously unwell,',

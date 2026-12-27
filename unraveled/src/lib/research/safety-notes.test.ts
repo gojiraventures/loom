@@ -17,6 +17,12 @@ describe('per-report safety notes', () => {
       expect(n.sources.length).toBeGreaterThan(0);
     }
   });
+  it('no reassuring line from a dated source: the clinical-study death line is gone (reviewer, R14)', () => {
+    const n = safetyNoteFor('psychedelic-medicine-shaman-pharmacology-history')!;
+    const full = n.sections.map((s) => s.text).join(' ');
+    expect(full).not.toMatch(/no death has been seen/i);
+    expect(full).toMatch(/clinician monitors the person in a controlled setting/);
+  });
   it('the ayahuasca note keeps the antidepressant warning visible without opening anything', () => {
     expect(safetyNoteFor('psychedelic-medicine-shaman-pharmacology-history')!.summary).toMatch(/antidepressants/);
   });
