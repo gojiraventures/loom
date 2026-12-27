@@ -307,6 +307,8 @@ export function changeNeedles(changed: ChangedPiece[]): string[] {
  */
 export async function gateCandidate(cand: Version & { isNewReport: boolean }, live: Version | null, opts: GateDepsLite & {
   askFresh: AskModel; refetch?: (url: string) => Promise<unknown>;
+  /** The conflict check against the whole page: always a fresh question, never a reused answer (Mike, 27 Dec). Defaults to askFresh. */
+  askConflicts?: AskModel;
   /** Why a removed section was removed (e.g. misplaced, not false): the conflict check is told. */
   removalReasons?: Record<string, string>;
 }): Promise<RunResult> {
@@ -336,7 +338,7 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
     const page = [...shownFields(cand).values()].map((f) => ({ label: f.where, text: f.text }));
     for (const c of cand.cards) if (!plan.hideEntities.includes(c.slug) && (c.context || c.bio)) page.push({ label: `Card: ${c.name}`, text: (c.context || c.bio)! });
     if (!plan.hideAudio && cand.report.audio_script) page.push({ label: 'Audio script', text: cand.report.audio_script });
-    try { conflicts = await checkChangeConflicts(opts.askFresh, changed, page); } catch { conflicts = { status: 'unsure', problems: [] }; }
+    try { conflicts = await checkChangeConflicts(opts.askConflicts ?? opts.askFresh, changed, page); } catch { conflicts = { status: 'unsure', problems: [] }; }
   }
   return judgeChange({ isNewReport: isNew, changed, runs: [a.issues, b.issues, oldUnread], baseline: base.issues, conflicts, softFails });
 }

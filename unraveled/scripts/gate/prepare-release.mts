@@ -18,12 +18,12 @@
 import { spend } from '../../src/lib/gate/budget';
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
-import { answerStore } from '../../src/lib/gate/answers';
+import { answerStore, releaseStore } from '../../src/lib/gate/answers';
 import { askOpenAI, CHECKER_MODEL } from '../../src/lib/gate/checker';
 import { FALSE_OR_CONTRADICTORY, gateCandidate, type Version } from '../../src/lib/gate/release';
 import { cachedFetcher } from '../../src/lib/gate/source-text';
 
-interface Change { removal_reasons?: Record<string, string>; remove_hides?: { path: string }[]; slug: string; add_hides?: unknown[]; add_edits?: unknown[]; add_hide_entities?: string[]; add_hide_audio?: boolean; card_edits?: unknown[]; note?: string }
+interface Change { removal_reasons?: Record<string, string>; remove_hides?: { path: string }[]; slug: string; add_hides?: unknown[]; add_edits?: unknown[]; add_hide_entities?: string[]; add_hide_audio?: boolean; card_edits?: unknown[]; note?: string; /** Label of the release this change belongs to: its reruns reuse identical fresh answers. */ release?: string }
 const [file] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--batch');
 const batch = process.argv.includes('--batch') ? process.argv[process.argv.indexOf('--batch') + 1] : null;
 if (!file) { console.error('usage: prepare-release.mts <change.json> [--batch label]'); process.exit(2); }
@@ -60,10 +60,13 @@ for (const ch of changes) {
     .insert({ dossier_id: d.id, is_new_report: !d.published, plan, card_edits: ch.card_edits ?? [], note: ch.note ?? null, batch })
     .select('id, fingerprint, report, cards, plan').single();
   if (ce || !cand) throw new Error(`could not make the candidate: ${ce?.message}`);
+  const fresh = ch.release ? releaseStore('.gate/release-answers', `${ch.slug}--${ch.release}`, CHECKER_MODEL, askOpenAI) : { ask: askOpenAI, reused: 0, asked: 0 };
   const res = await gateCandidate(
     { report: cand.report as Version['report'], plan: cand.plan, cards: cand.cards as Version['cards'], isNewReport: !d.published },
     d.published ? { report: live.report, plan: live.plan, cards: live.cards } : null,
-    { ask, askFresh: askOpenAI, refetch, removed, fetchSource, concurrency: 6, removalReasons: ch.removal_reasons });
+    // Reruns of one release reuse identical fresh answers (Mike, 27 Dec); the conflict check is always fresh.
+    { ask, askFresh: fresh.ask, askConflicts: askOpenAI, refetch, removed, fetchSource, concurrency: 6, removalReasons: ch.removal_reasons });
+  if (ch.release) console.log(`  release ${ch.release}: ${fresh.reused} answers reused, ${fresh.asked} asked`);
   if (codeOnly) console.log('  (code checks and removed-claims check only)');
   const { error: ge } = await db.from('gate_runs').insert({ candidate_id: cand.id, fingerprint: cand.fingerprint, verdict: res.verdict,
     fixed: res.fixed, new_failures: res.newFailures, still_open: res.stillOpen, soft_fails: res.softFails, checker: codeOnly ? 'code checks only (test copy)' : CHECKER_MODEL });
