@@ -69,7 +69,7 @@ if (!d) throw new Error(`no report ${ch.slug}`);
 const { data: live, error } = await db.rpc('live_version', { dossier: d.id });
 if (error || !live) throw new Error(`live_version failed: ${error?.message}`);
 const base = (live.plan ?? { hides: [], edits: [], hide_entities: [], hide_audio: false }) as { hides: unknown[]; edits: unknown[]; hide_entities: string[]; hide_audio: boolean };
-for (const [what, path, from, to] of NEW_EDITS) edits.push({ kind: 'text', path, from, to } as Edit & { from: string });
+for (const [, path, from, to] of NEW_EDITS) edits.push({ kind: 'text', path, from, to } as Edit & { from: string });
 const plan = { ...base, edits: [...(base.edits ?? []), ...edits], hide_audio: base.hide_audio || ch.add_hide_audio === true };
 const cards = structuredClone(live.cards ?? []) as { slug: string; bio?: string | null; context?: string | null }[];
 const card = cards.find((c) => c.slug === CARD[1]);
