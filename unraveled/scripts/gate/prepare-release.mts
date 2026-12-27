@@ -61,15 +61,20 @@ for (const ch of changes) {
     .select('id, fingerprint, report, cards, plan').single();
   if (ce || !cand) throw new Error(`could not make the candidate: ${ce?.message}`);
   const fresh = ch.release ? releaseStore('.gate/release-answers', `${ch.slug}--${ch.release}`, CHECKER_MODEL, askOpenAI) : { ask: askOpenAI, reused: 0, asked: 0 };
+  // A candidate whose run does not finish is retired at once, so it can never be approved (Mike, 27 Dec).
+  const retire = (why: string) => db.from('gate_runs').insert({ candidate_id: cand.id, fingerprint: cand.fingerprint, verdict: 'fail',
+    fixed: [], new_failures: [], still_open: [], soft_fails: [], checker: `retired: ${why}` });
   const res = await gateCandidate(
     { report: cand.report as Version['report'], plan: cand.plan, cards: cand.cards as Version['cards'], isNewReport: !d.published },
     d.published ? { report: live.report, plan: live.plan, cards: live.cards } : null,
     // Reruns of one release reuse identical fresh answers (Mike, 27 Dec); the conflict check is always fresh.
-    { ask, askFresh: fresh.ask, askConflicts: askOpenAI, refetch, removed, fetchSource, concurrency: 6, removalReasons: ch.removal_reasons });
+    { ask, askFresh: fresh.ask, askConflicts: askOpenAI, refetch, removed, fetchSource, concurrency: 6, removalReasons: ch.removal_reasons })
+    .catch(async (e: Error) => { await retire('the gate run did not finish'); throw e; });
   if (ch.release) console.log(`  release ${ch.release}: ${fresh.reused} answers reused, ${fresh.asked} asked`);
   if (codeOnly) console.log('  (code checks and removed-claims check only)');
-  const { error: ge } = await db.from('gate_runs').insert({ candidate_id: cand.id, fingerprint: cand.fingerprint, verdict: res.verdict,
-    fixed: res.fixed, new_failures: res.newFailures, still_open: res.stillOpen, soft_fails: res.softFails, checker: codeOnly ? 'code checks only (test copy)' : CHECKER_MODEL });
+  // A code-only test copy is never for release: it is recorded as retired, so it cannot be approved by mistake (Mike, 27 Dec).
+  const { error: ge } = await db.from('gate_runs').insert({ candidate_id: cand.id, fingerprint: cand.fingerprint, verdict: codeOnly ? 'fail' : res.verdict,
+    fixed: res.fixed, new_failures: res.newFailures, still_open: res.stillOpen, soft_fails: res.softFails, checker: codeOnly ? `retired: code-only test copy (it found: ${res.verdict})` : CHECKER_MODEL });
   if (ge) throw new Error(`could not record the gate run: ${ge.message}`);
   console.log(`${d.title}: candidate ${cand.id} (${String(cand.fingerprint).slice(0, 8)}) → ${res.verdict}; fixed ${res.fixed.length}, new ${res.newFailures.length}, still open ${res.stillOpen.length}, sign-offs ${res.softFails.length}`);
   for (const i of res.newFailures) console.log(`  NEW ${i.check} @ ${i.where}: ${i.reason.slice(0, 160)}`);
