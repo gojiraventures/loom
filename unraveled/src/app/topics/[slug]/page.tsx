@@ -8,7 +8,7 @@ import { SharedElementsGrid } from '@/components/viz/SharedElementsGrid';
 import { GRID_CHECKED_SLUGS } from '@/lib/gate/grid';
 import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
-import { applyEdits, applyHides, baseName, hiddenCultureBases } from '@/lib/gate/hides';
+import { applyEdits, applyHides, baseName, hiddenCultureBases, shownItems } from '@/lib/gate/hides';
 import { Prose } from '@/components/topic/Prose';
 import { parsePlan, readerPlan } from '@/lib/gate/reader-plan';
 import { isAdminViewer } from '@/lib/auth';
@@ -298,10 +298,11 @@ export default async function TopicPage({
     ],
   };
 
-  const faqSchema = output.open_questions.length > 0 ? {
+  const shownQuestions = shownItems(output.open_questions);
+  const faqSchema = shownQuestions.length > 0 ? {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: output.open_questions.slice(0, 8).map((q) => ({
+    mainEntity: shownQuestions.slice(0, 8).map((q) => ({
       '@type': 'Question',
       name: q,
       acceptedAnswer: {
@@ -777,11 +778,11 @@ export default async function TopicPage({
                 ['What is disputed', output.where_it_stands.disputed, 'text-gold'],
                 ['What is still unresolved', output.where_it_stands.unresolved, 'text-text-tertiary'],
                 ['What would settle it', output.where_it_stands.would_settle, 'text-text-tertiary'],
-              ] as const).filter(([, items]) => items.length > 0).map(([label, items, color]) => (
+              ] as const).filter(([, items]) => shownItems(items).length > 0).map(([label, items, color]) => (
                 <div key={label} className="border border-border rounded p-5">
                   <h3 className={`font-mono text-[10px] tracking-[0.18em] uppercase ${color} mb-3`}>{label}</h3>
                   <ul className="space-y-2">
-                    {items.map((it, i) => (
+                    {shownItems(items).map((it, i) => (
                       <li key={i} className="text-sm text-text-secondary leading-snug flex gap-2">
                         <span className="text-text-tertiary shrink-0">·</span><span>{it}</span>
                       </li>
@@ -869,7 +870,7 @@ export default async function TopicPage({
                   Key Findings
                 </p>
                 <div className="space-y-2">
-                  {output.key_findings.map((kf, i) => (
+                  {shownItems(output.key_findings, (kf) => kf.finding).map((kf, i) => (
                     <div key={i} className="flex gap-3 p-3 border border-border bg-ground-light/20">
                       <div>
                         <p className="text-xs text-text-secondary leading-relaxed">
@@ -936,7 +937,7 @@ export default async function TopicPage({
             What neither the Advocate nor the Skeptic can fully explain.
           </p>
           <div className="space-y-px">
-            {output.open_questions.map((q, i) => (
+            {shownItems(output.open_questions).map((q, i) => (
               <div key={i} className="flex gap-4 py-4 border-b border-border/50 last:border-b-0">
                 <span className="font-mono text-[9px] text-gold shrink-0 mt-0.5">{String(i + 1).padStart(2, '0')}</span>
                 <p className="text-sm text-text-secondary leading-relaxed">{q}</p>

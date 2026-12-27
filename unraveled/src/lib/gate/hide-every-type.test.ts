@@ -71,3 +71,12 @@ describe('checking the live page after a hide', () => {
     expect(await verifyTakenDown('s', fake(page, 200))).toMatch(/still loads/);
   });
 });
+
+describe('an item emptied by an edit draws no empty box (Mike, 27 Dec)', () => {
+  it('empty key findings, list items and questions are not shown', async () => {
+    const { shownItems } = await import('./hides');
+    expect(shownItems([{ finding: 'A.' }, { finding: '' }, { finding: '  ' }, { finding: 'B.' }], (k) => k.finding).map((k) => k.finding)).toEqual(['A.', 'B.']);
+    expect(shownItems(['Q1?', '', 'Q2?'])).toEqual(['Q1?', 'Q2?']);
+    expect(shownItems(null)).toEqual([]);
+  });
+});

@@ -370,3 +370,8 @@ function renumber(r: ReportRow, n: number): ReportRow {
   };
   return walk(r) as ReportRow;
 }
+
+/** List items a reader can see: an item emptied by an edit or a hide draws no empty box (Mike, 27 Dec). */
+export function shownItems<T>(items: T[] | null | undefined, text: (x: T) => string | null | undefined = (x) => x as unknown as string): T[] {
+  return (items ?? []).filter((x) => !!text(x)?.trim());
+}
