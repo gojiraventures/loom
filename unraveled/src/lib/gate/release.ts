@@ -139,9 +139,13 @@ export function sentencePieces(changed: ChangedPiece[]): ChangedPiece[] {
 }
 
 /** An excerpt overlaps changed text if either contains the other, sentence by sentence (excerpts may be clipped). */
-function overlaps(excerpt: string, text: string | null): boolean {
-  if (!text) return false;
-  const ex = excerpt.replace(/[.…]+$/, '').trim();
+// The gate quotes sentences without their citation numbers; changed text keeps them, sometimes mid-
+// sentence ("Tiamat's name;[19][24] whether…"). Compare both without them (found on Dragon, 27 Dec).
+const noMarkers = (s: string) => s.replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, '');
+function overlaps(excerpt: string, changedText: string | null): boolean {
+  if (!changedText) return false;
+  const text = noMarkers(changedText);
+  const ex = noMarkers(excerpt).replace(/[.…]+$/, '').trim();
   if (quoteFound(ex, text)) return true;
   return sentences(text).some((s) => { const t = s.replace(/[.…]+$/, '').trim(); return t.length >= 12 && quoteFound(t, ex); })
     || sentences(ex).some((s) => { const t = s.replace(/[.…]+$/, '').trim(); return t.split(/\s+/).length >= 5 && quoteFound(t, text); });

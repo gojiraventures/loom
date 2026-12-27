@@ -25,7 +25,7 @@ describe('a claim whose source could not be read goes to Mike, not to "blocked"'
 
 import { checkChangeConflicts } from './checker';
 import { batchesOf } from './gate';
-import { changeNeedles, judgeChange, worstFirst } from './release';
+import { changeNeedles, judgeChange, touchesChange, worstFirst } from './release';
 import type { GateIssue } from './types';
 
 // The gate rule for a change (Mike, 26 Dec).
@@ -136,5 +136,18 @@ describe('more precise attribution (Dragon run 2, 26 Dec)', () => {
     await checkChangeConflicts(async (_s, u) => { seen = u; return '{"status":"checked","problems":[]}'; },
       [{ id: '@overview_findings.0', label: 'Overview finding 1', before: 'Klagenfurt text.', after: null, why: 'hidden because it sat under the wrong finding, not because it is false' }], [{ label: 'Intro', text: 'x' }]);
     expect(seen).toContain('WHY REMOVED: hidden because it sat under the wrong finding, not because it is false');
+  });
+});
+
+describe('citation numbers inside a changed sentence (found on Dragon, 27 Dec)', () => {
+  it('a problem quoted without them is still the change\'s problem', () => {
+    const after = "The Hebrew 'tehom' is a cognate of the Akkadian word for the sea that became Tiamat's name;[19][24] whether Genesis echoes the Babylonian story is disputed.[20]";
+    const i = { check: 'unsupported_claim', path: 'advocate_case', where: 'Case for', reason: 'Source [19]: does not say this.',
+      excerpt: "The Hebrew 'tehom' is a cognate of the Akkadian word for the sea that became Tiamat's name; whether Genesis echoes the Babylonian story is disputed." } as GateIssue;
+    expect(touchesChange(i, [{ id: 'advocate_case', label: 'Case for', before: null, after }])).toBe(true);
+  });
+  it('an untouched sentence in the same section still stays old', () => {
+    const i = { check: 'uncited_fact', path: 'advocate_case', where: 'Case for', reason: 'No citation.', excerpt: 'Snakes are genuinely universal in human experience.' } as GateIssue;
+    expect(touchesChange(i, [{ id: 'advocate_case', label: 'Case for', before: null, after: "Tehom is a cognate of tiāmtum;[19] the rest is debated.[20]" }])).toBe(false);
   });
 });
