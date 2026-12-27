@@ -283,7 +283,7 @@ describe('publishing gate: rules from the 24 Dec review of 50 flags', () => {
   it('a checker that still does not answer after the rerun blocks, with a plain reason', async () => {
     const ask = scripted({ relevance: () => ({ items: [] }) });
     const res = await run(report(), ask);
-    expect(res.blockers.some((b) => b.check === 'check_could_not_run' && /did not answer/.test(b.reason))).toBe(true);
+    expect(res.blockers.some((b) => b.check === 'check_could_not_run' && /not checked/.test(b.reason))).toBe(true);
   });
 });
 

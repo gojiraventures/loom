@@ -81,13 +81,20 @@ async function askJSON<T>(ask: AskModel, system: string, user: string): Promise<
 }
 
 /**
- * Runs a per-item check; items the checker skipped are asked again, once, on
- * their own, before they count as "the checker did not answer".
+ * Runs a per-item check. An item the checker skipped is asked again on its own, up to two more times
+ * (Mike, 27 Dec); a failed call counts as no answer. One still unanswered is "not checked" (NOT_CHECKED):
+ * it blocks, and is never reported as false.
  */
+export const RETRIES_ALONE = 2;
+export const NOT_CHECKED = `not checked: the checker gave no answer for this item when asked with the others and ${RETRIES_ALONE} more times on its own`;
 async function answerAll<I extends { id: string }, A>(items: I[], call: (subset: I[]) => Promise<Map<string, A>>): Promise<Map<string, A>> {
   const got = await call(items);
-  const missing = items.filter((i) => !got.has(i.id));
-  if (missing.length) for (const [k, v] of await call(missing).catch(() => new Map<string, A>())) got.set(k, v);
+  await Promise.all(items.filter((i) => !got.has(i.id)).map(async (item) => {
+    for (let t = 0; t < RETRIES_ALONE && !got.has(item.id); t++) {
+      const a = (await call([item]).catch(() => new Map<string, A>())).get(item.id);
+      if (a !== undefined) got.set(item.id, a);
+    }
+  }));
   return got;
 }
 /**
@@ -161,7 +168,7 @@ ${claims.map((c) => `--- claim ${c.id}: ${c.claim}${c.part ? `\nPART CITED TO TH
     identity_reason: r.identity_reason ?? '',
     claims: claims.map((c) => {
       const got = answers.get(c.id);
-      if (!got) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker did not answer for this claim, twice' };
+      if (!got) return { id: c.id, verdict: 'unsure' as const, reason: NOT_CHECKED };
       if (got.verdict === 'supported') {
         // Code confirms every quote is really in the source (bug F09: two passages joined into one quote).
         const quotes = [...(Array.isArray(got.quotes) ? got.quotes : []), ...(got.quote ? [got.quote] : [])].filter((q) => typeof q === 'string' && q.trim());
@@ -198,7 +205,7 @@ export async function checkPairs(ask: AskModel, pairs: PairInput[]): Promise<{ i
   return pairs.map((p) => {
     const a = got.get(p.id);
     const v = a?.verdict;
-    return { id: p.id, verdict: v === 'matches' || v === 'mismatch' || v === 'overstated' ? v : 'unsure', reason: a?.reason ?? 'the checker did not answer for this item, twice' };
+    return { id: p.id, verdict: v === 'matches' || v === 'mismatch' || v === 'overstated' ? v : 'unsure', reason: a?.reason ?? NOT_CHECKED };
   });
 }
 
@@ -318,7 +325,7 @@ export async function checkRelevance(ask: AskModel, topic: string, items: Releva
   return items.map((i) => {
     const a = got.get(i.id);
     const v = a?.verdict;
-    return { id: i.id, verdict: v === 'on_topic' || v === 'off_topic' ? v : 'unsure', reason: a?.reason ?? 'the checker did not answer for this item, twice' };
+    return { id: i.id, verdict: v === 'on_topic' || v === 'off_topic' ? v : 'unsure', reason: a?.reason ?? NOT_CHECKED };
   });
 }
 
@@ -356,7 +363,7 @@ export async function classifyCultures(ask: AskModel, topic: string, items: { id
     byId((await askJSON<{ items?: { id?: string; kind?: string; reason?: string }[] }>(ask, CORE_SYSTEM, `TOPIC: ${topic}\n\n${subset.map((i) => `=== ${i.id} (${i.name}):\n${i.text}`).join('\n\n')}`)).items, subset));
   return items.map((i) => {
     const a = got.get(i.id);
-    return { id: i.id, kind: a?.kind === 'core' || a?.kind === 'filler' || a?.kind === 'not_a_culture' ? a.kind : 'unsure', reason: a?.reason ?? 'the checker did not answer for this entry, twice' };
+    return { id: i.id, kind: a?.kind === 'core' || a?.kind === 'filler' || a?.kind === 'not_a_culture' ? a.kind : 'unsure', reason: a?.reason ?? NOT_CHECKED };
   });
 }
 
@@ -400,9 +407,9 @@ export async function checkRemovedClaims(ask: AskModel, removed: string[], items
   const got = await answerAll(items, async (subset) =>
     byId((await askJSON<{ items?: { id?: string; restates?: { quote?: string; removed?: string }[] }[] }>(ask, REMOVED_SYSTEM,
       `REMOVED CLAIMS:\n${list}\n\nTEXTS:\n${subset.map((i) => `=== ${i.id} (${i.label}):\n${i.text}`).join('\n\n')}`)).items, subset));
-  // A text the checker gave no answer for, twice, was not checked: never a pass.
+  // A text the checker gave no answer for, after asking it alone twice more, was not checked: never a pass.
   const unanswered = items.filter((i) => !got.has(i.id));
-  if (unanswered.length) throw new Error(`the checker did not answer for ${unanswered.length} text(s): ${unanswered.slice(0, 3).map((i) => i.label).join(', ')}`);
+  if (unanswered.length) throw new Error(`not checked: the checker gave no answer for ${unanswered.length} text(s), also when asked on their own: ${unanswered.slice(0, 3).map((i) => i.label).join(', ')}`);
   const out: RemovedHit[] = [];
   for (const i of items) for (const h of got.get(i.id)?.restates ?? []) {
     if (!h.quote?.trim()) continue;

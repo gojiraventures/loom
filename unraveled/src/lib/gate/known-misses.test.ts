@@ -61,6 +61,6 @@ describe('answers named by label still count; a missing answer is never a pass',
     expect((await checkRemovedClaims(async () => reply, ['Sub-Saharan Africa largely lacks flood myths.'], items)).map((h) => h.id)).toEqual(['advocate_case']);
   });
   it('treats a text the checker never answered for as not checked', async () => {
-    await expect(checkRemovedClaims(async () => '{"items":[]}', ['Sub-Saharan Africa largely lacks flood myths.'], items)).rejects.toThrow(/did not answer/);
+    await expect(checkRemovedClaims(async () => '{"items":[]}', ['Sub-Saharan Africa largely lacks flood myths.'], items)).rejects.toThrow(/not checked/);
   });
 });
