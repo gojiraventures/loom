@@ -146,6 +146,34 @@ export function applyHides(r: ReportRow, hides: Hide[]): ReportRow {
     .map((e) => ({ ...e, traditions: Object.fromEntries(Object.entries(e.traditions ?? {}).filter(([t]) => !gone(t))) }))
     .filter((e) => Object.values(e.traditions).filter(Boolean).length >= 2);
 
+  // Every other hidden field (Mike, 27 Dec: a hide must remove the text and leave no empty box).
+  // List items leave their list; overview explanations and connectors become missing, keeping their
+  // place so each still pairs with its finding (the page falls back to the finding's own text, or a
+  // rule); short-page fields become missing; any other text becomes empty and is not rendered.
+  const HANDLED = /^(how_cultures_describe\.|@components\.|traditions_analyzed\.\d+$|shared_elements_matrix\.\d+$|jaw_drop_layers\.\d+\.content$)/;
+  const dropItems = new Map<string, Set<number>>();
+  for (const p of fieldPaths) {
+    if (HANDLED.test(p)) continue;
+    const root = /^@([a-z_]+)(?:\.(\d+))?$/.exec(p);
+    if (root) {
+      const top = c as unknown as Obj;
+      if (root[2] == null) top[root[1]] = null;
+      else if (Array.isArray(top[root[1]])) (top[root[1]] as unknown[])[Number(root[2])] = null;
+      continue;
+    }
+    const kf = /^key_findings\.(\d+)\.finding$/.exec(p);
+    const item = kf ? ['key_findings', kf[1]] : /^((?:where_it_stands\.[a-z_]+)|open_questions|powerful_open_questions)\.(\d+)$/.exec(p)?.slice(1, 3);
+    if (item) { const set = dropItems.get(item[0]) ?? new Set<number>(); set.add(Number(item[1])); dropItems.set(item[0], set); continue; }
+    if (textAt(c, p) != null) setTextAt(c, p, '');
+  }
+  for (const [listPath, idx] of dropItems) {
+    let parent: unknown = o;
+    for (const k of listPath.split('.')) parent = parent == null ? undefined : (parent as Obj)[k];
+    if (!Array.isArray(parent)) continue;
+    const kept = parent.filter((_, i) => !idx.has(i));
+    parent.length = 0; parent.push(...kept);
+  }
+
   // A finding whose text is gone is hidden whole, with its overview explanation.
   const goneLayers = new Set([...fieldPaths].map((p) => /^jaw_drop_layers\.(\d+)\.content$/.exec(p)?.[1]).filter(Boolean).map(Number));
   if (goneLayers.size) {

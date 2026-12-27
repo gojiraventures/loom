@@ -77,9 +77,11 @@ export function TopFindings({
               <div key={originalIndex}>
                 {/* Finding as prose — title is the bold opening sentence */}
                 <div className="py-4">
-                  <h3 className="font-serif text-base sm:text-[17px] text-text-primary mb-2 leading-snug">
-                    {layer.title}
-                  </h3>
+                  {layer.title?.trim() && (
+                    <h3 className="font-serif text-base sm:text-[17px] text-text-primary mb-2 leading-snug">
+                      {layer.title}
+                    </h3>
+                  )}
                   <p className="text-sm text-text-secondary leading-[1.85] mb-3">
                     <CitedText text={explanation} />
                   </p>

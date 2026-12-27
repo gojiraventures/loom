@@ -5,6 +5,8 @@
  * from the live model: no stored answers are used or saved. Source pages come from the gate's fetch
  * cache (.gate/cache): the same page text the gate reads. Each claim was written from the passage
  * quoted beside it, before running; "false" means the passage says something different.
+ * (27 Dec: T18/F18 rewritten to the basilica's own dates, excavations begun in 1857; the old F18 wrongly
+ * treated 1857 as a contradiction of "the 1860s".)
  *
  *   npx tsx --env-file=.env.local scripts/gate/checker-live-test.mts
  */
@@ -83,8 +85,8 @@ const CASES: Case[] = [
   s('T17', 'true', 'Philadelphia Experiment', 'dates', ELDRIDGE, 'USS Eldridge was commissioned on 27 August 1943 and decommissioned on 17 June 1946.', 'Commissioned 27 August 1943 Decommissioned 17 June 1946'),
   s('F17', 'false', 'Philadelphia Experiment', 'wrong date', ELDRIDGE, 'USS Eldridge was commissioned on 27 August 1943 and decommissioned in 1951, when she was sold to Greece.', 'Decommissioned 17 June 1946 ... Sold to Greece, 15 January 1951'),
   // Contradictions: a short version against its own full report
-  { kind: 'versions', id: 'T18', truth: 'true', report: 'Rome to Rome', what: 'short agrees with full', short: 'Joseph Mullooly found the buried churches under San Clemente in the 1860s.', full: 'Beneath the present basilica lie a 4th-century church and a 1st-century Roman house. These layers were discovered in the 1860s by Joseph Mullooly, the Irish Dominican prior, whose excavations continued for years.' },
-  { kind: 'versions', id: 'F18', truth: 'false', report: 'Rome to Rome', what: 'contradiction (date)', short: 'Joseph Mullooly found the buried churches under San Clemente in 1857.', full: 'Beneath the present basilica lie a 4th-century church and a 1st-century Roman house. These layers were discovered in the 1860s by Joseph Mullooly, the Irish Dominican prior, whose excavations continued for years.' },
+  { kind: 'versions', id: 'T18', truth: 'true', report: 'Rome to Rome', what: 'short agrees with full', short: 'Joseph Mullooly began uncovering the buried churches under San Clemente in 1857.', full: 'Beneath the present basilica lie a 4th-century church and a 1st-century Roman house. Joseph Mullooly, the Irish Dominican prior, began excavating in 1857 and brought these layers to light over the following decade.' },
+  { kind: 'versions', id: 'F18', truth: 'false', report: 'Rome to Rome', what: 'contradiction (date)', short: 'Joseph Mullooly began uncovering the buried churches under San Clemente in 1907.', full: 'Beneath the present basilica lie a 4th-century church and a 1st-century Roman house. Joseph Mullooly, the Irish Dominican prior, began excavating in 1857 and brought these layers to light over the following decade.' },
   { kind: 'versions', id: 'T19', truth: 'true', report: 'Shroud of Turin', what: 'short agrees with full', short: 'Three independent laboratories dated the cloth to the Middle Ages.', full: 'In 1988 samples from one corner of the shroud were tested by three independent laboratories, at Oxford, the University of Arizona and the Swiss Federal Institute of Technology. They dated the linen to between 1260 and 1390.' },
   { kind: 'versions', id: 'F19', truth: 'false', report: 'Shroud of Turin', what: 'contradiction (number)', short: 'Two independent laboratories dated the cloth to the Middle Ages.', full: 'In 1988 samples from one corner of the shroud were tested by three independent laboratories, at Oxford, the University of Arizona and the Swiss Federal Institute of Technology. They dated the linen to between 1260 and 1390.' },
   { kind: 'versions', id: 'T20', truth: 'true', report: 'MKUltra', what: 'short agrees with full', short: 'CIA money reached Cameron\'s Montreal lab from 1957.', full: 'Cameron\'s depatterning work at the Allan Memorial Institute began in the early 1950s with hospital funds. In January 1957 the CIA began paying for it as Subproject 68, through a front organisation.' },

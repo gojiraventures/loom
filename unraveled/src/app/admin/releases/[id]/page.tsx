@@ -68,9 +68,9 @@ export default async function ReleasePage({ params }: { params: Promise<{ id: st
     } catch { undo = { possible: true, warnings: ['The older version could not be read to check it. Hiding the section is safer.'] }; }
   }
   const sections = r.live ? [
-    ...[...shownFields(r.live).entries()].map(([path, f]) => ({ path, where: f.where })),
+    ...[...shownFields(r.live).entries()].map(([path, f]) => ({ path, where: f.where, text: f.text })),
     ...(r.live.report.audio_script ? [{ path: 'audio', where: 'Audio overview' }] : []),
-    ...r.live.cards.map((x) => ({ path: `card:${x.kind}:${x.slug}`, where: `Card: ${x.name}` })),
+    ...r.live.cards.map((x) => ({ path: `card:${x.kind}:${x.slug}`, where: `Card: ${x.name}`, text: (x.context || x.bio || '').trim() || undefined })),
   ] : [];
   const base = r.slug ? `/topics/${r.slug}?candidate=${c.id}` : null;
 
@@ -173,7 +173,7 @@ export default async function ReleasePage({ params }: { params: Promise<{ id: st
         <section className="rel-card">
           <h2>Take down (always one step)</h2>
           <p className="rel-small" style={{ margin: '0 0 10px' }}>No gate run needed. Each is logged. Nothing taken down can come back without passing the gate and your approval.</p>
-          <TakeDown dossierId={c.dossier_id} sections={sections} undo={undo} />
+          <TakeDown dossierId={c.dossier_id} slug={r.slug ?? null} sections={sections} undo={undo} />
         </section>
       )}
     </main>

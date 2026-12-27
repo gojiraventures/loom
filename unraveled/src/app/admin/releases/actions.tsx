@@ -7,6 +7,7 @@
  * on a live page; the site's server cannot approve anything.
  */
 import { useState } from 'react';
+import { verifyHidden, verifyTakenDown } from '@/lib/gate/live-check';
 import { useRouter } from 'next/navigation';
 import { createBrowserSupabaseClient } from '@/lib/supabase';
 
@@ -29,13 +30,21 @@ function useDecision() {
   const [askCode, setAskCode] = useState<null | (() => Promise<void>)>(null);
   const [code, setCode] = useState('');
 
-  async function run(fn: (sb: SB) => PromiseLike<{ error: { message: string } | null }>, doneText: string, twoStep: boolean) {
+  /** `verify`: after success, checks the live page; a returned message is shown as an error (Mike, 27 Dec). */
+  async function run(fn: (sb: SB) => PromiseLike<{ error: { message: string } | null }>, doneText: string, twoStep: boolean, verify?: () => Promise<string | null>) {
     setError(null); setDone(null);
     const go = async () => {
       setBusy(true);
       const { error } = await fn(sb);
+      if (error) { setBusy(false); setError(error.message); return; }
+      if (verify) {
+        setDone(`${doneText} Checking the live page…`);
+        const problem = await verify().catch((e: Error) => `Could not check the live page: ${e.message}. Check it yourself.`);
+        setBusy(false);
+        if (problem) { setDone(null); setError(problem); router.refresh(); return; }
+        setDone(`${doneText} Confirmed on the live page.`); router.refresh(); return;
+      }
       setBusy(false);
-      if (error) { setError(error.message); return; }
       setDone(doneText); router.refresh();
     };
     if (twoStep) {
@@ -120,8 +129,8 @@ export function BatchApprove({ items }: { items: { id: string; title: string }[]
   );
 }
 
-export function TakeDown({ dossierId, sections, undo }: {
-  dossierId: string; sections: { path: string; where: string }[];
+export function TakeDown({ dossierId, slug, sections, undo }: {
+  dossierId: string; slug: string | null; sections: { path: string; where: string; text?: string }[];
   undo: { possible: boolean; warnings: string[] };
 }) {
   const d = useDecision();
@@ -135,7 +144,8 @@ export function TakeDown({ dossierId, sections, undo }: {
       </label>
       <div className="rel-btns">
         <button className="rel-danger" disabled={d.busy || !reason.trim()}
-          onClick={() => d.run((sb) => sb.rpc('take_down_report', { dossier: dossierId, reason }), 'Report taken down. It cannot come back without the gate and your approval.', false)}>
+          onClick={() => d.run((sb) => sb.rpc('take_down_report', { dossier: dossierId, reason }), 'Report taken down. It cannot come back without the gate and your approval.', false,
+            slug ? () => verifyTakenDown(slug) : undefined)}>
           Hide this report
         </button>
       </div>
@@ -144,7 +154,11 @@ export function TakeDown({ dossierId, sections, undo }: {
           {sections.map((s) => <option key={s.path} value={s.path}>{s.where}</option>)}
         </select>
         <button className="rel-danger" disabled={d.busy || !reason.trim() || !path}
-          onClick={() => d.run((sb) => sb.rpc('hide_section', { dossier: dossierId, path, reason }), 'Section hidden.', false)}>
+          onClick={() => {
+            const text = sections.find((x) => x.path === path)?.text;
+            d.run((sb) => sb.rpc('hide_section', { dossier: dossierId, path, reason }), 'Section hidden.', false,
+              slug && text ? () => verifyHidden(slug, text) : undefined);
+          }}>
           Hide this section
         </button>
       </div>

@@ -615,7 +615,7 @@ export default async function TopicPage({
                       {String(i + 1).padStart(2, '0')}
                     </span>
                     <div className="flex-1">
-                      <h3 className="font-serif text-lg sm:text-xl mb-2.5">{layer.title}</h3>
+                      {layer.title?.trim() && <h3 className="font-serif text-lg sm:text-xl mb-2.5">{layer.title}</h3>}
                       <p className="text-sm text-text-secondary leading-[1.8] mb-3">
                         <CitedText text={layer.content} />
                       </p>
@@ -671,7 +671,7 @@ export default async function TopicPage({
 
       {/* ── Executive Summary — only when a separate brief exists; otherwise the
            brief above already showed it (24 Dec: Tartaria showed it twice) ── */}
-      {showResearchSummary && (
+      {showResearchSummary && output.executive_summary?.trim() && (
       <section id="research-summary" className="border-b border-border">
         <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
           <h2 className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary font-normal mb-6">
@@ -715,7 +715,8 @@ export default async function TopicPage({
         </figure>
       )}
 
-      {/* ── Advocate vs Skeptic ──────────────────────────────────────────── */}
+      {/* ── Advocate vs Skeptic (a hidden case leaves no empty column) ───── */}
+      {(output.advocate_case?.trim() || output.skeptic_case?.trim()) && (
       <section id="the-debate" className="border-b border-border">
         <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
           <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
@@ -727,7 +728,8 @@ export default async function TopicPage({
               {output.debate_note}
             </p>
           )}
-          <div className="grid sm:grid-cols-2 gap-px border border-border">
+          <div className={`grid ${output.advocate_case?.trim() && output.skeptic_case?.trim() ? 'sm:grid-cols-2' : ''} gap-px border border-border`}>
+            {output.advocate_case?.trim() && (
             <div className="p-6 bg-ground-light/20">
               <div className="flex items-center gap-2 mb-4">
                 <div className="w-1.5 h-1.5 rounded-full bg-teal" />
@@ -741,7 +743,9 @@ export default async function TopicPage({
                 ))}
               </div>
             </div>
-            <div className="p-6 bg-ground-light/20 border-t sm:border-t-0 sm:border-l border-border">
+            )}
+            {output.skeptic_case?.trim() && (
+            <div className={`p-6 bg-ground-light/20 ${output.advocate_case?.trim() ? 'border-t sm:border-t-0 sm:border-l border-border' : ''}`}>
               <div className="flex items-center gap-2 mb-4">
                 <div className="w-1.5 h-1.5 rounded-full bg-gold" />
                 <span className="font-mono text-[10px] tracking-[0.2em] uppercase text-gold">The Skeptic</span>
@@ -754,9 +758,11 @@ export default async function TopicPage({
                 ))}
               </div>
             </div>
+            )}
           </div>
         </div>
       </section>
+      )}
 
       {/* ── Where It Stands — neutral post-debate standings, NO winner ────── */}
       {output.where_it_stands && (
