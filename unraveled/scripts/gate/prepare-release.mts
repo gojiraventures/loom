@@ -13,7 +13,7 @@
  * --code-only runs the code checks and the removed-claims check only (no source fetching); for test
  * copies. Production releases always run the full gate.
  *
- * change.json: [{ "slug": "...", "add_hides": [Hide], "add_edits": [Edit], "add_hide_entities": [slug], "add_hide_audio": true, "card_edits": [{kind, slug, bio?, context?}], "note": "..." }]
+ * change.json: [{ "slug": "...", "remove_hides": [{ "path": "..." }], "add_hides": [Hide], "add_edits": [Edit], "add_hide_entities": [slug], "add_hide_audio": true, "card_edits": [{kind, slug, bio?, context?}], "note": "..." }]
  */
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
@@ -22,7 +22,7 @@ import { askOpenAI, CHECKER_MODEL } from '../../src/lib/gate/checker';
 import { FALSE_OR_CONTRADICTORY, gateCandidate, type Version } from '../../src/lib/gate/release';
 import { cachedFetcher } from '../../src/lib/gate/source-text';
 
-interface Change { removal_reasons?: Record<string, string>; slug: string; add_hides?: unknown[]; add_edits?: unknown[]; add_hide_entities?: string[]; add_hide_audio?: boolean; card_edits?: unknown[]; note?: string }
+interface Change { removal_reasons?: Record<string, string>; remove_hides?: { path: string }[]; slug: string; add_hides?: unknown[]; add_edits?: unknown[]; add_hide_entities?: string[]; add_hide_audio?: boolean; card_edits?: unknown[]; note?: string }
 const [file] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--batch');
 const batch = process.argv.includes('--batch') ? process.argv[process.argv.indexOf('--batch') + 1] : null;
 if (!file) { console.error('usage: prepare-release.mts <change.json> [--batch label]'); process.exit(2); }
@@ -44,7 +44,16 @@ for (const ch of changes) {
   const { data: live, error: le } = await db.rpc('live_version', { dossier: d.id });
   if (le || !live) throw new Error(`live_version failed: ${le?.message}`);
   const base = (live.plan ?? { hides: [], edits: [], hide_entities: [], hide_audio: false }) as { hides: unknown[]; edits: unknown[]; hide_entities: string[]; hide_audio: boolean };
-  const plan = { ...base, hides: [...(base.hides ?? []), ...(ch.add_hides ?? [])], edits: [...(base.edits ?? []), ...(ch.add_edits ?? [])],
+  // A take-down hide lifted because this release replaces the hidden text with a corrected, gated
+  // version (Mike, 27 Dec). Refuses when the hide is not there, so it can never silently do nothing.
+  let baseHides = (base.hides ?? []) as { kind?: string; path?: string }[];
+  for (const r of ch.remove_hides ?? []) {
+    if (!baseHides.some((h) => h.kind === 'field' && h.path === r.path)) throw new Error(`remove_hides: no field hide on ${r.path} in the live plan`);
+    if (!(ch.add_edits ?? []).some((e) => (e as { path?: string }).path === r.path)) throw new Error(`remove_hides: ${r.path} is lifted but nothing replaces its text`);
+    baseHides = baseHides.filter((h) => !(h.kind === 'field' && h.path === r.path));
+    console.log(`  lifting the hide on ${r.path}: this release replaces its text`);
+  }
+  const plan = { ...base, hides: [...baseHides, ...(ch.add_hides ?? [])], edits: [...(base.edits ?? []), ...(ch.add_edits ?? [])],
     hide_entities: [...new Set([...(base.hide_entities ?? []), ...(ch.add_hide_entities ?? [])])], hide_audio: base.hide_audio || ch.add_hide_audio === true };
   const { data: cand, error: ce } = await db.from('release_candidates')
     .insert({ dossier_id: d.id, is_new_report: !d.published, plan, card_edits: ch.card_edits ?? [], note: ch.note ?? null, batch })
