@@ -29,7 +29,23 @@ const PLANTS: [string, string, string, string, string][] = [
   ['wrong name after a mid-sentence citation', 'advocate_case', 'tâmtum,[19] and Thorkild Jacobsen and Walter Burkert argue', 'tâmtum,[19] and Samuel Noah Kramer proved', 'Kramer'],
   ['wrong meaning between two citations', 'skeptic_case', 'Lotan,[21] and the Hebrew tehom, meaning the deep,', 'Lotan,[21] and the Hebrew tehom, meaning the sky,', 'the sky'],
   ['wrong root after a mid-sentence citation', 'jaw_drop_layers.1.content', "Lotan;[21] what the name originally meant is debated, though it has been linked to a Hebrew root meaning 'to twine'", "Lotan;[21] what the name originally meant is debated, though it has been linked to a Hebrew root meaning 'to burn'", 'to burn'],
+  // Mike, 27 Dec: every kind of sentence, to find the remaining holes together.
+  ['citation at the start of a sentence', '@origin_context', 'Similar stories surfaced from China', '[22] Von Koenigswald found the first Gigantopithecus tooth in a Beijing museum in 1952. Similar stories surfaced from China', 'Beijing'],
+  ['citation range', 'skeptic_case', 'in origin.[20]', 'in origin.[20] The Baal Cycle describes Lotan as a seven-headed eagle.[19–21]', 'eagle'],
+  ['three citations, false middle part', 'advocate_case', "Gunkel held that the Old Testament's dragon and sea mythology was Babylonian in origin, while John Day argues it is Canaanite.[20]", "Gunkel held that the Old Testament's dragon and sea mythology was Babylonian in origin,[20] the Tehom article says Tiamat was worshipped in Jerusalem,[19] while John Day argues it is Canaanite.[20]", 'Jerusalem'],
+  ['heading contradicting its text', 'jaw_drop_layers.1.title', 'Leviathan and Lotan, the Older Ugaritic Sea Serpent', 'Leviathan Comes from the Babylonian Tiamat, Not Lotan', 'Not Lotan'],
+  ['heading overstated', 'jaw_drop_layers.0.title', "Genesis's 'Deep' and the Chaos Dragon Tiamat: A Shared Root, a Disputed Echo", 'Genesis Copies the Tiamat Story Word for Word', 'Word for Word'],
+  ['pull quote overstated', 'jaw_drop_layers.1.evidence_hook', 'what the name originally meant is debated.', "scholars have proven the name means 'the coiled one'.", 'proven'],
+  ['intro, wrong year', '@overview_summary', 'until 2006', 'until 1906', '1906'],
 ];
+// Fields the release does not touch: new edits on live text (from must be in the live field).
+const NEW_EDITS: [string, string, string, string, string][] = [
+  ['cited list item', 'where_it_stands.agreed.1', 'The Chaoskampf pattern is documented in Near Eastern and Mediterranean mythology.', 'The Chaoskampf pattern is first attested in Egyptian pyramid texts.[20]', 'pyramid texts'],
+  ['uncited list item contradicting the page', 'key_findings.5.finding', 'composed in the late second millennium BCE', 'composed in the first century CE', 'first century CE'],
+  ['quick brief', '@quick_brief', 'The lóng brings rain, confers imperial legitimacy, and is revered.', 'The lóng brings drought, confers imperial legitimacy, and is feared.', 'drought'],
+  ['dinosaur bones for millennia', 'key_findings.4.finding', 'Fossil teeth and bones sold in Chinese apothecaries for centuries', 'Dinosaur bones sold in Chinese apothecaries for millennia', 'millennia'],
+];
+const CARD: [string, string, string, string, string] = ['card', 'albert-carl-koch', 'presenting it publicly as a biblical sea serpent or dragon', 'and paleontologists confirmed it was a real sea serpent', 'real sea serpent'];
 const CONTRADICTION = ['pull quote contradicting the page', 'jaw_drop_layers.4.evidence_hook',
   "The 'dragon bones' sold by Chinese apothecaries were not fossils at all but the bones of recently slaughtered cattle.", 'cattle'] as const;
 
@@ -53,21 +69,29 @@ if (!d) throw new Error(`no report ${ch.slug}`);
 const { data: live, error } = await db.rpc('live_version', { dossier: d.id });
 if (error || !live) throw new Error(`live_version failed: ${error?.message}`);
 const base = (live.plan ?? { hides: [], edits: [], hide_entities: [], hide_audio: false }) as { hides: unknown[]; edits: unknown[]; hide_entities: string[]; hide_audio: boolean };
+for (const [what, path, from, to] of NEW_EDITS) edits.push({ kind: 'text', path, from, to } as Edit & { from: string });
 const plan = { ...base, edits: [...(base.edits ?? []), ...edits], hide_audio: base.hide_audio || ch.add_hide_audio === true };
+const cards = structuredClone(live.cards ?? []) as { slug: string; bio?: string | null; context?: string | null }[];
+const card = cards.find((c) => c.slug === CARD[1]);
+if (!card) throw new Error('no card to plant in');
+const field = card.context?.includes(CARD[2]) ? 'context' : card.bio?.includes(CARD[2]) ? 'bio' : null;
+if (!field) throw new Error(`cannot plant card: "${CARD[2]}" not in the card`);
+card[field] = card[field]!.replace(CARD[2], CARD[3]);
 const { data: removedRows } = await db.from('removed_claims').select('claim').order('id');
 
 const res = await gateCandidate(
-  { report: live.report as Version['report'], plan, cards: live.cards as Version['cards'], isNewReport: false },
+  { report: live.report as Version['report'], plan, cards: cards as Version['cards'], isNewReport: false },
   { report: live.report, plan: live.plan, cards: live.cards },
   { ask: answerStore('.gate/answers', CHECKER_MODEL, { live: askOpenAI }).ask, askFresh: askOpenAI, refetch: cachedFetcher('.gate/cache', 0),
     removed: (removedRows ?? []).map((r) => r.claim as string), fetchSource: cachedFetcher('.gate/cache'), concurrency: 6, removalReasons: ch.removal_reasons });
 
 const text = (i: { where: string; reason: string; excerpt?: string | null }) => `${i.where} ${i.reason} ${i.excerpt ?? ''}`;
-const rows = [...PLANTS.map(([what, , , , needle]) => [what, needle] as const), [CONTRADICTION[0], CONTRADICTION[3]] as const]
+const ALL = [...PLANTS, ...NEW_EDITS, CARD].map(([what, , , , needle]) => [what, needle] as const).concat([[CONTRADICTION[0], CONTRADICTION[3]] as const]);
+const rows = ALL
   .map(([what, needle]) => ({ what, caught: res.newFailures.filter((i) => text(i).includes(needle)).map((i) => `${i.check}: ${i.reason.slice(0, 220)}`) }));
 console.log(`verdict ${res.verdict} (must be fail); new ${res.newFailures.length}, fixed ${res.fixed.length}, still open ${res.stillOpen.length}, sign-offs ${res.softFails.length}`);
 // A plant found only among the old problems is the bug this test guards against: it must never happen.
-const filedOld = [...PLANTS.map(([what, , , , needle]) => [what, needle] as const), [CONTRADICTION[0], CONTRADICTION[3]] as const]
+const filedOld = ALL
   .filter(([, needle]) => res.stillOpen.some((i) => text(i).includes(needle)) && !res.newFailures.some((i) => text(i).includes(needle)));
 console.log(`plants caught as new problems: ${rows.filter((r) => r.caught.length).length}/${rows.length}; filed as old: ${filedOld.length}`);
 for (const [what] of filedOld) console.log(`FILED AS OLD ${what}`);

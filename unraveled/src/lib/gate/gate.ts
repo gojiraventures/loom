@@ -96,6 +96,27 @@ export function citedPart(sentence: string, n: number): string | null {
   const part = i === groups.length - 1 ? `${groups[i].text} ${tailText}`.trim() : groups[i].text;
   return part.replace(/^[,;:]\s*/, '').replace(/\s+([.,;:!?])/g, '$1').trim() || null;
 }
+/**
+ * Every cited part of a sentence with its own sources (Mike, 27 Dec). A sentence with one group of
+ * citations is one part (the whole sentence). With several, each part runs up to its citation and the
+ * last part takes the text after it, so text after a repeated citation is its own part too.
+ */
+export function citedParts(sentence: string): { nums: number[]; text: string | null }[] {
+  const groups: { nums: number[]; text: string }[] = [];
+  let last = 0;
+  for (const m of sentence.matchAll(/\s*\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g)) {
+    const seg = sentence.slice(last, m.index).trim();
+    last = (m.index ?? 0) + m[0].length;
+    const nums = citations(m[0]);
+    if (seg || !groups.length) groups.push({ nums, text: seg }); else groups[groups.length - 1].nums.push(...nums);
+  }
+  if (groups.length < 2) return [{ nums: [...new Set(citations(sentence))], text: null }];
+  const tail = sentence.slice(last).trim();
+  return groups.map((g, i) => {
+    const t = i === groups.length - 1 && /[a-z0-9]/i.test(tail) ? `${g.text} ${tail}` : g.text;
+    return { nums: [...new Set(g.nums)], text: t.replace(/^[,;:]\s*/, '').replace(/\s+([.,;:!?])/g, '$1').trim() || null };
+  });
+}
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
 
 export function contentHash(r: ReportRow): string {
@@ -124,14 +145,16 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   });
 
   // ── Cited claims, grouped by source ───────────────────────────────────────
-  interface Claim { id: string; field: Field; sentence: string; nums: number[] }
+  // One claim per cited part of a sentence: each part must be supported by one of its own sources.
+  interface Claim { id: string; field: Field; sentence: string; part: string | null; nums: number[] }
   const claims: Claim[] = [];
   for (const f of fields.filter((f) => ['body', 'culture', 'list_item'].includes(f.role))) {
-    sentences(f.text).forEach((s, i) => {
-      const nums = [...new Set(citations(s))].filter((n) => n >= 1 && n <= sources.length);
-      if (nums.length) claims.push({ id: `${claims.length + 1}`, field: f, sentence: s, nums });
-      void i;
-    });
+    for (const s of sentences(f.text)) {
+      for (const p of citedParts(s)) {
+        const nums = p.nums.filter((n) => n >= 1 && n <= sources.length);
+        if (nums.length) claims.push({ id: `${claims.length + 1}`, field: f, sentence: s, part: p.text, nums });
+      }
+    }
   }
   const verdicts = new Map<string, { n: number; verdict: 'supported' | 'not_supported' | 'unsure'; reason: string }[]>();
   const tasks: (() => Promise<void>)[] = [];
@@ -150,7 +173,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     for (const batch of batchesOf(mine, 6, (c) => c.field.path, deps.isolate)) {
       tasks.push(async () => {
         const inputs: ClaimInput[] = batch.map((c) => {
-          const part = citedPart(c.sentence, n);
+          const part = c.part;
           return { id: c.id, claim: stripMarkers(c.sentence), part, passages: selectPassages(text, part ?? stripMarkers(c.sentence)).map((p) => p.text) };
         });
         try {
@@ -286,7 +309,8 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     const good = vs.filter((v) => v.verdict === 'supported' && !wrongSource.has(v.n));
     if (good.length) continue;
     const no = vs.filter((v) => v.verdict === 'not_supported');
-    if (no.length) blockers.push({ check: 'unsupported_claim', path: c.field.path, where: c.field.where, reason: no.map((v) => `Source [${v.n}]: ${v.reason}`).join(' '), excerpt: clip(stripMarkers(c.sentence)) });
+    const partNote = c.part ? `The part "${clip(c.part, 160)}": ` : '';
+    if (no.length) blockers.push({ check: 'unsupported_claim', path: c.field.path, where: c.field.where, reason: partNote + no.map((v) => `Source [${v.n}]: ${v.reason}`).join(' '), excerpt: clip(stripMarkers(c.sentence)) });
     else couldNot(c.field.path, c.field.where, vs.map((v) => (v.reason.startsWith('source') || v.reason.startsWith('checking') ? v.reason : `source [${v.n}]: ${v.reason}`)).join('; ') || 'no cited source could be checked', stripMarkers(c.sentence));
   }
 

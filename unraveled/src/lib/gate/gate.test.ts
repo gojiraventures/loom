@@ -377,3 +377,36 @@ describe('fix list (25 Dec): a recorded repair that was never made blocks the re
     expect(none.pass).toBe(true);
   });
 });
+
+describe('every cited part of a sentence must be supported by one of its own sources (Mike, 27 Dec)', () => {
+  // The checker supports any part except the false one, which mentions a Nobel Prize.
+  const partChecker = () => scripted({ support: (user) => ({ identity: 'match', claims: user.split('--- claim ').slice(1).map((b) => {
+    const id = b.match(/^(\d+):/)![1];
+    const part = (b.match(/PART CITED TO THIS SOURCE: (.*)/) ?? b.match(/^\d+: (.*)/))![1];
+    return /Nobel/.test(part) ? { id, verdict: 'not_supported', reason: 'not in the source' } : { id, verdict: 'supported', quote: 'Funding for Subproject 68 at the Allan Memorial Institute began in 1957' };
+  }) }) });
+  const unsupported = async (r: ReportRow) => (await run(r, partChecker())).blockers.filter((b) => b.check === 'unsupported_claim');
+
+  it('text after a repeated citation of the same source is checked', async () => {
+    const r = report();
+    r.synthesized_output.skeptic_case = 'Cameron published psychic driving in 1956,[1] and he later won a Nobel Prize.[1]';
+    const u = await unsupported(r);
+    expect(u).toHaveLength(1);
+    expect(u[0].reason).toMatch(/Nobel/);
+  });
+
+  it('a part cited to another source does not pass because the first part is supported', async () => {
+    const r = report();
+    r.synthesized_output.sources = [...r.synthesized_output.sources!, { ...r.synthesized_output.sources![0], title: 'MKUltra Subproject 68 records', year: 1978 } as never];
+    r.synthesized_output.skeptic_case = 'Funding began in 1957,[1] and Cameron won a Nobel Prize.[2]';
+    const u = await unsupported(r);
+    expect(u).toHaveLength(1);
+    expect(u[0].reason).toMatch(/Nobel/);
+  });
+
+  it('a sentence whose parts are all supported still passes', async () => {
+    const r = report();
+    r.synthesized_output.skeptic_case = 'Cameron published psychic driving in 1956,[1] and funding began in 1957.[1]';
+    expect(await unsupported(r)).toEqual([]);
+  });
+});
