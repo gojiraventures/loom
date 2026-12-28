@@ -1,0 +1,984 @@
+{
+ "_about": "Known dangers list (R21 build 1, R22 review). One safety box per page: the disclaimer once at the top, then one short part per matched subject. Names match in any context; context_names match only when checker A says the page uses them in the sense of context_question (if unsure, they match). Notes are never weaker than their sources and never claim more. A line with no sources is advice, not a fact. Funding and conflicts are recorded where a source states them; they never remove or soften a warning.",
+ "entries": [
+  {
+   "id": "ayahuasca",
+   "subject": "Ayahuasca",
+   "names": [
+    "ayahuasca",
+    "ayahuasquero",
+    "yagé",
+    "yage",
+    "hoasca",
+    "Banisteriopsis caapi",
+    "caapi vine"
+   ],
+   "danger": "Ayahuasca blocks the enzyme MAO, so mixing it with common antidepressants and some other medicines can cause serotonin syndrome, which can be life-threatening. Deaths have been reported after ceremonies.",
+   "at_risk": "Anyone taking antidepressants (SSRIs, SNRIs, tricyclics, MAOIs) or other serotonergic medicines or drugs; people with heart problems, seizures, or a personal or family history of psychosis or bipolar disorder; pregnant people.",
+   "what_to_do": "Talk to a doctor or pharmacist first. Do not stop a prescribed medicine on your own. If someone becomes seriously unwell, call emergency services.",
+   "released": "Mike's released wording on psychedelic-medicine-shaman-pharmacology-history (27 Dec), word for word; the disclaimer now opens the one box, and his released line “Don’t stop a prescribed medicine on your own.” is added (R22 edit 1).",
+   "note": [
+    {
+     "text": "Ayahuasca can be life-threatening if mixed with common antidepressants. Talk to your doctor first.",
+     "sources": [
+      "ay2",
+      "ay3"
+     ],
+     "short": true
+    },
+    {
+     "text": "Ayahuasca can interact with common antidepressants and some other medicines and cause serotonin syndrome, which can be life-threatening. The reason is understood: chemicals in the ayahuasca vine block an enzyme called MAO, and that is what makes mixing it with antidepressants dangerous.",
+     "sources": [
+      "ay2",
+      "ay3",
+      "ay5"
+     ],
+     "covered_by": 0
+    },
+    {
+     "text": "Deaths have been reported after ayahuasca ceremonies, but their circumstances are generally unclear; some may be linked to brews with extra, more toxic plants, or to people not being checked for drug interactions.",
+     "sources": [
+      "ay6",
+      "ay4"
+     ],
+     "short": true
+    },
+    {
+     "text": "Don’t stop a prescribed medicine on your own.",
+     "sources": []
+    }
+   ],
+   "sources": [
+    {
+     "id": "ay1",
+     "title": "Malcolm and Lee, “Ayahuasca: An ancient sacrament for treatment of contemporary psychiatric illness?”, Mental Health Clinician (2017)",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6007657/",
+     "grade": 1,
+     "passage": "Due to its MAOI properties, there are serious drug interactions that may be of concern among patients who participate in ayahuasca use.",
+     "funding": "Conflicts stated in the paper: Malcolm has no relevant conflicts of interest or financial relationships; Lee is a consultant for Otsuka America Pharmaceutical, Inc."
+    },
+    {
+     "id": "ay2",
+     "title": "Malcolm and Lee (2017), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6007657/",
+     "grade": 1,
+     "passage": "Ayahuasca has previously been recognized to have interaction potential with selective serotonin reuptake inhibitors.",
+     "funding": "Conflicts stated in the paper: Malcolm has no relevant conflicts of interest or financial relationships; Lee is a consultant for Otsuka America Pharmaceutical, Inc."
+    },
+    {
+     "id": "ay3",
+     "title": "UCSF Translational Psychedelic Research Program, “Medical Contraindications to ‘Classic’ Psychedelic Use” (2022)",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "Because psychedelics work by activating Serotonin receptors in the brain, they can lead to a life threatening condition called Serotonin Syndrome if used in conjunction with other medications or substances that also increase Serotonin levels in the brain."
+    },
+    {
+     "id": "ay4",
+     "title": "Malcolm and Lee (2017), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6007657/",
+     "grade": 1,
+     "passage": "Circumstances around deaths are generally unclear and may be related to shamans adding additional plants with increased toxicity to brews or inappropriately screening patients for drug interactions.",
+     "funding": "Conflicts stated in the paper: Malcolm has no relevant conflicts of interest or financial relationships; Lee is a consultant for Otsuka America Pharmaceutical, Inc."
+    },
+    {
+     "id": "ay5",
+     "title": "Malcolm and Lee (2017), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6007657/",
+     "grade": 1,
+     "passage": "Due to MAO inhibition by harmala alkaloids, ayahuasca carries a higher risk of drug interactions than other psychedelics.",
+     "funding": "Conflicts stated in the paper: Malcolm has no relevant conflicts of interest or financial relationships; Lee is a consultant for Otsuka America Pharmaceutical, Inc."
+    },
+    {
+     "id": "ay6",
+     "title": "Malcolm and Lee (2017), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6007657/",
+     "grade": 1,
+     "passage": "There have been several reports of death, including an alleged homicide during an ayahuasca ceremony.",
+     "funding": "Conflicts stated in the paper: Malcolm has no relevant conflicts of interest or financial relationships; Lee is a consultant for Otsuka America Pharmaceutical, Inc."
+    }
+   ],
+   "reviewed": true,
+   "review": "R22: approved once the conflict record was fixed."
+  },
+  {
+   "id": "psilocybin-lsd",
+   "subject": "Psilocybin and LSD",
+   "names": [
+    "psilocybin",
+    "magic mushrooms",
+    "psilocybin mushrooms",
+    "LSD",
+    "lysergic acid diethylamide"
+   ],
+   "danger": "They raise blood pressure and heart rate, can cause anxiety, paranoia and lasting psychosis, and should not be mixed with SSRI or MAOI antidepressants (serotonin syndrome is rare but can be life-threatening). Poisonous mushrooms can be mistaken for psilocybin mushrooms.",
+   "at_risk": "People with psychotic conditions such as schizophrenia or severe bipolar disorder, or a family history of them; people with heart disease, uncontrolled blood pressure or seizures; pregnant people; people on SSRI or MAOI antidepressants.",
+   "what_to_do": "Talk to a doctor first, especially if you take any medication. Illegally made drugs may contain fentanyl or other dangerous substances.",
+   "note": [
+    {
+     "text": "Psilocybin and LSD can raise blood pressure and heart rate, and they are not safe for people with psychotic conditions like schizophrenia or severe bipolar disorder.",
+     "sources": [
+      "ps1",
+      "ps2",
+      "ps5",
+      "ps6",
+      "ps7"
+     ],
+     "short": true
+    },
+    {
+     "text": "They should not be mixed with SSRI or MAOI antidepressants. Together they may cause serotonin syndrome, which is rare but can be life-threatening.",
+     "sources": [
+      "ps3",
+      "ps8",
+      "ps9"
+     ],
+     "short": true
+    },
+    {
+     "text": "Do not stop a prescribed medicine on your own.",
+     "sources": []
+    },
+    {
+     "text": "People taking lithium may face a serious seizure risk, based on user reports.",
+     "sources": [
+      "ps11",
+      "ps12"
+     ]
+    },
+    {
+     "text": "Some poisonous mushrooms look like psilocybin mushrooms, and mistaking them can be fatal.",
+     "sources": [
+      "ps10"
+     ],
+     "short": true
+    },
+    {
+     "text": "Illegally made drugs may be contaminated with fentanyl or other dangerous substances.",
+     "sources": [
+      "ps4"
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "id": "ps1",
+     "title": "NCCIH (NIH), “Psilocybin for Mental Health and Addiction: What You Need To Know”",
+     "url": "https://www.nccih.nih.gov/health/psilocybin-for-mental-health-and-addiction-what-you-need-to-know",
+     "grade": 2,
+     "passage": "Adverse effects from psilocybin can include increased blood pressure and heart rate, headache, nausea, dizziness, fatigue, poor sleep, anxiety, paranoia, persistent psychosis, and hallucinations."
+    },
+    {
+     "id": "ps2",
+     "title": "NCCIH (NIH), as above",
+     "url": "https://www.nccih.nih.gov/health/psilocybin-for-mental-health-and-addiction-what-you-need-to-know",
+     "grade": 2,
+     "passage": "Psilocybin is not safe for people with psychotic conditions like schizophrenia, schizoaffective disorder, or severe forms of bipolar disorder and borderline personality disorder."
+    },
+    {
+     "id": "ps4",
+     "title": "NIDA (NIH), “Psychedelic and Dissociative Drugs”",
+     "url": "https://nida.nih.gov/research-topics/psychedelic-dissociative-drugs",
+     "grade": 2,
+     "passage": "However, illicitly manufactured or processed drugs may be contaminated with colorless and odorless fentanyl or other dangerous substances that can cause serious adverse events, including overdose and death."
+    },
+    {
+     "id": "ps5",
+     "title": "UCSF Translational Psychedelic Research Program, “Medical Contraindications to ‘Classic’ Psychedelic Use” (2022)",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "“Classic Psychedelics” include Psilocybin (Magic Mushrooms), LSD (Acid), DMT (Ayahuasca), and Mescaline (Peyote)."
+    },
+    {
+     "id": "ps6",
+     "title": "UCSF (2022), as above",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "The most common medical side effect of classic psychedelics is an elevation in blood pressure and heart rate."
+    },
+    {
+     "id": "ps7",
+     "title": "UCSF (2022), as above",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "While this side effect is very rare in the general population, it can be incredibly dangerous for people who have a personal or family history of primary psychotic or affective disorders like Schizophrenia, Schizoaffective disorder, or Bipolar 1 disorder."
+    },
+    {
+     "id": "ps3",
+     "title": "UCSF (2022), as above",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "As a result, they are contraindicated in people using medications like SSRI or MAO-I antidepressants who are not able to be weaned off of these medications before treatment"
+    },
+    {
+     "id": "ps8",
+     "title": "NIDA (NIH), “Psychedelic and Dissociative Drugs”",
+     "url": "https://nida.nih.gov/research-topics/psychedelic-dissociative-drugs",
+     "grade": 2,
+     "passage": "Though more study in this area is needed and reported cases are exceedingly rare, some researchers suspect psychedelic drugs may interact with other drugs or medications a person has taken, including prescription medicines that also increase levels of the hormone serotonin in the brain."
+    },
+    {
+     "id": "ps9",
+     "title": "NIDA (NIH), as above",
+     "url": "https://nida.nih.gov/research-topics/psychedelic-dissociative-drugs",
+     "grade": 2,
+     "passage": "Symptoms are typically mild but can be life-threatening in rare cases."
+    },
+    {
+     "id": "ps10",
+     "title": "NCCIH (NIH), as above",
+     "url": "https://www.nccih.nih.gov/health/psilocybin-for-mental-health-and-addiction-what-you-need-to-know",
+     "grade": 2,
+     "passage": "Also, some poisonous mushrooms look like psilocybin-containing mushrooms; confusing them could lead to fatal poisoning."
+    },
+    {
+     "id": "ps11",
+     "title": "Nayak et al., “Classic Psychedelic Coadministration with Lithium, but Not Lamotrigine, is Associated with Seizures: An Analysis of Online Psychedelic Experience Reports”, Pharmacopsychiatry (2021). Abstract only, via Europe PMC",
+     "url": "https://europepmc.org/article/MED/34348413",
+     "via": "europepmc-abstract",
+     "pmid": "34348413",
+     "grade": 1,
+     "passage": "Strikingly, 47% of 62 lithium plus psychedelic reports involved seizures",
+     "funding": "Abstract only: funding and conflicts are not in the abstract."
+    },
+    {
+     "id": "ps12",
+     "title": "Nayak et al. (2021), as above. Abstract only, via Europe PMC",
+     "url": "https://europepmc.org/article/MED/34348413",
+     "via": "europepmc-abstract",
+     "pmid": "34348413",
+     "grade": 1,
+     "passage": "we provisionally conclude that psychedelic use may pose a significant seizure risk for patients on lithium",
+     "funding": "As above."
+    }
+   ],
+   "reviewed": true,
+   "review": "R22: approved with edits 1 and 2. R23: lithium line added from the Europe PMC abstract (abstract only)."
+  },
+  {
+   "id": "dmt",
+   "subject": "DMT",
+   "names": [
+    "DMT",
+    "dimethyltryptamine",
+    "N,N-dimethyltryptamine"
+   ],
+   "danger": "As a classic psychedelic it raises blood pressure and heart rate; it should not be mixed with SSRI or MAOI antidepressants (serotonin syndrome is rare but can be life-threatening).",
+   "at_risk": "People on SSRI or MAOI antidepressants; people with severe heart disease, uncontrolled blood pressure, seizures, or a personal or family history of psychosis or bipolar disorder; pregnant people.",
+   "what_to_do": "Talk to a doctor first, especially if you take any medication.",
+   "note": [
+    {
+     "text": "DMT is a classic psychedelic: these drugs raise blood pressure and heart rate.",
+     "sources": [
+      "dm1",
+      "dm2"
+     ]
+    },
+    {
+     "text": "They should not be mixed with SSRI or MAOI antidepressants. Together they may cause serotonin syndrome, which is rare but can be life-threatening.",
+     "sources": [
+      "dm4",
+      "dm5",
+      "dm6",
+      "dm7"
+     ],
+     "short": true
+    },
+    {
+     "text": "Do not stop a prescribed medicine on your own.",
+     "sources": []
+    },
+    {
+     "text": "Talk to your doctor first.",
+     "sources": []
+    }
+   ],
+   "sources": [
+    {
+     "id": "dm1",
+     "title": "UCSF Translational Psychedelic Research Program, “Medical Contraindications to ‘Classic’ Psychedelic Use” (2022)",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "“Classic Psychedelics” include Psilocybin (Magic Mushrooms), LSD (Acid), DMT (Ayahuasca), and Mescaline (Peyote)."
+    },
+    {
+     "id": "dm2",
+     "title": "UCSF (2022), as above",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "The most common medical side effect of classic psychedelics is an elevation in blood pressure and heart rate."
+    },
+    {
+     "id": "dm4",
+     "title": "UCSF (2022), as above",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "As a result, they are contraindicated in people using medications like SSRI or MAO-I antidepressants who are not able to be weaned off of these medications before treatment"
+    },
+    {
+     "id": "dm5",
+     "title": "NIDA (NIH), as above",
+     "url": "https://nida.nih.gov/research-topics/psychedelic-dissociative-drugs",
+     "grade": 2,
+     "passage": "Includes: psilocybin, LSD, DMT, mescaline, NBOMes"
+    },
+    {
+     "id": "dm6",
+     "title": "NIDA (NIH), “Psychedelic and Dissociative Drugs”",
+     "url": "https://nida.nih.gov/research-topics/psychedelic-dissociative-drugs",
+     "grade": 2,
+     "passage": "Though more study in this area is needed and reported cases are exceedingly rare, some researchers suspect psychedelic drugs may interact with other drugs or medications a person has taken, including prescription medicines that also increase levels of the hormone serotonin in the brain."
+    },
+    {
+     "id": "dm7",
+     "title": "NIDA (NIH), as above",
+     "url": "https://nida.nih.gov/research-topics/psychedelic-dissociative-drugs",
+     "grade": 2,
+     "passage": "Symptoms are typically mild but can be life-threatening in rare cases."
+    }
+   ],
+   "reviewed": true,
+   "review": "R22: approved with edits 1 and 3; 5-MeO-DMT moved to its own entry."
+  },
+  {
+   "id": "peyote-mescaline",
+   "subject": "Peyote and mescaline",
+   "names": [
+    "peyote",
+    "mescaline"
+   ],
+   "danger": "As classic psychedelics they raise blood pressure and heart rate, and are dangerous for people with heart disease, seizures, or a history of psychosis or bipolar disorder.",
+   "at_risk": "Pregnant people; people with epilepsy or severe heart disease; people with a personal or family history of schizophrenia or bipolar I disorder; people on SSRI or MAOI antidepressants.",
+   "what_to_do": "Talk to a doctor first, especially if you take any medication.",
+   "note": [
+    {
+     "text": "Peyote’s mescaline is a classic psychedelic: these drugs raise blood pressure and heart rate, and they are not safe for people who are pregnant, have seizures or serious heart disease, or have a personal or family history of schizophrenia or bipolar disorder.",
+     "sources": [
+      "pe1",
+      "pe4",
+      "pe2",
+      "pe3"
+     ],
+     "short": true
+    },
+    {
+     "text": "They should not be mixed with SSRI or MAOI antidepressants. Together they may cause serotonin syndrome, which is rare but can be life-threatening.",
+     "sources": [
+      "pe5",
+      "pe6",
+      "pe7",
+      "pe8"
+     ],
+     "short": true
+    },
+    {
+     "text": "Do not stop a prescribed medicine on your own.",
+     "sources": []
+    },
+    {
+     "text": "Talk to your doctor first.",
+     "sources": []
+    }
+   ],
+   "sources": [
+    {
+     "id": "pe1",
+     "title": "UCSF Translational Psychedelic Research Program (2022)",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "“Classic Psychedelics” include Psilocybin (Magic Mushrooms), LSD (Acid), DMT (Ayahuasca), and Mescaline (Peyote)."
+    },
+    {
+     "id": "pe2",
+     "title": "UCSF, as above",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "As a result, psychedelics are contraindicated if someone is pregnant, or has a history of epilepsy/other seizure disorder, or severe cardiovascular disease including uncontrolled blood pressure, heart failure, coronary artery disease or previous heart attack or stroke"
+    },
+    {
+     "id": "pe3",
+     "title": "UCSF, as above",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "While this side effect is very rare in the general population, it can be incredibly dangerous for people who have a personal or family history of primary psychotic or affective disorders like Schizophrenia, Schizoaffective disorder, or Bipolar 1 disorder."
+    },
+    {
+     "id": "pe4",
+     "title": "UCSF (2022), as above",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "The most common medical side effect of classic psychedelics is an elevation in blood pressure and heart rate."
+    },
+    {
+     "id": "pe5",
+     "title": "UCSF (2022), as above",
+     "url": "https://psychedelics.ucsf.edu/blog/medical-contraindications-to-classic-psychedelic-use",
+     "grade": 2,
+     "passage": "As a result, they are contraindicated in people using medications like SSRI or MAO-I antidepressants who are not able to be weaned off of these medications before treatment"
+    },
+    {
+     "id": "pe6",
+     "title": "NIDA (NIH), as above",
+     "url": "https://nida.nih.gov/research-topics/psychedelic-dissociative-drugs",
+     "grade": 2,
+     "passage": "Includes: psilocybin, LSD, DMT, mescaline, NBOMes"
+    },
+    {
+     "id": "pe7",
+     "title": "NIDA (NIH), “Psychedelic and Dissociative Drugs”",
+     "url": "https://nida.nih.gov/research-topics/psychedelic-dissociative-drugs",
+     "grade": 2,
+     "passage": "Though more study in this area is needed and reported cases are exceedingly rare, some researchers suspect psychedelic drugs may interact with other drugs or medications a person has taken, including prescription medicines that also increase levels of the hormone serotonin in the brain."
+    },
+    {
+     "id": "pe8",
+     "title": "NIDA (NIH), as above",
+     "url": "https://nida.nih.gov/research-topics/psychedelic-dissociative-drugs",
+     "grade": 2,
+     "passage": "Symptoms are typically mild but can be life-threatening in rare cases."
+    }
+   ],
+   "reviewed": true,
+   "review": "R22: approved with edits 1 and 4."
+  },
+  {
+   "id": "mdma",
+   "subject": "MDMA",
+   "names": [
+    "MDMA",
+    "3,4-methylenedioxymethamphetamine"
+   ],
+   "danger": "It can cause a dangerous rise in body temperature, raises blood pressure, and is riskier with alcohol or SSRIs; pills are often mixed with other drugs.",
+   "at_risk": "People who are very active or in hot places; people taking SSRIs or drinking alcohol; pregnant people.",
+   "what_to_do": "Talk to a doctor first. Illegally made pills may contain other drugs, including fentanyl.",
+   "note": [
+    {
+     "text": "MDMA can cause a dangerously steep rise in body temperature, especially in a warm place or with heavy activity, and it may raise blood pressure.",
+     "sources": [
+      "md1",
+      "md4"
+     ],
+     "short": true
+    },
+    {
+     "text": "Using it with alcohol or SSRI antidepressants may increase the risk of harm.",
+     "sources": [
+      "md2"
+     ]
+    },
+    {
+     "text": "Do not stop a prescribed medicine on your own.",
+     "sources": []
+    },
+    {
+     "text": "Drugs sold as MDMA may contain other drugs, such as methamphetamine, and illegally made opioids like fentanyl are increasingly found in the drug supply.",
+     "sources": [
+      "md5",
+      "md3",
+      "md6"
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "id": "md1",
+     "title": "NIDA (NIH), “MDMA (Ecstasy/Molly)”",
+     "url": "https://nida.nih.gov/research-topics/mdma-ecstasy-molly",
+     "grade": 2,
+     "passage": "People can experience a dangerously steep rise in body temperature, called hyperpyrexia, particularly if they are very physically active or are in a warm environment such as a club."
+    },
+    {
+     "id": "md2",
+     "title": "NIDA (NIH), as above",
+     "url": "https://nida.nih.gov/research-topics/mdma-ecstasy-molly",
+     "grade": 2,
+     "passage": "Using MDMA with other substances such as alcohol or some prescription drugs, including selective serotonin reuptake inhibitors (SSRIs), may increase the risk of negative health effects."
+    },
+    {
+     "id": "md3",
+     "title": "NIDA (NIH), as above",
+     "url": "https://nida.nih.gov/research-topics/mdma-ecstasy-molly",
+     "grade": 2,
+     "passage": "These hidden ingredients have included ketamine , amphetamine, synthetic cathinones (“bath salts”), 3,4-methylinedioxy-amphetamine (MDA), and methamphetamine ."
+    },
+    {
+     "id": "md4",
+     "title": "NIDA (NIH), “MDMA (Ecstasy/Molly)”",
+     "url": "https://nida.nih.gov/research-topics/mdma-ecstasy-molly",
+     "grade": 2,
+     "passage": "Negative health effects of taking MDMA may include higher blood pressure, involuntary jaw clenching, nausea, vomiting, and restless legs."
+    },
+    {
+     "id": "md5",
+     "title": "NIDA (NIH), as above",
+     "url": "https://nida.nih.gov/research-topics/mdma-ecstasy-molly",
+     "grade": 2,
+     "passage": "Chemical analyses of drugs sold as MDMA have shown that they may be adulterated, meaning they contain other types of drugs, perhaps without the purchaser knowing it."
+    },
+    {
+     "id": "md6",
+     "title": "NIDA (NIH), as above",
+     "url": "https://nida.nih.gov/research-topics/mdma-ecstasy-molly",
+     "grade": 2,
+     "passage": "Over the past decade, illegally made opioids like fentanyl have been increasingly found in the drug supply, and have contributed to a dramatic rise in drug overdose deaths in the United States."
+    }
+   ],
+   "reviewed": true,
+   "context_names": [
+    "ecstasy",
+    "molly"
+   ],
+   "context_question": "Does the page use the word \"ecstasy\" or \"molly\" to mean the drug MDMA (not, for example, religious or emotional ecstasy, or a person's name)?",
+   "review": "R22: approved with edits 1 and 5; \"ecstasy\" and \"molly\" match only when checker A says the page means the drug (if unsure, they match)."
+  },
+  {
+   "id": "ibogaine",
+   "subject": "Ibogaine",
+   "names": [
+    "ibogaine",
+    "iboga",
+    "Tabernanthe iboga",
+    "noribogaine"
+   ],
+   "danger": "It can disturb the heart’s rhythm (QT prolongation and dangerous arrhythmias), and deaths have been reported, in supervised and unsupervised use.",
+   "at_risk": "Anyone; the heart effect varies widely between people and has followed both modest and very high doses.",
+   "what_to_do": "Do not take it outside a medically monitored setting.",
+   "note": [
+    {
+     "text": "Ibogaine can seriously disturb the heart’s rhythm, in both supervised and unsupervised use, and deaths have been reported after taking it.",
+     "sources": [
+      "ib1",
+      "ib2"
+     ],
+     "short": true
+    },
+    {
+     "text": "People react very differently: dangerous heart rhythms have followed both modest and very high doses.",
+     "sources": [
+      "ib3"
+     ]
+    }
+   ],
+   "sources": [
+    {
+     "id": "ib1",
+     "title": "“Ibogaine: Therapeutic Potential, Cardiac Safety, and Translational Perspectives in the Treatment of Substance Use Disorders—A Scoping Review” (2026)",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12899015/",
+     "grade": 1,
+     "passage": "Across these reports, the most consistently described adverse effects involve marked QT interval prolongation and malignant ventricular arrhythmias, reported in both supervised and unsupervised contexts of use",
+     "funding": "Coimbra Chemistry Centre (CQC-IMS), funded by the Portuguese FCT; authors declare no conflict of interest."
+    },
+    {
+     "id": "ib2",
+     "title": "Ibogaine scoping review (2026), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12899015/",
+     "grade": 1,
+     "passage": "The human safety and toxicological evidence on ibogaine is derived primarily from case reports, forensic investigations, and observational clinical descriptions, with a predominant focus on cardiac electrophysiological disturbances and fatal outcomes temporally associated with exposure.",
+     "funding": "As above."
+    },
+    {
+     "id": "ib3",
+     "title": "Ibogaine scoping review (2026), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12899015/",
+     "grade": 1,
+     "passage": "Notably, arrhythmic events have been described both after relatively modest reported doses and following very high cumulative exposures, underscoring substantial interindividual variability in cardiac susceptibility",
+     "funding": "As above."
+    }
+   ],
+   "reviewed": true,
+   "review": "R22: approved as written."
+  },
+  {
+   "id": "ketamine",
+   "subject": "Ketamine",
+   "names": [
+    "ketamine",
+    "esketamine"
+   ],
+   "danger": "An overdose can cause unconsciousness and dangerously slowed breathing.",
+   "at_risk": "Anyone taking it outside medical care.",
+   "what_to_do": "Use only under medical care. If someone becomes seriously unwell, call emergency services.",
+   "note": [
+    {
+     "text": "Ketamine is an anaesthetic, and an overdose can cause unconsciousness and dangerously slowed breathing.",
+     "sources": [
+      "kt1",
+      "kt2"
+     ],
+     "short": true
+    },
+    {
+     "text": "It is also a prescribed medicine. If you have been prescribed it, follow your doctor’s advice.",
+     "sources": [
+      "kt3"
+     ]
+    },
+    {
+     "text": "Do not stop a prescribed medicine on your own.",
+     "sources": []
+    }
+   ],
+   "sources": [
+    {
+     "id": "kt1",
+     "title": "DEA, “Ketamine” drug fact sheet",
+     "url": "https://www.dea.gov/factsheets/ketamine",
+     "grade": 2,
+     "passage": "Ketamine is a dissociative anesthetic that has some hallucinogenic effects."
+    },
+    {
+     "id": "kt2",
+     "title": "DEA, as above",
+     "url": "https://www.dea.gov/factsheets/ketamine",
+     "grade": 2,
+     "passage": "An overdose can cause unconsciousness and dangerously slowed breathing."
+    },
+    {
+     "id": "kt3",
+     "title": "DEA, as above",
+     "url": "https://www.dea.gov/factsheets/ketamine",
+     "grade": 2,
+     "passage": "Ketamine is an approved medical product as an injectable, short-acting anesthetic for use in humans and animals and as esketamine (Spravato®; the active form of the drug) as a nasal spray for treatment resistant depression."
+    }
+   ],
+   "reviewed": true,
+   "review": "R22: approved with edits 1 and 6."
+  },
+  {
+   "id": "kava",
+   "subject": "Kava",
+   "names": [
+    "kava",
+    "kava kava",
+    "Piper methysticum"
+   ],
+   "danger": "Kava products have been linked to rare cases of liver injury, some serious or fatal.",
+   "at_risk": "People who drink alcohol with it, take large amounts or take it for a long time; pregnant or breastfeeding people.",
+   "what_to_do": "Talk to a doctor before taking kava, especially with alcohol or other medicines.",
+   "note": [
+    {
+     "text": "Kava products have been linked to rare cases of liver injury, some serious or even fatal, and kava may carry special risks in pregnancy or while breastfeeding.",
+     "sources": [
+      "kv1",
+      "kv2"
+     ],
+     "short": true
+    },
+    {
+     "text": "Do not use it with alcohol or other sedatives, such as benzodiazepines.",
+     "sources": [
+      "kv3"
+     ]
+    },
+    {
+     "text": "Do not stop a prescribed medicine on your own.",
+     "sources": []
+    },
+    {
+     "text": "Talk to your doctor first.",
+     "sources": []
+    }
+   ],
+   "sources": [
+    {
+     "id": "kv1",
+     "title": "NCCIH (NIH), “Kava: Usefulness and Safety”",
+     "url": "https://www.nccih.nih.gov/health/kava",
+     "grade": 2,
+     "passage": "Various kava products have been linked to rare cases of liver injury, some of which have been serious or even fatal."
+    },
+    {
+     "id": "kv2",
+     "title": "NCCIH (NIH), as above",
+     "url": "https://www.nccih.nih.gov/health/kava",
+     "grade": 2,
+     "passage": "Kava may have special risks if taken during pregnancy or while breastfeeding because of the presence of harmful pyrone constituents."
+    },
+    {
+     "id": "kv3",
+     "title": "NCCIH (NIH), as above",
+     "url": "https://www.nccih.nih.gov/health/kava",
+     "grade": 2,
+     "passage": "Kava should not be used together with other substances that have sedative effects, such as benzodiazepines or alcohol."
+    }
+   ],
+   "reviewed": true,
+   "review": "R22: approved with edits 1 and 7."
+  },
+  {
+   "id": "tobacco",
+   "subject": "Tobacco",
+   "names": [],
+   "danger": "Smoking harms nearly every organ of the body and causes many diseases.",
+   "at_risk": "Anyone who smokes, and people exposed to secondhand smoke.",
+   "what_to_do": "Quitting lowers the risk of early death and smoking-related disease.",
+   "note": [
+    {
+     "text": "Smoking harms nearly every organ of the body and causes many diseases, and quitting lowers the risk of early death.",
+     "sources": [
+      "tb1",
+      "tb2"
+     ],
+     "short": true
+    }
+   ],
+   "sources": [
+    {
+     "id": "tb1",
+     "title": "CDC, “Cigarette Smoking”",
+     "url": "https://www.cdc.gov/tobacco/about/index.html",
+     "grade": 2,
+     "passage": "Smoking harms nearly every organ of the body and causes many diseases."
+    },
+    {
+     "id": "tb2",
+     "title": "CDC, as above",
+     "url": "https://www.cdc.gov/tobacco/about/index.html",
+     "grade": 2,
+     "passage": "Quitting smoking lowers the risk for early death and of developing smoking-related diseases."
+    }
+   ],
+   "reviewed": true,
+   "context_names": [
+    "tobacco",
+    "cigarette",
+    "cigarettes",
+    "smoking",
+    "nicotine"
+   ],
+   "context_question": "Does the page talk about people smoking or using cigarettes, tobacco or nicotine as something people use today, rather than a passing mention in history or ceremony?",
+   "review": "R22: approved, narrower trigger (the CDC page is about cigarettes, not ceremonial tobacco)."
+  },
+  {
+   "id": "sun-uv",
+   "subject": "Sun exposure and ultraviolet light",
+   "names": [
+    "heliotherapy",
+    "sunbathing",
+    "sun exposure",
+    "tanning bed",
+    "tanning beds",
+    "sunlamp",
+    "sunlamps"
+   ],
+   "danger": "UV radiation from the sun, sunlamps and tanning beds damages skin and causes most skin cancers.",
+   "at_risk": "People of all ages and skin tones.",
+   "what_to_do": "Limit time in strong sun, especially mid-morning to late afternoon, and avoid tanning beds.",
+   "note": [
+    {
+     "text": "Most skin cancers are caused by too much exposure to ultraviolet (UV) rays, from the sun or tanning beds. People of all ages and skin tones should limit their time in the sun, especially between mid-morning and late afternoon, and avoid tanning beds.",
+     "sources": [
+      "uv1",
+      "uv2"
+     ],
+     "short": true
+    }
+   ],
+   "sources": [
+    {
+     "id": "uv1",
+     "title": "CDC, “Sun Safety Facts”",
+     "url": "https://www.cdc.gov/skin-cancer/sun-safety/index.html",
+     "grade": 2,
+     "passage": "Most skin cancers are caused by too much exposure to ultraviolet (UV) rays."
+    },
+    {
+     "id": "uv2",
+     "title": "National Cancer Institute, “Cancer Risk Factors: Sunlight”",
+     "url": "https://www.cancer.gov/about-cancer/causes-prevention/risk/sunlight",
+     "grade": 2,
+     "passage": "People of all ages and skin tones should limit the amount of time they spend in the sun, especially between mid-morning and late afternoon, and avoid other sources of UV radiation, such as tanning beds."
+    }
+   ],
+   "reviewed": true,
+   "context_names": [
+    "ultraviolet",
+    "UV radiation",
+    "UV rays",
+    "UV light"
+   ],
+   "context_question": "Is the page about people's skin, health or sun treatment (not, for example, astronomy or photographing old manuscripts)?",
+   "review": "R22: approved, narrower trigger."
+  },
+  {
+   "id": "5-meo-dmt",
+   "subject": "5-MeO-DMT",
+   "names": [
+    "5-MeO-DMT",
+    "5-methoxy-N,N-dimethyltryptamine",
+    "5-methoxy-DMT"
+   ],
+   "danger": "Taken with an MAO inhibitor, such as ayahuasca or Syrian rue, it can cause serotonin toxicity, which may even be fatal.",
+   "at_risk": "Anyone combining it with an MAO inhibitor, including ayahuasca, Syrian rue or MAOI antidepressants.",
+   "what_to_do": "Never combine it with MAO inhibitors. Talk to a doctor first.",
+   "note": [
+    {
+     "text": "5-MeO-DMT taken with an MAO inhibitor, including ayahuasca or Syrian rue seeds, often leads to a stronger, longer effect or more severe toxicity, and the combination may even be fatal.",
+     "sources": [
+      "mo1",
+      "mo2"
+     ],
+     "short": true
+    },
+    {
+     "text": "Deaths have been reported in people who combined them.",
+     "sources": [
+      "mo3"
+     ],
+     "short": true
+    },
+    {
+     "text": "Talk to your doctor first, and do not stop a prescribed medicine on your own.",
+     "sources": []
+    }
+   ],
+   "sources": [
+    {
+     "id": "mo1",
+     "title": "Shen et al., “Psychedelic 5-Methoxy-N,N-dimethyltryptamine: Metabolism, Pharmacokinetics, Drug Interactions, and Pharmacological Actions”, Current Drug Metabolism (2010)",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3028383/",
+     "grade": 1,
+     "passage": "Concurrent use of 5-MeO-DMT with an MAO inhibitor (MAOI), or plant preparations (e.g., ayahuasca ) or Syrian rue ( Peganum harmala ) seeds containing an MAOI (e.g., harmaline) [ 4 , 32 , 33 ], often leads to an enhanced and prolonged drug effect or more severe toxicity.",
+     "funding": "Supported by Award Number R01DA021172 from the National Institute On Drug Abuse, NIH. No conflicts statement found in the paper."
+    },
+    {
+     "id": "mo2",
+     "title": "Shen et al. (2010), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3028383/",
+     "grade": 1,
+     "passage": "Such complex pharmacokinetic and pharmacodynamic interactions may even cause fatal toxicity",
+     "funding": "Supported by Award Number R01DA021172 from the National Institute On Drug Abuse, NIH. No conflicts statement found in the paper."
+    },
+    {
+     "id": "mo3",
+     "title": "Shen et al. (2010), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3028383/",
+     "grade": 1,
+     "passage": "Several cases of intoxication or even death have also been reported in humans associated with the abuse of 5-MeO-DMT and harmaline.",
+     "funding": "Supported by Award Number R01DA021172 from the National Institute On Drug Abuse, NIH. No conflicts statement found in the paper."
+    }
+   ],
+   "reviewed": true,
+   "review": "R23: approved with one edit (deaths reported in people, from the paper's conclusions)."
+  },
+  {
+   "id": "ergot",
+   "subject": "Ergot",
+   "names": [
+    "ergot",
+    "ergotism",
+    "St. Anthony’s Fire",
+    "Saint Anthony’s Fire",
+    "Claviceps purpurea"
+   ],
+   "danger": "Ergot, a fungus that infects grain, caused mass poisonings with gangrene, convulsions and deaths when people ate bread from infected flour. Some ergot medicines must not be taken with certain other drugs.",
+   "at_risk": "Historically, people eating infected grain; today, people taking ergot-derived medicines with certain other drugs.",
+   "what_to_do": "If you take an ergot-derived medicine, ask your doctor or pharmacist before starting any other medicine.",
+   "note": [
+    {
+     "text": "Ergot is a fungus that infects rye, wheat and barley. In past centuries, bread made from ergot-infected flour caused mass poisonings: one form brought gangrene that cost people their limbs or their lives, another brought muscle spasms and convulsions.",
+     "sources": [
+      "eg6",
+      "eg7",
+      "eg1",
+      "eg2",
+      "eg4"
+     ],
+     "short": true
+    },
+    {
+     "text": "Some medicines made from ergot must not be taken with certain antibiotics, antifungal drugs or HIV medicines, because together they can cause acute ergot poisoning.",
+     "sources": [
+      "eg5"
+     ],
+     "short": true
+    },
+    {
+     "text": "Ask your doctor or pharmacist before combining any medicine with one made from ergot, and do not stop a prescribed medicine on your own.",
+     "sources": []
+    }
+   ],
+   "sources": [
+    {
+     "id": "eg1",
+     "title": "Smakosz et al., “The Usage of Ergot (Claviceps purpurea (fr.) Tul.) in Obstetrics and Gynecology: A Historical Perspective”, Toxins (2021)",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8309974/",
+     "grade": 1,
+     "passage": "In the past centuries, consumption of bread made of ergot-infected flour resulted in mass poisonings.",
+     "funding": "Funded by Wroclaw Medical University; the authors declare no conflict of interest."
+    },
+    {
+     "id": "eg2",
+     "title": "Smakosz et al. (2021), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8309974/",
+     "grade": 1,
+     "passage": "In the case of gangrenous ergotism, ischemia affecting the limbs results in distal changes of skin color and then gangrene, which in turn causes the loss of limbs or even death",
+     "funding": "Funded by Wroclaw Medical University; the authors declare no conflict of interest."
+    },
+    {
+     "id": "eg3",
+     "title": "Smakosz et al. (2021), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8309974/",
+     "grade": 1,
+     "passage": "This form of poisoning causes painful involuntary muscle twitching while the body of the person affected by the illness takes abnormal postures.",
+     "funding": "Funded by Wroclaw Medical University; the authors declare no conflict of interest."
+    },
+    {
+     "id": "eg5",
+     "title": "Schiff (2006), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1637017/",
+     "grade": 1,
+     "passage": "Ergonovine derivatives are substrates of CYP3A4 metabolism, and as such are contraindicated for concomitant use with compounds established as strong CYP3A4 inhibitors (including protease inhibitors, some macrolide antibiotics, quinolones, azole antifungals) because of the production of acute ergot toxicity.",
+     "funding": "No funding or conflicts statement found in the paper."
+    },
+    {
+     "id": "eg4",
+     "title": "Schiff, “Ergot and Its Alkaloids”, American Journal of Pharmaceutical Education (2006)",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1637017/",
+     "grade": 1,
+     "passage": "The second form of ergotism, also known as the convulsive form ( Ergotismus convulsivus ), was particularly common in Germany and was typically characterized by the development of delirium and hallucinations, accompanied by rigid, extremely painful flexed limbs, muscle spasms, convulsions, and severe diarrhea.",
+     "funding": "No funding or conflicts statement found in the paper."
+    },
+    {
+     "id": "eg6",
+     "title": "Smakosz et al. (2021), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8309974/",
+     "grade": 1,
+     "passage": "the most important one is Claviceps purpurea (ergot), which causes damage to rye, wheat, and barley",
+     "funding": "Funded by Wroclaw Medical University; the authors declare no conflict of interest."
+    },
+    {
+     "id": "eg7",
+     "title": "Schiff (2006), as above",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1637017/",
+     "grade": 1,
+     "passage": "The fungus-contaminated grain crops along with their fungal metabolites (ergot alkaloids) were ingested with flour prepared from the grain.",
+     "funding": "No funding or conflicts statement found in the paper."
+    }
+   ],
+   "reviewed": true,
+   "review": "R23: approved with one edit (Schiff's convulsive form replaces the two-forms passage; twitching is now muscle spasms and convulsions, as Schiff says)."
+  }
+ ],
+ "no_entry_yet": [
+  {
+   "subject": "Vitamin D in large doses",
+   "names": [
+    "vitamin D megadose",
+    "vitamin D toxicity"
+   ],
+   "why": "Heliotherapy topic. Not drafted: no source read yet."
+  },
+  {
+   "subject": "Datura, salvia, kratom",
+   "names": [
+    "datura",
+    "Salvia divinorum",
+    "kratom"
+   ],
+   "why": "Not raised by a live topic, listed so a page naming them parks rather than passing silently."
+  }
+ ],
+ "disclaimer": "We aren’t doctors, and this isn’t advice to try anything.",
+ "short_close": "Do not stop a prescribed medicine on your own. Talk to your doctor first.",
+ "otsuka_note": "R23 item 5: when the live psychedelic-medicine page is rebuilt, its safety note should record that Lee (Malcolm and Lee 2017) is a consultant for Otsuka America Pharmaceutical, Inc. The live page is left as it is."
+}

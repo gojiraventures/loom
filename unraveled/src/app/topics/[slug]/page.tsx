@@ -33,7 +33,7 @@ import type { ComponentRecord } from '@/lib/interactive/types';
 import { ViewToggle } from '@/components/topic/ViewToggle';
 import { loadEntityIndex, segmentText } from '@/lib/entity-linker';
 import { REPORT_TYPE_LABEL, REPORT_TYPE_METHOD } from '@/lib/research/report-type';
-import { HEALTH_DISCLAIMER } from '@/lib/research/health-sensitivity';
+import { HEALTH_DISCLAIMER, showsHealthNote } from '@/lib/research/health-sensitivity';
 import { safetyNoteFor } from '@/lib/research/safety-notes';
 import { SafetyNote } from '@/components/topic/SafetyNote';
 import { LinkedText } from '@/components/LinkedText';
@@ -469,7 +469,7 @@ export default async function TopicPage({
       {/* ── Health disclaimer — medical/health reports are not medical advice ── */}
       {safetyNoteFor(slug) ? (
         <SafetyNote note={safetyNoteFor(slug)!} />
-      ) : output.health_sensitive && (
+      ) : showsHealthNote(output as unknown as Record<string, unknown>) && (
         <section className="border-b border-border bg-gold/5">
           <div className="max-w-[var(--spacing-content)] mx-auto px-6 py-4 flex items-start gap-3">
             <span className="font-mono text-[9px] tracking-[0.18em] uppercase text-gold shrink-0 pt-0.5">Health note</span>

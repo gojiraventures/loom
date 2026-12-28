@@ -16,6 +16,18 @@ export function isHealthSensitive(...texts: (string | null | undefined)[]): bool
   return HEALTH_RE.test(blob);
 }
 
+/** R29 A4: whether a report page shows the health note. The stored flag was set only when a report was first
+ *  assembled, from its title, subtitle and summary, and never on reports built before 23 Dec, so it went missing
+ *  silently on most of them. The page now also reads the report's own prose; source titles are left out, so a
+ *  journal called "Alternative Therapies…" in a bibliography does not flag a report on temple acoustics. */
+const SOURCE_KEYS = new Set(['sources', 'additional_sources']);
+export function showsHealthNote(output: Record<string, unknown> | null | undefined): boolean {
+  if (!output) return false;
+  if (output.health_sensitive) return true;
+  const prose = JSON.stringify(output, (k, v) => (SOURCE_KEYS.has(k) ? undefined : v));
+  return isHealthSensitive(prose);
+}
+
 /** The reader-facing disclaimer shown on health-sensitive reports. */
 export const HEALTH_DISCLAIMER =
   'Health-related information, not medical advice. This report discusses medical or health claims for general interest. It has not been reviewed by a qualified medical professional, observational findings are not proof of cause or effect, and nothing here substitutes for professional diagnosis or treatment. Consult a licensed provider before acting on anything described.';
