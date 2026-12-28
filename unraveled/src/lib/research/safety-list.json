@@ -863,13 +863,7 @@
   {
    "id": "ergot",
    "subject": "Ergot",
-   "names": [
-    "ergot",
-    "ergotism",
-    "St. Anthony’s Fire",
-    "Saint Anthony’s Fire",
-    "Claviceps purpurea"
-   ],
+   "names": [],
    "danger": "Ergot, a fungus that infects grain, caused mass poisonings with gangrene, convulsions and deaths when people ate bread from infected flour. Some ergot medicines must not be taken with certain other drugs.",
    "at_risk": "Historically, people eating infected grain; today, people taking ergot-derived medicines with certain other drugs.",
    "what_to_do": "If you take an ergot-derived medicine, ask your doctor or pharmacist before starting any other medicine.",
@@ -956,7 +950,16 @@
     }
    ],
    "reviewed": true,
-   "review": "R23: approved with one edit (Schiff's convulsive form replaces the two-forms passage; twitching is now muscle spasms and convulsions, as Schiff says)."
+   "review": "R23: approved with one edit (Schiff's convulsive form replaces the two-forms passage; twitching is now muscle spasms and convulsions, as Schiff says). R29: matches only when checker A says yes (unsure matches); on a health page it always matches.",
+   "context_names": [
+    "ergot",
+    "ergotism",
+    "St. Anthony’s Fire",
+    "Saint Anthony’s Fire",
+    "Claviceps purpurea"
+   ],
+   "context_question": "Does the page discuss people eating, taking or being treated with ergot today, or present it as something to try?",
+   "health_always": true
   }
  ],
  "no_entry_yet": [
