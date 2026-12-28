@@ -3,10 +3,10 @@
  * checks, fixes) on the session's dossier. Rounds chain as separate jobs so
  * each fits the cloud function time limit; the last round may remove claims
  * that keep failing, or the article fails QA. Publishing requires a pass.
+ * A failure on a live article is reported for Mike's review; it never unpublishes.
  */
 import { runQaRound } from '@/lib/research/qa/dossier-qa';
 import { createJobs } from '@/lib/research/storage/jobs';
-import { createServerSupabaseClient } from '@/lib/supabase';
 import { logSessionError } from '@/lib/research/storage/sessions';
 import type { ResearchJob } from '@/lib/research/storage/jobs';
 
@@ -33,16 +33,12 @@ export async function handleQualityCheck(job: ResearchJob): Promise<Record<strin
     }]);
   }
 
-  // A live article that fails the loop comes down until it's fixed; Studio shows why.
-  let unpublished = false;
-  if (result.done && !result.passed && !result.inconclusive) {
-    const supabase = createServerSupabaseClient();
-    const { data } = await supabase.from('topic_dossiers').update({ published: false }).eq('topic', topic).eq('published', true).select('topic');
-    unpublished = Boolean(data?.length);
-    if (unpublished) {
-      const blockers = result.remaining.filter((i) => i.severity === 'high').slice(0, 3).map((i) => `${i.path}: ${i.issue}`).join(' | ');
-      await logSessionError(job.session_id, `Taken offline: "${topic}" failed its quality check. ${blockers}`).catch(() => null);
-    }
+  // A failed check never takes a report offline by itself (Mike, 28 Dec): only Mike takes a live
+  // report down, from his own account. The failure is recorded for his review; the report is left as it was.
+  const needsReview = result.done && !result.passed && !result.inconclusive;
+  if (needsReview) {
+    const blockers = result.remaining.filter((i) => i.severity === 'high').slice(0, 3).map((i) => `${i.path}: ${i.issue}`).join(' | ');
+    await logSessionError(job.session_id, `Needs Mike's review: "${topic}" failed its quality check and was left live as it was. ${blockers}`.slice(0, 1000)).catch(() => null);
   }
 
   if (result.inconclusive) {
@@ -52,7 +48,8 @@ export async function handleQualityCheck(job: ResearchJob): Promise<Record<strin
 
   return {
     round,
-    unpublished,
+    unpublished: false,
+    needs_review: needsReview,
     inconclusive: Boolean(result.inconclusive),
     passed: result.passed,
     done: result.done,

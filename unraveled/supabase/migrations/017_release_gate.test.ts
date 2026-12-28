@@ -162,6 +162,8 @@ describe('017 release gate, end to end', () => {
     await db.exec(readFileSync(join(__dirname, '019_removed_claim_tiers.sql'), 'utf8')); // re-runnable
     await db.exec(readFileSync(join(__dirname, '020_fresh_code_per_release.sql'), 'utf8'));
     await db.exec(readFileSync(join(__dirname, '020_fresh_code_per_release.sql'), 'utf8')); // re-runnable
+    await db.exec(readFileSync(join(__dirname, '021_takedown_needs_mike.sql'), 'utf8'));
+    await db.exec(readFileSync(join(__dirname, '021_takedown_needs_mike.sql'), 'utf8')); // re-runnable
     await db.query(`insert into removed_claims (dossier_id, claim, why, tier) values ($1, $2, 'false', 'false'), ($1, $3, 'false', 'false')`, [A, fx.removed[0], fx.removed[1]]);
   });
 
@@ -341,6 +343,19 @@ describe('017 release gate, end to end', () => {
     note('batch: one failing report stops the whole batch; the passing one then releases on its own');
   });
 
+  it('12a. nothing automatic can take a live report offline: only Mike\'s own take-down can (Mike, 28 Dec)', async () => {
+    // A job, a script, Muse or the old quality check (all the service key), a stranger, and a job faking Mike's login are refused.
+    await refused(as('job', `update topic_dossiers set published = false where id = '${A}'`), /only Mike/);
+    await refused(as('job', `with c as (select set_config('request.jwt.claims', '${MIKE}', true) x) update topic_dossiers set published = false where id = '${A}' and exists (select 1 from c)`), /only Mike/);
+    await refused(as('job', `insert into release_in_progress values (txid_current())`), /permission denied/);
+    await refused(as('stranger_mike', `update topic_dossiers set published = false where id = '${A}'`), /only Mike|permission denied|row-level/);
+    const [still] = await as<{ published: boolean }>('owner', `select published from topic_dossiers where id = '${A}'`);
+    expect(still.published).toBe(true);
+    // Bookkeeping on a live report still works.
+    await as('job', `update topic_dossiers set link_checked_at = now() where id = '${A}'`);
+    note('refused: a job, a job faking Mike\'s login, and a stranger try to unpublish a live report; it stays live');
+  });
+
   it('12. take-downs are one step and logged; undo never brings back a hidden section; nothing comes back without the gate', async () => {
     // Take-downs need only Mike's normal login, so losing the two-step device never stops one.
     await as('mike_one_step', `select hide_section($1, 'skeptic_case', 'false claim')`, [A]);
@@ -358,6 +373,8 @@ describe('017 release gate, end to end', () => {
     expect(await watch()).toEqual([]);
     expect((await as<{ action: string }>('owner', `select action from release_log where action in ('hide_section', 'undo_release', 'take_down') order by id`)).map((r) => r.action))
       .toEqual(['hide_section', 'undo_release', 'hide_section', 'hide_section', 'take_down']);
+    const [td] = await as<{ actor_email: string; details: { reason: string } }>('owner', `select actor_email, details from release_log where action = 'take_down' order by id desc limit 1`);
+    expect([td.actor_email, td.details.reason]).toEqual(['mikeburnsinnovate@gmail.com', 'test']);
     note('take-downs: hide a section, undo (section stays hidden), hide the audio, hide one card, unpublish; republishing refused without the gate');
   });
 
@@ -454,9 +471,11 @@ describe('017 release gate, end to end', () => {
 
     const [{ release_watch_tick: t }] = await as<{ release_watch_tick: TickResult }>('job', `select release_watch_tick()`);
     expect(t.mismatches.map((m) => m.title)).toEqual(['Report alpha']);
-    // The two lock switches by hand are caught; before them, installing 020 (the fresh-code rule) is reported too.
+    // The two lock switches by hand are caught; before them, installing 020 (the fresh-code rule) and 021 are reported too.
     expect(t.lock_changes.map((l) => l.details.command).slice(-2)).toEqual(['ALTER TABLE', 'ALTER TABLE']);
-    expect(t.lock_changes.slice(0, -2).every((l) => /gate_fresh_code|release_log_fresh_code|gate_code_uses/.test(String(l.details.object)))).toBe(true);
+    // Installing 021 (only Mike's take-down unpublishes, 28 Dec) replaces the lock function: reported too, as it should be.
+    expect(t.lock_changes.slice(0, -2).every((l) => /gate_fresh_code|release_log_fresh_code|gate_code_uses|enforce_release_lock_dossier/.test(String(l.details.object)))).toBe(true);
+    expect(t.lock_changes.some((l) => /enforce_release_lock_dossier/.test(String(l.details.object)))).toBe(true);
     expect(t.lock_off).toEqual([]);
     const alert = composeAlert(t, '26 Dec 2026, 18:00');
     expect(alert?.subject).toBe('Unraveled Truth alert: 1 live page changed without your approval');

@@ -17,6 +17,7 @@ import { AdminSidebar } from '../../_components/AdminSidebar';
 import {VersionHistory} from '../../_components/VersionHistory';
 import {editorialLabel} from '@/lib/admin-work';
 import { StatusBadge } from '../../_components/StatusBadge';
+import { createBrowserSupabaseClient } from '@/lib/supabase';
 
 
 
@@ -665,22 +666,19 @@ export default function DossierWorkshopPage({ params }: { params: Promise<{ topi
     }
   };
 
+  // Taking a live report down is Mike's own action, from his login (Mike, 28 Dec): the database refuses
+  // it from the service key, so this calls take_down_report as the Releases page does. It is logged.
   const unpublish = async () => {
-    if (!window.confirm(`Unpublish "${dossier?.title ?? topic}"?\n\nThis removes the live article from the site (search, listings, and its public URL). You can re-publish it anytime.`)) return;
+    if (!dossier?.id) return;
+    const reason = window.prompt(`Take "${dossier.title ?? topic}" offline?\n\nIt leaves the site at once and is logged. It comes back only through the gate and your approval.\n\nReason:`);
+    if (!reason?.trim()) return;
     setPublishStatus('unpublishing…');
-    try {
-      const res = await fetch('/api/admin/publish', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic }),
-      });
-      if (!res.ok) { const d = await safeJson(res); throw new Error(d.error as string ?? 'Failed'); }
-      setPublishStatus('unpublished');
-      loadDossier();
-    } catch (err) {
-      setPublishStatus(`error: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    const { error } = await createBrowserSupabaseClient().rpc('take_down_report', { dossier: dossier.id, reason: reason.trim() });
+    if (error) { setPublishStatus(`error: ${error.message}`); return; }
+    setPublishStatus('unpublished');
+    loadDossier();
   };
+
 
   const toggleFeature = async () => {
     if (!dossier) return;

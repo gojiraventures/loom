@@ -73,19 +73,9 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ slug: cleanSlug, url: `/topics/${cleanSlug}` });
 }
 
-// POST /api/admin/publish  { topic, published: false } → unpublish
-export async function DELETE(req: NextRequest) {
-  let body: unknown;
-  try { body = await req.json(); } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  }
-  const { topic } = body as Record<string, unknown>;
-  if (typeof topic !== 'string') return NextResponse.json({ error: 'topic required' }, { status: 400 });
-
-  const supabase = createServerSupabaseClient();
-  const {data:row}=await supabase.from('topic_dossiers').select('*').eq('topic',topic.trim()).single();
-  if(!row)return NextResponse.json({error:'Article unavailable'},{status:503});
-  const {error}=await saveArticle(supabase,row,{published:false});
-  if(error)return NextResponse.json({error:error.message},{status:error.status});
-  return NextResponse.json({ ok: true });
+// DELETE /api/admin/publish → refused (Mike, 28 Dec). This route runs on the service key, and only
+// Mike's own login may take a live report down: the dossier page and the Releases page call
+// take_down_report directly. Kept so an old caller gets a clear answer, not a silent change.
+export async function DELETE() {
+  return NextResponse.json({ error: 'Taking a report offline is done from your own login: the Take down button on the report page or the Releases page.' }, { status: 409 });
 }
