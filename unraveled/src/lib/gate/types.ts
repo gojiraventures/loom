@@ -34,6 +34,10 @@ export interface ReportRow {
   editorial_review?: unknown;
   /** Sections added by an approved reader plan (never stored on the report itself). */
   added_sections?: AddedSection[];
+  /** Ids of findings a reader plan inserted (the short view then shows four findings, not three). */
+  added_finding_ids?: string[];
+  /** Source keys a plan defined ([@key] → source number), kept so edits applied one at a time still resolve. */
+  source_keys?: Record<string, number>;
 }
 
 /** A titled section added by a reader plan, with its text citing the page's source list by number. */

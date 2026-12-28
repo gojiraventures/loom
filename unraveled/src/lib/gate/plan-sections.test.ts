@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
-import { applyEdits, textAt, type Edit } from './hides';
+import { applyEdits, applyHides, textAt, type Edit } from './hides';
 import { readerFields } from './fields';
 import { codeChecks } from './code-checks';
 import { clean } from './test-report';
@@ -138,5 +138,97 @@ describe('plan sections: rendering', () => {
   it('citation markers are detected only when present', () => {
     expect(hasCitationMarkers('No markers here.')).toBe(false);
     expect(hasCitationMarkers('A fact.[3]')).toBe(true);
+  });
+});
+
+describe('plan sections, review fixes (R53 A)', () => {
+  const k = (key: string, url: string) => src(key, url);
+  it('A1: keys survive edits applied one at a time (keepEmpty), as the preview builder does', () => {
+    const edits: Edit[] = [k('a', 'https://example.org/key-a'), { kind: 'add_section', id: 's', title: 'T', place: 'before_debate', text: 'A fact.[@a]' }, { kind: 'text', path: '@added_sections.0.text', from: 'A fact.', to: 'A fact, again.[@a]' }];
+    let step = clean();
+    for (const e of edits) step = applyEdits(step, [e], { keepEmpty: true });
+    const n = clean().synthesized_output.sources.length + 1;
+    expect(step.added_sections![0].text).toBe(`A fact, again.[${n}][${n}]`);
+    expect(JSON.stringify(applyEdits(clean(), edits).added_sections)).toBe(JSON.stringify(step.added_sections));
+  });
+  it('A1: the gate and the admin preview apply the whole plan in one call, and keys work there', () => {
+    const page = require('node:fs').readFileSync('src/lib/gate/release.ts', 'utf8') as string;
+    expect(page).toMatch(/applyHides\(applyEdits\(v\.report, plan\.edits\), plan\.hides\)/);
+    const out = applyEdits(clean(), [k('a', 'https://example.org/key-a'), { kind: 'add_section', id: 's', title: 'T', place: 'before_debate', text: 'A fact.[@a]' }]);
+    expect(out.added_sections![0].text).toMatch(/\[\d+\]$/);
+  });
+  it('A3: lists of numbers and of keys are supported, and come out as separate markers', () => {
+    const out = applyEdits(clean(), [k('a', 'https://example.org/key-a'), k('b', 'https://example.org/key-b'), { kind: 'add_section', id: 's', title: 'T', place: 'before_debate', text: 'One.[@a, @b] Two.[1, 2] Three.[@a, 2]' }]);
+    const n = clean().synthesized_output.sources.length;
+    expect(out.added_sections![0].text).toBe(`One.[${n + 1}][${n + 2}] Two.[1][2] Three.[${n + 1}][2]`);
+    expect(hasCitationMarkers('Two.[1, 2]')).toBe(true);
+  });
+  it('A3: anything like a key left unresolved is refused, never shown', () => {
+    expect(() => applyEdits(clean(), [{ kind: 'add_section', id: 's', title: 'T', place: 'before_debate', text: 'A fact.[1] And [@ a].' }])).toThrow(/unresolved source key/);
+    expect(() => applyEdits(clean(), [{ kind: 'add_section', id: 's', title: 'T', place: 'before_debate', text: 'A fact.[@nope, 1]' }])).toThrow(/unknown source key "nope"/);
+  });
+  it('A3: a section citing only a list still counts as cited', () => {
+    expect(() => applyEdits(clean(), [{ kind: 'add_section', id: 's', title: 'T', place: 'before_debate', text: 'A fact.[1, 2]' }])).not.toThrow();
+  });
+  it('A4: the "cites no source" check looks at the inserted finding itself, even with a duplicate title', () => {
+    const r = clean();
+    const title = r.synthesized_output.jaw_drop_layers[0].title;
+    expect(() => applyEdits(r, [{ kind: 'add_section', id: 'f', as: 'finding', index: 1, title, text: 'Unsourced.' }])).toThrow(/cites no source/);
+  });
+  it('A5: removing a source keeps every key pointing at the right source', () => {
+    const r = clean();
+    const n = r.synthesized_output.sources.length;
+    const out = applyEdits(r, [k('a', 'https://example.org/key-a'), { kind: 'remove_source', index: 0 }, { kind: 'add_section', id: 's', title: 'T', place: 'before_debate', text: 'A fact.[@a]' }]);
+    expect(out.synthesized_output.sources[n - 1].url).toBe('https://example.org/key-a');
+    expect(out.added_sections![0].text).toBe(`A fact.[${n}]`);
+  });
+  it('A5: a key whose source was removed is refused', () => {
+    const n = clean().synthesized_output.sources.length;
+    expect(() => applyEdits(clean(), [k('a', 'https://example.org/key-a'), { kind: 'remove_source', index: n }, { kind: 'add_section', id: 's', title: 'T', place: 'before_debate', text: 'A fact.[@a]' }])).toThrow(/unknown source key "a"/);
+  });
+});
+
+describe('inserting a finding: everything counted by position (R53 A2)', () => {
+  const base = () => {
+    const r = clean();
+    const L = r.synthesized_output.jaw_drop_layers;
+    while (L.length < 4) L.push({ ...L[0], title: `Finding ${L.length + 1}`, content: `Content ${L.length + 1}.[1]`, level: L.length + 1 });
+    r.overview_findings = L.map((_, i) => `Explanation ${i + 1}.[1]`);
+    r.finding_connectors = ['After 1.', 'After 2.'];
+    return r;
+  };
+  const add = (index: number): Edit => ({ kind: 'add_section', id: 'n', as: 'finding', index, title: 'New', text: 'New finding.[1]', short: 'New short.[1]' });
+  it('levels are renumbered so no two findings share one', () => {
+    const out = applyEdits(base(), [add(1)]);
+    expect(out.synthesized_output.jaw_drop_layers.map((l) => l.level)).toEqual([1, 2, 3, 4, 5]);
+  });
+  it('connectors next to the new finding are blanked; the others keep their findings', () => {
+    const out = applyEdits(base(), [add(1)]);
+    expect(out.finding_connectors).toEqual(['', '', 'After 2.']);
+    expect(applyEdits(base(), [add(0)]).finding_connectors).toEqual(['', 'After 1.', 'After 2.']);
+    expect(applyEdits(base(), [add(4)]).finding_connectors).toEqual(['After 1.', 'After 2.']);
+  });
+  it('a hide listed in the plan uses the positions after the insert', () => {
+    const out = applyHides(applyEdits(base(), [add(1)]), [{ kind: 'field', path: 'jaw_drop_layers.2.content', why: 'unsupported_claim', reason: 't' } as never]);
+    expect(out.synthesized_output.jaw_drop_layers[1].title).toBe('New');
+    expect(JSON.stringify(out.synthesized_output.jaw_drop_layers)).not.toContain('Content 2.');
+    expect(JSON.stringify(out.synthesized_output.jaw_drop_layers)).toContain('Content 3.');
+  });
+  it('a text edit after the insert uses the new positions; one before it the old', () => {
+    const r = base();
+    const t1 = r.synthesized_output.jaw_drop_layers[1].title;
+    const out = applyEdits(r, [{ kind: 'text', path: 'jaw_drop_layers.1.title', from: t1, to: 'Edited before' }, add(1), { kind: 'text', path: 'jaw_drop_layers.1.title', from: 'New', to: 'Edited after' }]);
+    expect(out.synthesized_output.jaw_drop_layers.map((l) => l.title).slice(0, 3)).toEqual(['The Records Survived by Accident', 'Edited after', 'Edited before']);
+  });
+  it('the short view may show one more finding when a plan adds one; other reports keep three', () => {
+    expect(applyEdits(base(), [add(1)]).added_finding_ids).toEqual(['n']);
+    expect(clean().added_finding_ids).toBeUndefined();
+    const f = readerFields(applyEdits(base(), [add(1)])).filter((x) => x.path.startsWith('@overview_findings.'));
+    expect(f).toHaveLength(4);
+    expect(readerFields(base()).filter((x) => x.path.startsWith('@overview_findings.'))).toHaveLength(3);
+  });
+  it('key findings and cards do not point at findings by position', () => {
+    const t = require('node:fs').readFileSync('src/lib/gate/types.ts', 'utf8') as string;
+    expect(t).not.toMatch(/finding_index|layer_index/);
   });
 });

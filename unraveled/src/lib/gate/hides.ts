@@ -10,7 +10,9 @@
  */
 import { leakIn } from './code-checks';
 import { readerFields } from './fields';
-import { sentences, wordCount } from './text';
+import { citations, sentences, wordCount } from './text';
+import { overviewFindingCount } from './overview-count';
+export { overviewFindingCount };
 import type { AddedSection, CheckId, GateResult, ReportRow } from './types';
 
 export interface Hide {
@@ -302,12 +304,15 @@ export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = 
   let c = structuredClone(r);
   const o = () => c.synthesized_output;
   const goneFindings = new Set<number>();
-  const keys = new Map<string, number>();
-  const addedFindings = new Set<string>();
-  const sectionEdits = edits.filter((e): e is Extract<Edit, { kind: 'add_section' }> => e.kind === 'add_section');
+  // Source keys live on the shown copy, so edits applied one call at a time (keepEmpty) still find them.
+  const keys = new Map<string, number>(Object.entries(c.source_keys ?? {}));
+  // Every string an edit brings is resolved and checked when the edit is applied: [@key] and lists become
+  // single [n] markers; anything key-like left over is refused, so it can never reach a reader.
+  const rk = (t: string) => resolveCitations(t, keys);
   for (const e of edits) {
     if (e.kind === 'culture') {
-      let entries = Object.entries(o().how_cultures_describe).map(([k, v]) => (k === e.from ? [e.to ?? k, e.text] as [string, string] : [k, v] as [string, string]));
+      const text = rk(e.text);
+      let entries = Object.entries(o().how_cultures_describe).map(([k, v]) => (k === e.from ? [e.to ?? k, text] as [string, string] : [k, v] as [string, string]));
       if (e.first) entries = [...entries.filter(([k]) => k === (e.to ?? e.from)), ...entries.filter(([k]) => k !== (e.to ?? e.from))];
       o().how_cultures_describe = Object.fromEntries(entries);
       if (e.to && e.to !== e.from) {
@@ -320,33 +325,36 @@ export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = 
     } else if (e.kind === 'add_source') {
       const same = e.source.url ? o().sources.findIndex((x) => x.url && x.url === e.source.url) : -1;
       if (same < 0) o().sources = [...o().sources, e.source];
-      if (e.key) keys.set(e.key, (same < 0 ? o().sources.length - 1 : same) + 1);
+      const n = (same < 0 ? o().sources.length - 1 : same) + 1;
+      if (e.key) {
+        if (keys.has(e.key) && keys.get(e.key) !== n) throw new Error(`add_source: key "${e.key}" already names another source`);
+        keys.set(e.key, n);
+      }
     } else if (e.kind === 'add_section') {
-      if ((c.added_sections ?? []).some((x) => x.id === e.id) || addedFindings.has(e.id)) throw new Error(`add_section: a section "${e.id}" is already added`);
+      if ((c.added_sections ?? []).some((x) => x.id === e.id) || (c.added_finding_ids ?? []).includes(e.id)) throw new Error(`add_section: a section "${e.id}" is already added`);
+      const text = rk(e.text);
+      if (citations(text).length === 0) throw new Error(`add_section: "${e.title.slice(0, 60)}" cites no source`);
       if (e.as === 'finding') {
         // Positions shift when a finding is inserted: a hidden-finding edit listed earlier would then point at the wrong one.
         if (goneFindings.size) throw new Error('add_section: add findings before any hide_finding edit');
-        const layers = o().jaw_drop_layers;
-        const at = Math.max(0, Math.min(e.index, layers.length));
-        layers.splice(at, 0, { level: at + 1, title: e.title, content: e.text, evidence_hook: e.hook ?? '' } as (typeof layers)[number]);
-        if (c.overview_findings) { const ov = [...c.overview_findings]; while (ov.length < at) ov.push(null as never); ov.splice(at, 0, (e.short ?? null) as never); c.overview_findings = ov; }
-        else if (e.short) c.overview_findings = layers.map((_, i) => (i === at ? e.short! : null)) as never;
-        addedFindings.add(e.id);
+        insertFinding(c, e.index, { title: rk(e.title), content: text, evidence_hook: e.hook ? rk(e.hook) : '' }, e.short ? rk(e.short) : null);
+        c.added_finding_ids = [...(c.added_finding_ids ?? []), e.id];
       } else {
-        c.added_sections = [...(c.added_sections ?? []), { id: e.id, title: e.title, text: e.text, place: e.place }];
+        c.added_sections = [...(c.added_sections ?? []), { id: e.id, title: rk(e.title), text, place: e.place }];
       }
     } else if (e.kind === 'text') {
       const cur = textAt(c, e.path);
-      if (cur == null || !cur.includes(e.from)) throw new Error(`text edit target not found in ${e.path}: "${e.from.slice(0, 80)}"`);
-      setTextAt(c, e.path, cur.replace(e.from, e.to).replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim());
+      const from = rk(e.from);
+      if (cur == null || !cur.includes(from)) throw new Error(`text edit target not found in ${e.path}: "${from.slice(0, 80)}"`);
+      setTextAt(c, e.path, cur.replace(from, rk(e.to)).replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim());
     } else if (e.kind === 'set') {
       const cur = textAt(c, e.path);
       if (cur != null && cur.trim()) throw new Error(`set: ${e.path} is not empty; use a text edit`);
-      setTextAt(c, e.path, e.to.trim());
+      setTextAt(c, e.path, rk(e.to).trim());
     } else if (e.kind === 'pair_explanations') {
       const layers = o().jaw_drop_layers;
       for (const p of e.pairs) if (!layers.some((l) => l.title === p.title)) throw new Error(`pair_explanations: no finding titled "${p.title.slice(0, 60)}"`);
-      c.overview_findings = layers.map((l) => e.pairs.find((p) => p.title === l.title)?.text ?? null) as never;
+      c.overview_findings = layers.map((l) => { const t = e.pairs.find((p) => p.title === l.title)?.text; return t == null ? null : rk(t); }) as never;
     } else if (e.kind === 'remove_item') {
       const key = e.path.slice(1) as 'overview_findings' | 'finding_connectors';
       const list = c[key] as string[] | null | undefined;
@@ -356,14 +364,17 @@ export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = 
       const n = e.index + 1;
       o().sources = o().sources.filter((_, i) => i !== e.index);
       c = renumber(c, n);
+      // Keys follow their sources: the removed one is forgotten, later ones move down by one.
+      for (const [k, v] of [...keys]) { if (v === n) keys.delete(k); else if (v > n) keys.set(k, v - 1); }
     } else if (e.kind === 'hide_finding') {
       goneFindings.add(e.index);
     }
   }
+  if (keys.size) c.source_keys = Object.fromEntries(keys);
   if (goneFindings.size) {
     // Permanent check (24 Dec): the overview's linking lines into and out of a removed
     // finding go too. Connector n sits after the n-th overview finding.
-    const top = o().jaw_drop_layers.map((l, i) => ({ l, i })).filter(({ l }) => !isMetaToolFinding(l)).slice(0, 3).map(({ i }) => i);
+    const top = o().jaw_drop_layers.map((l, i) => ({ l, i })).filter(({ l }) => !isMetaToolFinding(l)).slice(0, overviewFindingCount(c)).map(({ i }) => i);
     if (c.finding_connectors) {
       const conn = [...c.finding_connectors];
       for (const gi of goneFindings) {
@@ -377,12 +388,6 @@ export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = 
     o().jaw_drop_layers = o().jaw_drop_layers.filter((_, i) => !goneFindings.has(i));
     if (c.overview_findings) c.overview_findings = c.overview_findings.filter((_, i) => !goneFindings.has(i));
   }
-  if (keys.size || /\[@/.test(JSON.stringify(edits))) c = resolveKeys(c, keys);
-  // An added section or finding must cite at least one source (after keys are resolved).
-  for (const e of sectionEdits) {
-    const text = e.as === 'finding' ? o().jaw_drop_layers.find((l) => l.title === e.title)?.content : c.added_sections?.find((x) => x.id === e.id)?.text;
-    if (!text || !/\[\d+\]/.test(text)) throw new Error(`add_section: "${e.title.slice(0, 60)}" cites no source`);
-  }
   if (keepEmpty) return c;
   // Emptied list items are dropped.
   o().open_questions = (o().open_questions ?? []).filter((q) => q.trim());
@@ -392,20 +397,45 @@ export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = 
   return c;
 }
 
-/** Turns [@key] into the number of the source added under that key, in every string. An unknown key is refused. */
-function resolveKeys(r: ReportRow, keys: Map<string, number>): ReportRow {
-  const fix = (t: string) => t.replace(/\[@([A-Za-z0-9_-]+)\]/g, (_, k: string) => {
-    const n = keys.get(k);
-    if (n == null) throw new Error(`unknown source key "${k}"`);
-    return `[${n}]`;
+/**
+ * Citation markers in plan text: [@key] becomes the number of the source added under that key, and a list
+ * ([4, 5], [@a, @b], [@a, 2]) becomes separate markers ([4][5]), the only form the page links. An unknown key is
+ * refused; anything still looking like a key afterwards is refused too, so it can never reach a reader.
+ */
+export function resolveCitations(t: string, keys: Map<string, number>): string {
+  const out = t.replace(/\[\s*((?:@[A-Za-z0-9_-]+|\d+)(?:\s*,\s*(?:@[A-Za-z0-9_-]+|\d+))*)\s*\]/g, (whole, list: string) => {
+    const items = list.split(/\s*,\s*/);
+    if (items.length === 1 && !items[0].startsWith('@')) return whole;
+    return items.map((it) => {
+      if (!it.startsWith('@')) return `[${it}]`;
+      const n = keys.get(it.slice(1));
+      if (n == null) throw new Error(`unknown source key "${it.slice(1)}"`);
+      return `[${n}]`;
+    }).join('');
   });
-  const walk = (v: unknown, key?: string): unknown => {
-    if (typeof v === 'string') return key === 'url' ? v : fix(v);
-    if (Array.isArray(v)) return v.map((x) => walk(x));
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
-    return v;
-  };
-  return walk(r) as ReportRow;
+  if (/\[\s*@/.test(out)) throw new Error(`unresolved source key in: "${out.slice(0, 80)}"`);
+  return out;
+}
+
+/**
+ * Inserts a finding at `at`, keeping everything counted by position in step: its short-view explanation goes
+ * in at the same place, levels are renumbered (no two findings share one), and the short-view connectors on
+ * either side of the new finding are blanked so no linking line points at the wrong finding.
+ */
+function insertFinding(c: ReportRow, at0: number, layer: { title: string; content: string; evidence_hook: string }, short: string | null): void {
+  const layers = c.synthesized_output.jaw_drop_layers;
+  const at = Math.max(0, Math.min(at0, layers.length));
+  const shownBefore = layers.slice(0, at).filter((l) => !isMetaToolFinding(l)).length;
+  layers.splice(at, 0, { level: at + 1, ...layer } as (typeof layers)[number]);
+  layers.forEach((l, i) => { (l as { level: number }).level = i + 1; });
+  if (c.overview_findings) { const ov = [...c.overview_findings]; while (ov.length < at) ov.push(null as never); ov.splice(at, 0, short as never); c.overview_findings = ov; }
+  else if (short) c.overview_findings = layers.map((_, i) => (i === at ? short : null)) as never;
+  if (c.finding_connectors && shownBefore < 4) {
+    const conn = [...c.finding_connectors];
+    if (shownBefore > 0 && shownBefore - 1 < conn.length) conn[shownBefore - 1] = '';
+    if (shownBefore <= conn.length) conn.splice(shownBefore, 0, '');
+    c.finding_connectors = conn;
+  }
 }
 
 /** Drops citation [n] and shifts every later number down by one, in every string. */

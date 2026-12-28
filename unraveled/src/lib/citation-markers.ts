@@ -15,5 +15,5 @@ export function stripCitationMarkers(text: string): string {
 
 /** True when the text carries [n] citation markers. Text without them is rendered exactly as before. */
 export function hasCitationMarkers(text: string | null | undefined): boolean {
-  return !!text && /\[\d+\]/.test(text);
+  return !!text && /\[\d+(?:\s*[,–-]\s*\d+)*\]/.test(text);
 }

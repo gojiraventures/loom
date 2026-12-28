@@ -5,6 +5,7 @@
  * legendary_patterns, circumstantial_convergence) are not listed.
  */
 import type { ReportRow } from './types';
+import { overviewFindingCount } from './overview-count';
 
 export type FieldRole =
   | 'title' | 'heading' | 'intro' | 'body' | 'pullquote' | 'summary' | 'list_item'
@@ -44,7 +45,7 @@ export function readerFields(r: ReportRow): Field[] {
   add({ path: '@narrative_bridge', where: 'Lead-in to the evidence (overview)', role: 'connector', text: str(r.narrative_bridge) });
 
   const layers = o.jaw_drop_layers ?? [];
-  const top = layers.map((l, i) => ({ l, i })).filter(({ l }) => !hiddenFromOverview(l)).slice(0, 3);
+  const top = layers.map((l, i) => ({ l, i })).filter(({ l }) => !hiddenFromOverview(l)).slice(0, overviewFindingCount(r));
   top.forEach(({ l, i }, n) => {
     const shown = r.overview_findings?.[i];
     if (shown) add({ path: `@overview_findings.${i}`, where: `Overview finding ${n + 1}: explanation under "${l.title}"`, role: 'summary', text: shown, pairedBody: `${l.title}\n\n${l.content}` });
