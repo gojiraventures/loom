@@ -32,6 +32,17 @@ export interface ReportRow {
   origin_context: string | null;
   selected_components: { id: string; enabled?: boolean; data?: unknown }[] | null;
   editorial_review?: unknown;
+  /** Sections added by an approved reader plan (never stored on the report itself). */
+  added_sections?: AddedSection[];
+}
+
+/** A titled section added by a reader plan, with its text citing the page's source list by number. */
+export interface AddedSection {
+  id: string;
+  title: string;
+  text: string;
+  /** Where it shows, in both views. */
+  place: 'before_debate';
 }
 
 export type CheckId =

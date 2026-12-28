@@ -1,3 +1,5 @@
+import { MaybeCited } from '@/components/MaybeCited';
+
 interface OriginContextProps {
   text: string;
 }
@@ -14,7 +16,7 @@ export function OriginContext({ text }: OriginContextProps) {
         <div className="max-w-2xl space-y-4">
           {paragraphs.map((para, i) => (
             <p key={i} className="text-base text-text-secondary leading-[1.85]">
-              {para}
+              <MaybeCited text={para} />
             </p>
           ))}
         </div>

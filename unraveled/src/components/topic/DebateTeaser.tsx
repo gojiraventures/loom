@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { MaybeCited } from '@/components/MaybeCited';
 
 interface DebateTeaserProps {
   /** The full cases (no longer excerpted here; kept for callers). */
@@ -29,7 +30,7 @@ export function DebateTeaser({
       <div className="max-w-[var(--spacing-content)] mx-auto px-6 py-8">
         {transitionIn && (
           <p className="text-base text-text-secondary leading-[1.85] mb-6 max-w-2xl">
-            {transitionIn}
+            <MaybeCited text={transitionIn} />
           </p>
         )}
         <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary block mb-2">
@@ -38,7 +39,7 @@ export function DebateTeaser({
         <h2 className="font-serif text-xl sm:text-2xl mb-4">Two Cases. You Decide.</h2>
         {debateIntro && (
           <p className="text-sm text-text-secondary leading-[1.85] mb-6 max-w-2xl">
-            {debateIntro}
+            <MaybeCited text={debateIntro} />
           </p>
         )}
         <div className="grid sm:grid-cols-2 gap-px border border-border">
@@ -49,7 +50,7 @@ export function DebateTeaser({
                 The Case For
               </span>
             </div>
-            <p className="text-sm text-text-secondary leading-[1.8]">{advocateText}</p>
+            <p className="text-sm text-text-secondary leading-[1.8]"><MaybeCited text={advocateText} /></p>
           </div>
           <div className="p-5 bg-ground-light/20 border-t sm:border-t-0 sm:border-l border-border">
             <div className="flex items-center gap-2 mb-3">
@@ -58,7 +59,7 @@ export function DebateTeaser({
                 The Case Against
               </span>
             </div>
-            <p className="text-sm text-text-secondary leading-[1.8]">{skepticText}</p>
+            <p className="text-sm text-text-secondary leading-[1.8]"><MaybeCited text={skepticText} /></p>
           </div>
         </div>
         <div className="mt-4">

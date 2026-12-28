@@ -63,6 +63,12 @@ export function readerFields(r: ReportRow): Field[] {
   add({ path: '@overview_skeptic_summary', where: 'Debate teaser: case against', role: 'summary', text: str(r.overview_skeptic_summary), pairedBody: str(o.skeptic_case) });
   (r.section_transitions ?? []).slice(0, 2).forEach((t, i) => add({ path: `@section_transitions.${i}`, where: `Overview transition ${i + 1}`, role: 'connector', text: str(t) }));
 
+  // Sections added by a reader plan show in both views, before the debate: checked like any other text.
+  (r.added_sections ?? []).forEach((x, i) => {
+    add({ path: `@added_sections.${i}.title`, where: `Added section ${i + 1} heading`, role: 'heading', text: str(x.title), pairedBody: str(x.text) });
+    add({ path: `@added_sections.${i}.text`, where: `Added section ${i + 1}: "${str(x.title)}"`, role: 'body', text: str(x.text) });
+  });
+
   // Deep view
   add({ path: '@driving_question', where: 'Driving question', role: 'question', text: str(r.driving_question) });
   if (r.quick_brief) add({ path: '@quick_brief', where: 'Quick brief', role: 'summary', text: r.quick_brief });

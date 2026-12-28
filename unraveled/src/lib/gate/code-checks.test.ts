@@ -166,7 +166,9 @@ describe('gate code checks: real bugs that reached the live site', () => {
     const deep = page.indexOf("{viewMode === 'deep' && (");
     expect(page.indexOf('id="quick-brief"')).toBeGreaterThan(deep);
     expect(page.indexOf('id="quick-brief"')).toBeLessThan(page.indexOf('id="the-evidence"'));
-    expect(page.indexOf('Entities In This Report')).toBeGreaterThan(page.indexOf('id="sources"'));
+    // The source list is a component (28 Dec: reused under the overview when it cites); its place in the deep view is where it is called.
+    expect(page.indexOf('Entities In This Report')).toBeGreaterThan(page.indexOf('{output.sources.length > 0 && <SourcesList'));
+    expect(page.indexOf('{output.sources.length > 0 && <SourcesList')).toBeGreaterThan(deep);
     expect(page).toMatch(/shown = applyHides\(/);
     expect(page).toMatch(/re-checking every source in this report/);
     expect(readFileSync('src/components/topic/SignupCTA.tsx', 'utf8')).not.toMatch(/credibility rating/);

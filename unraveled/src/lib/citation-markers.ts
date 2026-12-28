@@ -12,3 +12,8 @@ export function stripCitationMarkers(text: string): string {
     .replace(/ {2,}/g, ' ')
     .replace(/\s+([.,;:])/g, '$1');
 }
+
+/** True when the text carries [n] citation markers. Text without them is rendered exactly as before. */
+export function hasCitationMarkers(text: string | null | undefined): boolean {
+  return !!text && /\[\d+\]/.test(text);
+}

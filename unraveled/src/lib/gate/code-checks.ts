@@ -220,6 +220,9 @@ export function codeChecks(r: ReportRow, stored: ReportRow = r): { blockers: Gat
     if (f.role === 'culture' && citations(t).length === 0) {
       blockers.push(issue('missing_citation', f, `No source connects ${f.culture ?? 'this culture'} to the topic.`));
     }
+    if (f.path.match(/^@added_sections\.\d+\.text$/) && citations(t).length === 0) {
+      blockers.push(issue('missing_citation', f, 'This added section cites no source.'));
+    }
     if (f.path.match(/^jaw_drop_layers\.\d+\.content$/) && citations(t).length === 0) {
       blockers.push(issue('missing_citation', f, 'This finding cites no source.'));
     }

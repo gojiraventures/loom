@@ -43,6 +43,8 @@ import { OverviewSummary } from '@/components/topic/OverviewSummary';
 import { OriginContext } from '@/components/topic/OriginContext';
 import { TopFindings } from '@/components/topic/TopFindings';
 import { DebateTeaser } from '@/components/topic/DebateTeaser';
+import { AddedSection, sectionAnchor } from '@/components/topic/AddedSection';
+import { hasCitationMarkers } from '@/lib/citation-markers';
 import { TraditionSamples } from '@/components/topic/TraditionSamples';
 import { SignupCTA } from '@/components/topic/SignupCTA';
 import { reportTitle } from '@/lib/report-title';
@@ -249,6 +251,9 @@ export default async function TopicPage({
   const debateIntro = (dossierMeta?.debate_intro as string | null) ?? null;
   const sectionTransitions = (dossierMeta?.section_transitions as string[] | null) ?? null;
   const originContext = (dossierMeta?.origin_context as string | null) ?? null;
+  // Sections an approved plan adds (shown in both views, before the debate) and whether the overview cites sources.
+  const addedSections = shown.added_sections ?? [];
+  const overviewCites = [overviewSummary, originContext, narrativeBridge, debateIntro, overviewAdvocate, overviewSkeptic, ...(overviewFindings ?? []), ...(findingConnectors ?? []), ...(sectionTransitions ?? []), ...addedSections.map((x) => x.text)].some((t) => hasCitationMarkers(t));
 
   // Load entity index for auto-linking mentions in text
   const entityIndex = await loadEntityIndex();
@@ -346,6 +351,7 @@ export default async function TopicPage({
     ...(showTimeline ? [{ id: 'chronology', label: 'Chronology' }] : []),
     { id: 'the-evidence', label: 'The Evidence' },
     ...(showResearchSummary ? [{ id: 'research-summary', label: 'Summary' }] : []),
+    ...addedSections.map((x) => ({ id: sectionAnchor(x.id), label: x.title })),
     { id: 'the-debate', label: 'The Debate' },
     ...(showGrid ? [{ id: 'shared-elements', label: 'Shared Elements' }] : []),
     ...(Object.keys(output.how_cultures_describe).length > 0 ? [{ id: 'in-their-own-words', label: 'How Traditions Tell It' }] : []),
@@ -491,6 +497,7 @@ export default async function TopicPage({
             narrativeBridge={narrativeBridge}
             findingConnectors={findingConnectors}
           />
+          {addedSections.map((x) => <AddedSection key={x.id} section={x} />)}
           <DebateTeaser
             advocateCase={output.advocate_case ?? ''}
             skepticCase={output.skeptic_case ?? ''}
@@ -508,6 +515,7 @@ export default async function TopicPage({
               transitionIn={sectionTransitions?.[1] ?? null}
             />
           )}
+          {overviewCites && output.sources.length > 0 && <SourcesList sources={output.sources} />}
           <SignupCTA
             topicTitle={output.title}
             slug={slug}
@@ -719,6 +727,8 @@ export default async function TopicPage({
           </div>
         </figure>
       )}
+
+      {addedSections.map((x) => <AddedSection key={x.id} section={x} />)}
 
       {/* ── Advocate vs Skeptic (a hidden case leaves no empty column) ───── */}
       {(output.advocate_case?.trim() || output.skeptic_case?.trim()) && (
@@ -1041,32 +1051,7 @@ export default async function TopicPage({
       <RelatedResearch currentSlug={slug} traditions={output.traditions_analyzed} />
 
       {/* ── Sources ──────────────────────────────────────────────────────── */}
-      {output.sources.length > 0 && (
-        <section id="sources">
-          <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-16">
-            <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
-              Sources
-            </span>
-            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-6">Primary References</h2>
-            <div className="space-y-0">
-              {/* First 3 sources — visible to everyone */}
-              {output.sources.slice(0, 3).map((s, i) => (
-                <SourceRow key={i} s={s} i={i} />
-              ))}
-            </div>
-            {/* Remaining sources — requires free account */}
-            {output.sources.length > 3 && (
-              <ContentGate requiredRole="paid" feature="Full linked source bibliography">
-                <div className="space-y-0">
-                  {output.sources.slice(3).map((s, i) => (
-                    <SourceRow key={i + 3} s={s} i={i + 3} />
-                  ))}
-                </div>
-              </ContentGate>
-            )}
-          </div>
-        </section>
-      )}
+      {output.sources.length > 0 && <SourcesList sources={output.sources} />}
 
       {/* ── Share — bottom, more prominent ──────────────────────────────────── */}
       <div className="max-w-[var(--spacing-content)] mx-auto px-6 py-8 w-full border-t border-border/40">
@@ -1148,6 +1133,36 @@ export default async function TopicPage({
 }
 
 type Source = SynthesizedOutput['sources'][number];
+
+/** The source list (first three for everyone, the rest for subscribers). Also shown under the overview when its text cites sources. */
+function SourcesList({ sources }: { sources: Source[] }) {
+  return (
+        <section id="sources">
+          <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-16">
+            <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
+              Sources
+            </span>
+            <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-6">Primary References</h2>
+            <div className="space-y-0">
+              {/* First 3 sources — visible to everyone */}
+              {sources.slice(0, 3).map((s, i) => (
+                <SourceRow key={i} s={s} i={i} />
+              ))}
+            </div>
+            {/* Remaining sources — requires free account */}
+            {sources.length > 3 && (
+              <ContentGate requiredRole="paid" feature="Full linked source bibliography">
+                <div className="space-y-0">
+                  {sources.slice(3).map((s, i) => (
+                    <SourceRow key={i + 3} s={s} i={i + 3} />
+                  ))}
+                </div>
+              </ContentGate>
+            )}
+          </div>
+        </section>
+  );
+}
 
 function SourceRow({ s, i }: { s: Source; i: number }) {
   return (

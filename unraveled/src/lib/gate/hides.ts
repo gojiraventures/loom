@@ -11,7 +11,7 @@
 import { leakIn } from './code-checks';
 import { readerFields } from './fields';
 import { sentences, wordCount } from './text';
-import type { CheckId, GateResult, ReportRow } from './types';
+import type { AddedSection, CheckId, GateResult, ReportRow } from './types';
 
 export interface Hide {
   kind: 'field' | 'sentence' | 'link';
@@ -225,6 +225,8 @@ export function textAt(r: ReportRow, path: string): string | null {
   const o = r.synthesized_output as unknown as Obj;
   const comp = componentText(r, path);
   if (comp) return comp.get();
+  const sec = /^@added_sections\.(\d+)\.(title|text)$/.exec(path);
+  if (sec) return r.added_sections?.[Number(sec[1])]?.[sec[2] as 'title' | 'text'] ?? null;
   if (path.startsWith('@')) {
     const m = /^@([a-z_]+)(?:\.(\d+))?$/.exec(path);
     if (!m) return null;
@@ -242,6 +244,8 @@ function setTextAt(r: ReportRow, path: string, text: string): void {
   const o = r.synthesized_output as unknown as Obj;
   const comp = componentText(r, path);
   if (comp) { comp.set(text); return; }
+  const sec = /^@added_sections\.(\d+)\.(title|text)$/.exec(path);
+  if (sec) { const x = r.added_sections?.[Number(sec[1])]; if (x) x[sec[2] as 'title' | 'text'] = text; return; }
   if (path.startsWith('@')) {
     const m = /^@([a-z_]+)(?:\.(\d+))?$/.exec(path)!;
     const root = r as unknown as Obj;
@@ -283,13 +287,24 @@ export type Edit =
   /** A whole finding hidden, with its overview explanation. */
   | { kind: 'hide_finding'; index: number }
   | { kind: 'source'; index: number; set: Partial<ReportRow['synthesized_output']['sources'][number]> }
-  | { kind: 'add_source'; source: ReportRow['synthesized_output']['sources'][number] };
+  /** `key`: text anywhere in the plan can cite it as [@key]; a source already listed (same link) is reused. */
+  | { kind: 'add_source'; source: ReportRow['synthesized_output']['sources'][number]; key?: string }
+  /**
+   * A titled section with its own text, citing sources by [n] or [@key]. As a section it shows where `place`
+   * says (both views); as a finding it is inserted among the findings at `index`, with `short` as its
+   * short-view explanation. Refused when its text cites no source.
+   */
+  | { kind: 'add_section'; id: string; title: string; text: string; as?: 'section'; place: AddedSection['place'] }
+  | { kind: 'add_section'; id: string; title: string; text: string; as: 'finding'; index: number; short?: string; hook?: string };
 
 /** `keepEmpty`: leave emptied list items in place (for applying edits one at a time without shifting indexes). */
 export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = {}): ReportRow {
   let c = structuredClone(r);
   const o = () => c.synthesized_output;
   const goneFindings = new Set<number>();
+  const keys = new Map<string, number>();
+  const addedFindings = new Set<string>();
+  const sectionEdits = edits.filter((e): e is Extract<Edit, { kind: 'add_section' }> => e.kind === 'add_section');
   for (const e of edits) {
     if (e.kind === 'culture') {
       let entries = Object.entries(o().how_cultures_describe).map(([k, v]) => (k === e.from ? [e.to ?? k, e.text] as [string, string] : [k, v] as [string, string]));
@@ -303,7 +318,23 @@ export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = 
     } else if (e.kind === 'source') {
       if (o().sources[e.index]) o().sources[e.index] = { ...o().sources[e.index], ...e.set };
     } else if (e.kind === 'add_source') {
-      o().sources = [...o().sources, e.source];
+      const same = e.source.url ? o().sources.findIndex((x) => x.url && x.url === e.source.url) : -1;
+      if (same < 0) o().sources = [...o().sources, e.source];
+      if (e.key) keys.set(e.key, (same < 0 ? o().sources.length - 1 : same) + 1);
+    } else if (e.kind === 'add_section') {
+      if ((c.added_sections ?? []).some((x) => x.id === e.id) || addedFindings.has(e.id)) throw new Error(`add_section: a section "${e.id}" is already added`);
+      if (e.as === 'finding') {
+        // Positions shift when a finding is inserted: a hidden-finding edit listed earlier would then point at the wrong one.
+        if (goneFindings.size) throw new Error('add_section: add findings before any hide_finding edit');
+        const layers = o().jaw_drop_layers;
+        const at = Math.max(0, Math.min(e.index, layers.length));
+        layers.splice(at, 0, { level: at + 1, title: e.title, content: e.text, evidence_hook: e.hook ?? '' } as (typeof layers)[number]);
+        if (c.overview_findings) { const ov = [...c.overview_findings]; while (ov.length < at) ov.push(null as never); ov.splice(at, 0, (e.short ?? null) as never); c.overview_findings = ov; }
+        else if (e.short) c.overview_findings = layers.map((_, i) => (i === at ? e.short! : null)) as never;
+        addedFindings.add(e.id);
+      } else {
+        c.added_sections = [...(c.added_sections ?? []), { id: e.id, title: e.title, text: e.text, place: e.place }];
+      }
     } else if (e.kind === 'text') {
       const cur = textAt(c, e.path);
       if (cur == null || !cur.includes(e.from)) throw new Error(`text edit target not found in ${e.path}: "${e.from.slice(0, 80)}"`);
@@ -346,6 +377,12 @@ export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = 
     o().jaw_drop_layers = o().jaw_drop_layers.filter((_, i) => !goneFindings.has(i));
     if (c.overview_findings) c.overview_findings = c.overview_findings.filter((_, i) => !goneFindings.has(i));
   }
+  if (keys.size || /\[@/.test(JSON.stringify(edits))) c = resolveKeys(c, keys);
+  // An added section or finding must cite at least one source (after keys are resolved).
+  for (const e of sectionEdits) {
+    const text = e.as === 'finding' ? o().jaw_drop_layers.find((l) => l.title === e.title)?.content : c.added_sections?.find((x) => x.id === e.id)?.text;
+    if (!text || !/\[\d+\]/.test(text)) throw new Error(`add_section: "${e.title.slice(0, 60)}" cites no source`);
+  }
   if (keepEmpty) return c;
   // Emptied list items are dropped.
   o().open_questions = (o().open_questions ?? []).filter((q) => q.trim());
@@ -353,6 +390,22 @@ export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = 
   const wis = o().where_it_stands;
   if (wis) for (const k of ['agreed', 'disputed', 'unresolved', 'would_settle'] as const) if (wis[k]) wis[k] = wis[k]!.filter((t) => t.trim());
   return c;
+}
+
+/** Turns [@key] into the number of the source added under that key, in every string. An unknown key is refused. */
+function resolveKeys(r: ReportRow, keys: Map<string, number>): ReportRow {
+  const fix = (t: string) => t.replace(/\[@([A-Za-z0-9_-]+)\]/g, (_, k: string) => {
+    const n = keys.get(k);
+    if (n == null) throw new Error(`unknown source key "${k}"`);
+    return `[${n}]`;
+  });
+  const walk = (v: unknown, key?: string): unknown => {
+    if (typeof v === 'string') return key === 'url' ? v : fix(v);
+    if (Array.isArray(v)) return v.map((x) => walk(x));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
+    return v;
+  };
+  return walk(r) as ReportRow;
 }
 
 /** Drops citation [n] and shifts every later number down by one, in every string. */

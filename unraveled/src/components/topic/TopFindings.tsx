@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { JawDropLayer } from '@/lib/research/types';
 import { CitedText } from '@/components/CitedText';
+import { MaybeCited } from '@/components/MaybeCited';
 
 interface TopFindingsProps {
   layers: JawDropLayer[];
@@ -59,7 +60,7 @@ export function TopFindings({
         {/* Narrative bridge — flows directly from the summary, replaces the generic h2 */}
         {narrativeBridge ? (
           <p className="text-base text-text-secondary leading-[1.85] mb-6 max-w-2xl">
-            {narrativeBridge}
+            <MaybeCited text={narrativeBridge} />
           </p>
         ) : (
           <h2 className="font-serif text-xl sm:text-2xl mb-6">
@@ -96,7 +97,7 @@ export function TopFindings({
                 {!isLast && (
                   connector ? (
                     <p className="text-sm text-text-tertiary/70 italic py-2">
-                      {connector}
+                      <MaybeCited text={connector} />
                     </p>
                   ) : (
                     <div className="border-t border-border/30 my-1" />
