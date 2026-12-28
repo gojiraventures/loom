@@ -23,6 +23,17 @@ describe('plan sections (Mike, 28 Dec): one general way to add a titled section 
     expect(out.synthesized_output.sources).toHaveLength(n0 + 1);
   });
 
+  it('a section can also sit just after the debate', () => {
+    const out = applyEdits(clean(), [{ kind: 'add_section', id: 'c', title: 'How Different Cultures Tell It', place: 'after_debate', text: 'Not seven versions of Noah.[1]' }]);
+    expect(out.added_sections![0].place).toBe('after_debate');
+  });
+
+  it('the page shows each section at its place in both views', () => {
+    const page = require('node:fs').readFileSync('src/app/topics/[slug]/page.tsx', 'utf8') as string;
+    expect(page.match(/x\.place === 'before_debate'\)\.map\(\(x\) => <AddedSection/g)).toHaveLength(2);
+    expect(page.match(/x\.place === 'after_debate'\)\.map\(\(x\) => <AddedSection/g)).toHaveLength(2);
+  });
+
   it('the same kind of edit adds a finding at the place the plan says, with its short-view explanation', () => {
     const r = clean();
     r.overview_findings = r.synthesized_output.jaw_drop_layers.map((_, i) => `Explanation ${i + 1}.[1]`);

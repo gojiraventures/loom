@@ -41,8 +41,8 @@ export interface AddedSection {
   id: string;
   title: string;
   text: string;
-  /** Where it shows, in both views. */
-  place: 'before_debate';
+  /** Where it shows, in both views: just before the debate, or just after it (before the cultures). */
+  place: 'before_debate' | 'after_debate';
 }
 
 export type CheckId =

@@ -351,8 +351,9 @@ export default async function TopicPage({
     ...(showTimeline ? [{ id: 'chronology', label: 'Chronology' }] : []),
     { id: 'the-evidence', label: 'The Evidence' },
     ...(showResearchSummary ? [{ id: 'research-summary', label: 'Summary' }] : []),
-    ...addedSections.map((x) => ({ id: sectionAnchor(x.id), label: x.title })),
+    ...addedSections.filter((x) => x.place === 'before_debate').map((x) => ({ id: sectionAnchor(x.id), label: x.title })),
     { id: 'the-debate', label: 'The Debate' },
+    ...addedSections.filter((x) => x.place === 'after_debate').map((x) => ({ id: sectionAnchor(x.id), label: x.title })),
     ...(showGrid ? [{ id: 'shared-elements', label: 'Shared Elements' }] : []),
     ...(Object.keys(output.how_cultures_describe).length > 0 ? [{ id: 'in-their-own-words', label: 'How Traditions Tell It' }] : []),
     { id: 'open-questions', label: 'Open Questions' },
@@ -497,7 +498,7 @@ export default async function TopicPage({
             narrativeBridge={narrativeBridge}
             findingConnectors={findingConnectors}
           />
-          {addedSections.map((x) => <AddedSection key={x.id} section={x} />)}
+          {addedSections.filter((x) => x.place === 'before_debate').map((x) => <AddedSection key={x.id} section={x} />)}
           <DebateTeaser
             advocateCase={output.advocate_case ?? ''}
             skepticCase={output.skeptic_case ?? ''}
@@ -507,6 +508,7 @@ export default async function TopicPage({
             debateIntro={debateIntro}
             transitionIn={sectionTransitions?.[0] ?? null}
           />
+          {addedSections.filter((x) => x.place === 'after_debate').map((x) => <AddedSection key={x.id} section={x} />)}
           {traditionSamples.length > 0 && (
             <TraditionSamples
               traditions={traditionSamples}
@@ -728,7 +730,7 @@ export default async function TopicPage({
         </figure>
       )}
 
-      {addedSections.map((x) => <AddedSection key={x.id} section={x} />)}
+      {addedSections.filter((x) => x.place === 'before_debate').map((x) => <AddedSection key={x.id} section={x} />)}
 
       {/* ── Advocate vs Skeptic (a hidden case leaves no empty column) ───── */}
       {(output.advocate_case?.trim() || output.skeptic_case?.trim()) && (
@@ -778,6 +780,7 @@ export default async function TopicPage({
         </div>
       </section>
       )}
+      {addedSections.filter((x) => x.place === 'after_debate').map((x) => <AddedSection key={x.id} section={x} />)}
 
       {/* ── Where It Stands — neutral post-debate standings, NO winner ────── */}
       {output.where_it_stands && (
