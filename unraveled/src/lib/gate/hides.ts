@@ -398,14 +398,16 @@ export function applyEdits(r: ReportRow, edits: Edit[], { keepEmpty = false } = 
 }
 
 /**
- * Citation markers in plan text: [@key] becomes the number of the source added under that key, and a list
- * ([4, 5], [@a, @b], [@a, 2]) becomes separate markers ([4][5]), the only form the page links. An unknown key is
+ * Citation markers in plan text: [@key] becomes the number of the source added under that key, and a list with
+ * a key ([@a, @b], [@a, 2]) becomes separate markers ([n][m]). Number-only markers ([4], [4, 5]) are left exactly
+ * as written (R53 regression: live plans match text containing [2, 3]). An unknown key is
  * refused; anything still looking like a key afterwards is refused too, so it can never reach a reader.
  */
 export function resolveCitations(t: string, keys: Map<string, number>): string {
   const out = t.replace(/\[\s*((?:@[A-Za-z0-9_-]+|\d+)(?:\s*,\s*(?:@[A-Za-z0-9_-]+|\d+))*)\s*\]/g, (whole, list: string) => {
     const items = list.split(/\s*,\s*/);
-    if (items.length === 1 && !items[0].startsWith('@')) return whole;
+    // Number-only markers stay exactly as written: existing text and plans use [2, 3], and a find-and-replace must still match.
+    if (!items.some((it) => it.startsWith('@'))) return whole;
     return items.map((it) => {
       if (!it.startsWith('@')) return `[${it}]`;
       const n = keys.get(it.slice(1));

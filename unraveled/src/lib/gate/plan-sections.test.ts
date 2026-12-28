@@ -160,8 +160,14 @@ describe('plan sections, review fixes (R53 A)', () => {
   it('A3: lists of numbers and of keys are supported, and come out as separate markers', () => {
     const out = applyEdits(clean(), [k('a', 'https://example.org/key-a'), k('b', 'https://example.org/key-b'), { kind: 'add_section', id: 's', title: 'T', place: 'before_debate', text: 'One.[@a, @b] Two.[1, 2] Three.[@a, 2]' }]);
     const n = clean().synthesized_output.sources.length;
-    expect(out.added_sections![0].text).toBe(`One.[${n + 1}][${n + 2}] Two.[1][2] Three.[${n + 1}][2]`);
+    expect(out.added_sections![0].text).toBe(`One.[${n + 1}][${n + 2}] Two.[1, 2] Three.[${n + 1}][2]`);
     expect(hasCitationMarkers('Two.[1, 2]')).toBe(true);
+  });
+  it('regression: a live plan whose find text contains a number list still applies (rome-to-rome, tartaria, shroud)', () => {
+    const r = clean();
+    r.synthesized_output.executive_summary = 'A claim.[1, 2] Another.[1][2]';
+    const out = applyEdits(r, [{ kind: 'text', path: 'executive_summary', from: 'A claim.[1, 2]', to: 'A fixed claim.[1, 2]' }, { kind: 'text', path: 'executive_summary', from: 'Another.[1][2]', to: 'Another one.[1][2]' }]);
+    expect(out.synthesized_output.executive_summary).toBe('A fixed claim.[1, 2] Another one.[1][2]');
   });
   it('A3: anything like a key left unresolved is refused, never shown', () => {
     expect(() => applyEdits(clean(), [{ kind: 'add_section', id: 's', title: 'T', place: 'before_debate', text: 'A fact.[1] And [@ a].' }])).toThrow(/unresolved source key/);
