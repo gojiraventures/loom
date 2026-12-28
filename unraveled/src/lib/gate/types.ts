@@ -45,8 +45,8 @@ export interface AddedSection {
   id: string;
   title: string;
   text: string;
-  /** Where it shows, in both views: just before the debate, or just after it (before the cultures). */
-  place: 'before_debate' | 'after_debate';
+  /** Where it shows, in both views: just before the debate, just after it, or inside the cultures block (under its one heading, before the cards; its own title is not shown there). */
+  place: 'before_debate' | 'after_debate' | 'in_cultures';
 }
 
 export type CheckId =

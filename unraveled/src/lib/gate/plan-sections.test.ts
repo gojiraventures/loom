@@ -232,3 +232,27 @@ describe('inserting a finding: everything counted by position (R53 A2)', () => {
     expect(t).not.toMatch(/finding_index|layer_index/);
   });
 });
+
+describe('layout (R53 B)', () => {
+  it('B2: a section can sit inside the cultures block; its own title is not shown there, so the gate does not check it', () => {
+    const out = applyEdits(clean(), [{ kind: 'add_section', id: 'c', title: 'How Different Cultures Tell It', place: 'in_cultures', text: 'Not seven versions of Noah.[1]' }]);
+    const f = readerFields(out);
+    expect(f.some((x) => x.path === '@added_sections.0.title')).toBe(false);
+    expect(f.some((x) => x.path === '@added_sections.0.text')).toBe(true);
+    const page = require('node:fs').readFileSync('src/app/topics/[slug]/page.tsx', 'utf8') as string;
+    expect(page.match(/x\.place === 'in_cultures'/g)!.length).toBeGreaterThanOrEqual(3);
+  });
+  it('B3/B4: paragraph breaks are kept; text without a break renders exactly as before', async () => {
+    const { Paras } = await import('@/components/Paras');
+    const one = renderToStaticMarkup(createElement(Paras, { text: 'One paragraph.', className: 'c' }));
+    expect(one).toBe('<p class="c">One paragraph.</p>');
+    const two = renderToStaticMarkup(createElement(Paras, { text: 'First.\n\nSecond.', className: 'c' }));
+    expect(two).toBe('<p class="c">First.</p><p class="c">Second.</p>');
+  });
+  it('B1: the short view shows four findings only when a plan added one', () => {
+    const t = require('node:fs').readFileSync('src/components/topic/TopFindings.tsx', 'utf8') as string;
+    expect(t).toMatch(/maxShown = 3/);
+    const page = require('node:fs').readFileSync('src/app/topics/[slug]/page.tsx', 'utf8') as string;
+    expect(page).toMatch(/maxShown=\{overviewFindingCount\(shown\)\}/);
+  });
+});

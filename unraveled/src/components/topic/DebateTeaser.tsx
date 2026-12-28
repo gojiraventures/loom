@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { MaybeCited } from '@/components/MaybeCited';
+import { Paras } from '@/components/Paras';
 
 interface DebateTeaserProps {
   /** The full cases (no longer excerpted here; kept for callers). */
@@ -50,7 +51,7 @@ export function DebateTeaser({
                 The Case For
               </span>
             </div>
-            <p className="text-sm text-text-secondary leading-[1.8]"><MaybeCited text={advocateText} /></p>
+            <Paras text={advocateText} className="text-sm text-text-secondary leading-[1.8]" />
           </div>
           <div className="p-5 bg-ground-light/20 border-t sm:border-t-0 sm:border-l border-border">
             <div className="flex items-center gap-2 mb-3">
@@ -59,7 +60,7 @@ export function DebateTeaser({
                 The Case Against
               </span>
             </div>
-            <p className="text-sm text-text-secondary leading-[1.8]"><MaybeCited text={skepticText} /></p>
+            <Paras text={skepticText} className="text-sm text-text-secondary leading-[1.8]" />
           </div>
         </div>
         <div className="mt-4">

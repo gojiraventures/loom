@@ -43,7 +43,8 @@ import { OverviewSummary } from '@/components/topic/OverviewSummary';
 import { OriginContext } from '@/components/topic/OriginContext';
 import { TopFindings } from '@/components/topic/TopFindings';
 import { DebateTeaser } from '@/components/topic/DebateTeaser';
-import { AddedSection, sectionAnchor } from '@/components/topic/AddedSection';
+import { AddedSection, AddedSectionBody, sectionAnchor } from '@/components/topic/AddedSection';
+import { overviewFindingCount } from '@/lib/gate/overview-count';
 import { hasCitationMarkers } from '@/lib/citation-markers';
 import { TraditionSamples } from '@/components/topic/TraditionSamples';
 import { SignupCTA } from '@/components/topic/SignupCTA';
@@ -497,6 +498,7 @@ export default async function TopicPage({
             overviewExplanations={overviewFindings}
             narrativeBridge={narrativeBridge}
             findingConnectors={findingConnectors}
+            maxShown={overviewFindingCount(shown)}
           />
           {addedSections.filter((x) => x.place === 'before_debate').map((x) => <AddedSection key={x.id} section={x} />)}
           <DebateTeaser
@@ -515,6 +517,7 @@ export default async function TopicPage({
               slug={slug}
               totalCount={traditionEntries.length}
               transitionIn={sectionTransitions?.[1] ?? null}
+              intro={addedSections.some((x) => x.place === 'in_cultures') ? <>{addedSections.filter((x) => x.place === 'in_cultures').map((x) => <AddedSectionBody key={x.id} text={x.text} />)}</> : undefined}
             />
           )}
           {overviewCites && output.sources.length > 0 && <SourcesList sources={output.sources} />}
@@ -908,6 +911,7 @@ export default async function TopicPage({
         <section id="in-their-own-words" className="border-b border-border">
           <div className="max-w-[var(--spacing-content)] mx-auto px-6 pt-12 pb-12">
             <h2 className="font-serif text-2xl sm:text-3xl mb-8">How Each Tradition Tells It</h2>
+            {addedSections.filter((x) => x.place === 'in_cultures').map((x) => <div key={x.id} className="mb-8"><AddedSectionBody text={x.text} /></div>)}
             <div className="grid sm:grid-cols-2 gap-px border border-border">
               {Object.entries(output.how_cultures_describe).map(([tradition, description]) => (
                 <div key={tradition} className="p-5 bg-ground-light/20 border-b border-r border-border">

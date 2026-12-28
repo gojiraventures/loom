@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { JawDropLayer } from '@/lib/research/types';
 import { CitedText } from '@/components/CitedText';
 import { MaybeCited } from '@/components/MaybeCited';
+import { Paras } from '@/components/Paras';
 
 interface TopFindingsProps {
   layers: JawDropLayer[];
@@ -10,6 +11,8 @@ interface TopFindingsProps {
    *  Index matches jaw_drop_layers order. Falls back to first 2 sentences of
    *  layer.content when not populated. */
   overviewExplanations?: string[];
+  /** Findings shown: three, or four when a reader plan added one. */
+  maxShown?: number;
   /** 1-2 sentence bridge from the summary into the evidence section. */
   narrativeBridge?: string | null;
   /** Two short connectors: [0] between finding 1-2, [1] between finding 2-3. */
@@ -41,12 +44,13 @@ export function TopFindings({
   overviewExplanations,
   narrativeBridge,
   findingConnectors,
+  maxShown = 3,
 }: TopFindingsProps) {
   // Pair each layer with its original index so overviewExplanations stays aligned after filtering.
   const substantive = layers
     .map((l, originalIndex) => ({ layer: l, originalIndex }))
     .filter(({ layer }) => !isMetaToolFinding(layer));
-  const top = substantive.slice(0, 3);
+  const top = substantive.slice(0, maxShown);
   const hiddenCount = layers.length - top.length;
   if (top.length === 0) return null;
 
@@ -83,9 +87,7 @@ export function TopFindings({
                       {layer.title}
                     </h3>
                   )}
-                  <p className="text-sm text-text-secondary leading-[1.85] mb-3">
-                    <CitedText text={explanation} />
-                  </p>
+                  <Paras text={explanation} className="text-sm text-text-secondary leading-[1.85] mb-3" cited="always" />
                   {layer.evidence_hook?.trim() && (
                     <p className="font-mono text-[10px] text-gold/70 border-l border-gold/20 pl-3 italic leading-relaxed">
                       {layer.evidence_hook}

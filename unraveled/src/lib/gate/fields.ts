@@ -66,7 +66,7 @@ export function readerFields(r: ReportRow): Field[] {
 
   // Sections added by a reader plan show in both views, before the debate: checked like any other text.
   (r.added_sections ?? []).forEach((x, i) => {
-    add({ path: `@added_sections.${i}.title`, where: `Added section ${i + 1} heading`, role: 'heading', text: str(x.title), pairedBody: str(x.text) });
+    if (x.place !== 'in_cultures') add({ path: `@added_sections.${i}.title`, where: `Added section ${i + 1} heading`, role: 'heading', text: str(x.title), pairedBody: str(x.text) });
     add({ path: `@added_sections.${i}.text`, where: `Added section ${i + 1}: "${str(x.title)}"`, role: 'body', text: str(x.text) });
   });
 

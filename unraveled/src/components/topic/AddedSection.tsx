@@ -43,8 +43,17 @@ export function AddedSection({ section }: { section: Section }) {
     <section className="border-b border-border" id={sectionAnchor(section.id)}>
       <div className="max-w-[var(--spacing-content)] mx-auto px-6 py-8">
         <h2 className="font-serif text-2xl text-text-primary mb-5">{section.title}</h2>
-        <div className="max-w-2xl space-y-4">
-          {parseBlocks(section.text).map((b, i) => {
+        <AddedSectionBody text={section.text} />
+      </div>
+    </section>
+  );
+}
+
+/** The text of an added section without its own heading (used inside the cultures block). */
+export function AddedSectionBody({ text, className = 'max-w-2xl space-y-4' }: { text: string; className?: string }) {
+  return (
+        <div className={className}>
+          {parseBlocks(text).map((b, i) => {
             if (b.type === 'table') {
               return (
                 <div key={i} className="overflow-x-auto">
@@ -76,7 +85,5 @@ export function AddedSection({ section }: { section: Section }) {
             return <p key={i} className="text-base text-text-secondary leading-[1.85]"><Text text={b.text} /></p>;
           })}
         </div>
-      </div>
-    </section>
   );
 }

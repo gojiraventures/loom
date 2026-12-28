@@ -1,3 +1,4 @@
+import type React from 'react';
 import Link from 'next/link';
 
 interface TraditionSamplesProps {
@@ -5,9 +6,11 @@ interface TraditionSamplesProps {
   slug: string;
   totalCount: number;
   transitionIn?: string | null;
+  /** A reader plan's added text, under the heading and before the cards. */
+  intro?: React.ReactNode;
 }
 
-export function TraditionSamples({ traditions, slug, totalCount, transitionIn }: TraditionSamplesProps) {
+export function TraditionSamples({ traditions, slug, totalCount, transitionIn, intro }: TraditionSamplesProps) {
   if (traditions.length === 0) return null;
 
   return (
@@ -19,6 +22,7 @@ export function TraditionSamples({ traditions, slug, totalCount, transitionIn }:
           </p>
         )}
         <h2 className="font-serif text-xl sm:text-2xl mb-6">How Different Cultures Tell It</h2>
+        {intro && <div className="mb-6">{intro}</div>}
         <div className={`grid gap-px border border-border ${traditions.length > 1 ? 'sm:grid-cols-2' : ''}`}>
           {traditions.map(([name, description]) => (
             <div key={name} className="p-5 bg-ground-light/20">
