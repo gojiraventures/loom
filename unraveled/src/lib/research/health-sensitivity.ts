@@ -1,3 +1,4 @@
+import SAFETY_LIST from './safety-list.json';
 /**
  * Health-sensitivity flag (Phase 4). Reports that make medical / health claims
  * (treatments, drugs, therapies, clinical effects) carry higher stakes: an
@@ -25,8 +26,12 @@ export function showsHealthNote(output: Record<string, unknown> | null | undefin
   if (!output) return false;
   if (output.health_sensitive) return true;
   const prose = JSON.stringify(output, (k, v) => (SOURCE_KEYS.has(k) ? undefined : v));
-  return isHealthSensitive(prose);
+  // R30: one passing health word ("radiation therapy equipment" in a biography) is not a health page. A substance on
+  // the reviewed safety list, or two health words, is.
+  if (DANGER_NAMES.some((re) => re.test(prose))) return true;
+  return (prose.match(new RegExp(HEALTH_RE.source, 'gi')) ?? []).length >= 2;
 }
+const DANGER_NAMES = (SAFETY_LIST as { entries: { names: string[] }[] }).entries.flatMap((e) => e.names).map((n) => new RegExp(`(^|[^a-z0-9])${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i'));
 
 /** The reader-facing disclaimer shown on health-sensitive reports. */
 export const HEALTH_DISCLAIMER =

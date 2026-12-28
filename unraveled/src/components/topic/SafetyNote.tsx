@@ -1,4 +1,4 @@
-import type { SafetyNote as Note } from '@/lib/research/safety-notes';
+import { citeText, type SafetyNote as Note } from '@/lib/research/safety-notes';
 
 /** Always-visible health line, with the full note opening in place. A native <details> element:
  *  no script and no pop-up, works by keyboard and screen reader, and the full text is in the page. */
@@ -8,7 +8,19 @@ export function SafetyNote({ note }: { note: Note }) {
       <div className="max-w-[var(--spacing-content)] mx-auto px-6 py-4 flex flex-col sm:flex-row items-start gap-2 sm:gap-3">
         <span className="font-mono text-[9px] tracking-[0.18em] uppercase text-gold shrink-0 pt-0.5">Health note</span>
         <div className="max-w-3xl">
-          <p className="text-sm text-text-secondary leading-relaxed">{note.summary}</p>
+          {note.short ? (
+            <div className="text-sm text-text-secondary leading-relaxed space-y-1">
+              <p>{note.short.first}</p>
+              <ul className="list-disc pl-5 space-y-0.5">
+                {note.short.lines.map((l) => (
+                  <li key={l.name}><strong className="text-text-primary">{l.name}:</strong> {l.text}</li>
+                ))}
+              </ul>
+              <p>{note.short.last}</p>
+            </div>
+          ) : (
+            <p className="text-sm text-text-secondary leading-relaxed">{note.summary}</p>
+          )}
           <details className="mt-2 group">
             <summary className="cursor-pointer text-sm text-gold underline underline-offset-2 py-1">
               Read the full safety note
@@ -24,7 +36,7 @@ export function SafetyNote({ note }: { note: Note }) {
                 <ol className="list-decimal pl-5 space-y-1 text-xs">
                   {note.sources.map((s) => (
                     <li key={s.url} className="break-words">
-                      {s.cite}. <a href={s.url} className="underline">{s.url}</a>
+                      {citeText(s.cite)} <a href={s.url} className="underline">{s.url}</a>
                     </li>
                   ))}
                 </ol>

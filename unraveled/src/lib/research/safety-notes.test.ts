@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { SAFETY_NOTES, safetyNoteFor } from './safety-notes';
+import { citeText, SAFETY_NOTES, safetyNoteFor } from './safety-notes';
 
 describe('per-report safety notes', () => {
   it('the psychedelics report has its own note; others keep the generic box', () => {
@@ -39,7 +39,32 @@ describe('per-report safety notes', () => {
       const n = safetyNoteFor(slug)!; const full = n.sections.map((s) => s.text).join(' ');
       for (const id of want) for (const line of list.entries.find((e) => e.id === id)!.note) expect(full).toContain(line.text);
     }
-    expect(safetyNoteFor('psychedelic-medicine-shaman-pharmacology-history')!.summary.startsWith('We aren’t doctors, and this isn’t advice to try anything. Ayahuasca can be life-threatening if mixed with common antidepressants. Talk to your doctor first.')).toBe(true);
+    // R30: the short part is now the reviewer's short lines; Mike's released ayahuasca wording stays word for word in the full note
+    const psy = safetyNoteFor('psychedelic-medicine-shaman-pharmacology-history')!;
+    expect(psy.sections.map((x) => x.text).join(' ')).toContain('Ayahuasca can interact with common antidepressants and some other medicines and cause serotonin syndrome, which can be life-threatening.');
+    expect(psy.sections[0].lead).toBe('Before you go further.');
+  });
+  it('R30: each note opens with a short box: the disclaimer, one reviewer-written line per subject, and the closing line', () => {
+    const list = JSON.parse(readFileSync('src/lib/research/safety-list.json', 'utf8')) as { entries: { id: string; subject: string; short_line?: string }[] };
+    const want: Record<string, string[]> = {
+      'the-seat-of-the-soul-revisited-pineal-gland-dmt-and-the-neuroscience-of-mystical-vision': ['ayahuasca', 'dmt', '5-meo-dmt'],
+      'natures-exit-protocol-darwins-wasp-predation-neurochemistry-the-mercy-problem': ['ayahuasca', 'psilocybin-lsd', 'dmt', 'ketamine'],
+      'the-axis-of-everything-why-every-culture-on-earth-invented-the-tree-of-life': ['ayahuasca', 'dmt'],
+      'psychedelic-medicine-shaman-pharmacology-history': ['ayahuasca', 'psilocybin-lsd', 'dmt', 'peyote-mescaline', 'mdma', 'ibogaine', 'kava', 'ergot'],
+    };
+    for (const [slug, ids] of Object.entries(want)) {
+      const n = safetyNoteFor(slug)!;
+      expect(n.short!.first).toBe('We aren’t doctors, and this isn’t advice to try anything.');
+      expect(n.short!.last).toBe('Don’t stop a prescribed medicine on your own. Talk to your doctor first. If someone becomes seriously unwell, call emergency services right away.');
+      expect(n.short!.lines).toEqual(ids.map((id) => { const e = list.entries.find((x) => x.id === id)!; return { name: e.subject, text: e.short_line }; }));
+    }
+  });
+  it('R30: sources are named in full (never "as above") and a citation never ends in two full stops', () => {
+    for (const n of Object.values(SAFETY_NOTES)) for (const s of n.sources) {
+      expect(s.cite).not.toMatch(/as above/i);
+      expect(citeText(s.cite)).not.toMatch(/\.\.$/);
+      expect(citeText(s.cite)).toMatch(/[.!?]$/);
+    }
   });
   it('the page uses the per-report note when there is one, and the generic box otherwise', () => {
     const page = readFileSync('src/app/topics/[slug]/page.tsx', 'utf8');

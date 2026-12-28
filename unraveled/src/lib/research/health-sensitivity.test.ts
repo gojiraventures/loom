@@ -15,6 +15,11 @@ describe('health note on a report page', () => {
     expect(showsHealthNote({ executive_summary: 'Temples that ring.', sources: [{ title: 'x', page_or_section: 'Alternative Therapies in Health and Medicine 14(5)' }] })).toBe(false);
     expect(showsHealthNote({ executive_summary: 'Temples that ring.', additional_sources: [{ title: 'Phototherapy notes' }] })).toBe(false);
   });
+  it('R30: one passing health word is not a health page; a substance on the safety list, or two health words, is', () => {
+    expect(showsHealthNote({ executive_summary: 'He had expertise in Van de Graaff generators and radiation therapy equipment.' })).toBe(false);
+    expect(showsHealthNote({ executive_summary: 'Shamans use plant medicines like ayahuasca.' })).toBe(true); // one mention, but on the safety list
+    expect(showsHealthNote({ executive_summary: 'A clinical trial tested the therapy.' })).toBe(true);
+  });
   it('does not show for a report with no health content', () => {
     expect(showsHealthNote({ executive_summary: 'The pyramids were built by paid workers.' })).toBe(false);
   });

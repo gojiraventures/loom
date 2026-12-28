@@ -98,7 +98,8 @@
     }
    ],
    "reviewed": true,
-   "review": "R22: approved once the conflict record was fixed."
+   "review": "R22: approved once the conflict record was fixed.",
+   "short_line": "life-threatening with common antidepressants. Deaths have been reported after ceremonies."
   },
   {
    "id": "psilocybin-lsd",
@@ -252,7 +253,8 @@
     }
    ],
    "reviewed": true,
-   "review": "R22: approved with edits 1 and 2. R23: lithium line added from the Europe PMC abstract (abstract only)."
+   "review": "R22: approved with edits 1 and 2. R23: lithium line added from the Europe PMC abstract (abstract only).",
+   "short_line": "do not mix with SSRI or MAOI antidepressants. Not safe for people with psychotic conditions or severe bipolar disorder. Poisonous lookalike mushrooms can kill."
   },
   {
    "id": "dmt",
@@ -337,7 +339,8 @@
     }
    ],
    "reviewed": true,
-   "review": "R22: approved with edits 1 and 3; 5-MeO-DMT moved to its own entry."
+   "review": "R22: approved with edits 1 and 3; 5-MeO-DMT moved to its own entry.",
+   "short_line": "do not mix with SSRI or MAOI antidepressants. The reaction is rare but can be life-threatening."
   },
   {
    "id": "peyote-mescaline",
@@ -438,7 +441,8 @@
     }
    ],
    "reviewed": true,
-   "review": "R22: approved with edits 1 and 4."
+   "review": "R22: approved with edits 1 and 4.",
+   "short_line": "do not mix with SSRI or MAOI antidepressants. Not safe in pregnancy, or with seizures, serious heart disease, or a personal or family history of schizophrenia or bipolar disorder."
   },
   {
    "id": "mdma",
@@ -528,7 +532,8 @@
     "molly"
    ],
    "context_question": "Does the page use the word \"ecstasy\" or \"molly\" to mean the drug MDMA (not, for example, religious or emotional ecstasy, or a person's name)?",
-   "review": "R22: approved with edits 1 and 5; \"ecstasy\" and \"molly\" match only when checker A says the page means the drug (if unsure, they match)."
+   "review": "R22: approved with edits 1 and 5; \"ecstasy\" and \"molly\" match only when checker A says the page means the drug (if unsure, they match).",
+   "short_line": "can cause a dangerous rise in body temperature. Riskier with alcohol or SSRI antidepressants."
   },
   {
    "id": "ibogaine",
@@ -585,7 +590,8 @@
     }
    ],
    "reviewed": true,
-   "review": "R22: approved as written."
+   "review": "R22: approved as written.",
+   "short_line": "can seriously disturb the heart’s rhythm. Deaths have been reported."
   },
   {
    "id": "ketamine",
@@ -641,7 +647,8 @@
     }
    ],
    "reviewed": true,
-   "review": "R22: approved with edits 1 and 6."
+   "review": "R22: approved with edits 1 and 6.",
+   "short_line": "an overdose can cause unconsciousness and dangerously slowed breathing."
   },
   {
    "id": "kava",
@@ -702,7 +709,8 @@
     }
    ],
    "reviewed": true,
-   "review": "R22: approved with edits 1 and 7."
+   "review": "R22: approved with edits 1 and 7.",
+   "short_line": "linked to rare liver injury, some of it fatal. Do not use with alcohol or sedatives."
   },
   {
    "id": "tobacco",
@@ -858,7 +866,8 @@
     }
    ],
    "reviewed": true,
-   "review": "R23: approved with one edit (deaths reported in people, from the paper's conclusions)."
+   "review": "R23: approved with one edit (deaths reported in people, from the paper's conclusions).",
+   "short_line": "deaths have been reported when combined with MAO inhibitors, including ayahuasca."
   },
   {
    "id": "ergot",
@@ -959,7 +968,8 @@
     "Claviceps purpurea"
    ],
    "context_question": "Does the page discuss people eating, taking or being treated with ergot today, or present it as something to try?",
-   "health_always": true
+   "health_always": true,
+   "short_line": "poisonous. Medicines made from it can be dangerous with some antibiotics, antifungals and HIV medicines."
   }
  ],
  "no_entry_yet": [
@@ -982,6 +992,7 @@
   }
  ],
  "disclaimer": "We aren’t doctors, and this isn’t advice to try anything.",
- "short_close": "Do not stop a prescribed medicine on your own. Talk to your doctor first.",
- "otsuka_note": "R23 item 5: when the live psychedelic-medicine page is rebuilt, its safety note should record that Lee (Malcolm and Lee 2017) is a consultant for Otsuka America Pharmaceutical, Inc. The live page is left as it is."
+ "short_close": "Don’t stop a prescribed medicine on your own. Talk to your doctor first. If someone becomes seriously unwell, call emergency services right away.",
+ "otsuka_note": "R23 item 5: when the live psychedelic-medicine page is rebuilt, its safety note should record that Lee (Malcolm and Lee 2017) is a consultant for Otsuka America Pharmaceutical, Inc. The live page is left as it is.",
+ "_short_lines": "R30: the short box is the disclaimer, one short line per subject (reviewer-written, checked against each reviewed entry, so reviewed), and the closing line. The full note keeps every reviewed line."
 }
