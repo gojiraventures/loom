@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { DebateSimulatorData } from '@/lib/interactive/types';
+import { MaybeCited } from '@/components/MaybeCited';
 
 interface ArgumentCardProps {
   text: string;
@@ -34,7 +35,7 @@ function ArgumentCard({ text, index, side, visible }: ArgumentCardProps) {
         </span>
         <div className="flex-1 min-w-0">
           <p className="text-sm text-text-secondary leading-[1.8]">
-            {expanded || !isLong ? text : firstSentence + '…'}
+            <MaybeCited text={expanded || !isLong ? text : firstSentence + '…'} />
           </p>
           {isLong && (
             <button

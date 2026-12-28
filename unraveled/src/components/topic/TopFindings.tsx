@@ -19,7 +19,7 @@ interface TopFindingsProps {
   findingConnectors?: string[] | null;
 }
 
-function twoSentences(text: string): string {
+export function twoSentences(text: string): string {
   const sentences = text.match(/[^.!?]+[.!?]+/g) ?? [];
   return sentences.slice(0, 2).join(' ').trim();
 }
@@ -27,7 +27,7 @@ function twoSentences(text: string): string {
 /** Findings where the research tool itself is the subject (null-result / refusal findings)
  *  shouldn't appear in the overview "hard to explain away" teaser — they read as product
  *  failures to new visitors. They remain visible in the full deep-dive. */
-function isMetaToolFinding(layer: JawDropLayer): boolean {
+export function isMetaToolFinding(layer: JawDropLayer): boolean {
   const needle = (layer.title ?? '').toLowerCase() + ' ' + (layer.evidence_hook ?? '').toLowerCase();
   return (
     needle.includes('research tool') ||
@@ -123,4 +123,13 @@ export function TopFindings({
       </div>
     </section>
   );
+}
+
+/** The short-view text shown under each finding, exactly as TopFindings renders it (used to decide whether the short view cites). */
+export function shownExplanations(layers: JawDropLayer[], overviewExplanations: (string | null)[] | undefined, maxShown = 3): string[] {
+  return layers
+    .map((layer, i) => ({ layer, i }))
+    .filter(({ layer }) => !isMetaToolFinding(layer))
+    .slice(0, maxShown)
+    .map(({ layer, i }) => overviewExplanations?.[i] ?? twoSentences(layer.content));
 }

@@ -1,5 +1,6 @@
 import type React from 'react';
 import Link from 'next/link';
+import { MaybeCited } from '@/components/MaybeCited';
 
 interface TraditionSamplesProps {
   traditions: [string, string][];
@@ -29,7 +30,7 @@ export function TraditionSamples({ traditions, slug, totalCount, transitionIn, i
               <span className="font-mono text-[9px] tracking-[0.2em] uppercase text-text-tertiary block mb-2">
                 {name}
               </span>
-              <p className="text-sm text-text-secondary leading-[1.75]">{description}</p>
+              <p className="text-sm text-text-secondary leading-[1.75]"><MaybeCited text={description} /></p>
             </div>
           ))}
         </div>

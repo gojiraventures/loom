@@ -8,7 +8,7 @@ import { SharedElementsGrid } from '@/components/viz/SharedElementsGrid';
 import { GRID_CHECKED_SLUGS } from '@/lib/gate/grid';
 import { TraditionNetwork } from '@/components/viz/TraditionNetwork';
 import { getDossier } from '@/lib/research/storage/dossiers';
-import { applyEdits, applyHides, baseName, hiddenCultureBases, shownItems } from '@/lib/gate/hides';
+import { applyEdits, applyHides, baseName, dropDanglingCitations, hiddenCultureBases, shownItems } from '@/lib/gate/hides';
 import { Prose } from '@/components/topic/Prose';
 import { parsePlan, readerPlan } from '@/lib/gate/reader-plan';
 import { isAdminViewer } from '@/lib/auth';
@@ -38,10 +38,11 @@ import { safetyNoteFor } from '@/lib/research/safety-notes';
 import { SafetyNote } from '@/components/topic/SafetyNote';
 import { LinkedText } from '@/components/LinkedText';
 import { CitedText } from '@/components/CitedText';
+import { MaybeCited } from '@/components/MaybeCited';
 import { AudioHero } from '@/components/topic/AudioHero';
 import { OverviewSummary } from '@/components/topic/OverviewSummary';
 import { OriginContext } from '@/components/topic/OriginContext';
-import { TopFindings } from '@/components/topic/TopFindings';
+import { TopFindings, shownExplanations } from '@/components/topic/TopFindings';
 import { DebateTeaser } from '@/components/topic/DebateTeaser';
 import { AddedSection, AddedSectionBody, sectionAnchor } from '@/components/topic/AddedSection';
 import { overviewFindingCount } from '@/lib/gate/overview-count';
@@ -216,6 +217,8 @@ export default async function TopicPage({
     console.error(`[topic] reader plan for ${slug} could not be applied:`, err);
     shown = applyHides(stored, []);
   }
+  // A citation number with no listed source is never shown as a link (R57); it is logged for repair.
+  { const d = dropDanglingCitations(shown); if (d.dropped.length) { console.warn(`[topic] ${slug}: citation numbers with no source left out: ${d.dropped.join(', ')}`); shown = d.report; } }
   const output = shown.synthesized_output;
   const hiddenBases = hiddenCultureBases(plan.hides);
   // In a candidate preview the cards are the candidate's: the cards it shows, with its wording.
@@ -254,7 +257,7 @@ export default async function TopicPage({
   const originContext = (dossierMeta?.origin_context as string | null) ?? null;
   // Sections an approved plan adds (shown in both views, before the debate) and whether the overview cites sources.
   const addedSections = shown.added_sections ?? [];
-  const overviewCites = [overviewSummary, originContext, narrativeBridge, debateIntro, overviewAdvocate, overviewSkeptic, ...(overviewFindings ?? []), ...(findingConnectors ?? []), ...(sectionTransitions ?? []), ...addedSections.map((x) => x.text)].some((t) => hasCitationMarkers(t));
+  const overviewCites = [overviewSummary, originContext, narrativeBridge, debateIntro, overviewAdvocate, overviewSkeptic, ...shownExplanations(output.jaw_drop_layers, overviewFindings, overviewFindingCount(shown)), ...(findingConnectors ?? []), ...(sectionTransitions ?? []), ...addedSections.map((x) => x.text)].some((t) => hasCitationMarkers(t));
 
   // Load entity index for auto-linking mentions in text
   const entityIndex = await loadEntityIndex();
@@ -520,7 +523,7 @@ export default async function TopicPage({
               intro={addedSections.some((x) => x.place === 'in_cultures') ? <>{addedSections.filter((x) => x.place === 'in_cultures').map((x) => <AddedSectionBody key={x.id} text={x.text} />)}</> : undefined}
             />
           )}
-          {overviewCites && output.sources.length > 0 && <SourcesList sources={output.sources} />}
+          {(overviewCites || traditionSamples.some(([, d]) => hasCitationMarkers(d))) && output.sources.length > 0 && <SourcesList sources={output.sources} />}
           <SignupCTA
             topicTitle={output.title}
             slug={slug}
@@ -804,7 +807,7 @@ export default async function TopicPage({
                   <ul className="space-y-2">
                     {shownItems(items).map((it, i) => (
                       <li key={i} className="text-sm text-text-secondary leading-snug flex gap-2">
-                        <span className="text-text-tertiary shrink-0">·</span><span>{it}</span>
+                        <span className="text-text-tertiary shrink-0">·</span><span><MaybeCited text={it} /></span>
                       </li>
                     ))}
                   </ul>
@@ -918,7 +921,7 @@ export default async function TopicPage({
                   <span className="font-mono text-[9px] tracking-[0.2em] uppercase text-text-tertiary block mb-2">
                     {tradition}
                   </span>
-                  <p className="text-sm text-text-secondary leading-[1.75]">{description}</p>
+                  <p className="text-sm text-text-secondary leading-[1.75]"><MaybeCited text={description} /></p>
                 </div>
               ))}
             </div>

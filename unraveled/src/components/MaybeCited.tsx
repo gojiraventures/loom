@@ -1,6 +1,6 @@
 /**
  * Text that may carry [n] citation markers (Mike, 28 Dec): with markers it renders through CitedText
- * (small links to the source list, by the existing subscriber rule); without them it is the same
+ * (small links to the source list, for every reader); without them it is the same
  * plain text as before, untouched.
  */
 import { CitedText } from '@/components/CitedText';

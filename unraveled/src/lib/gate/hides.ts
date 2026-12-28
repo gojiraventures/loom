@@ -440,6 +440,31 @@ function insertFinding(c: ReportRow, at0: number, layer: { title: string; conten
   }
 }
 
+/**
+ * Citation numbers that point to no listed source are left out of everything a reader sees (R57): with numbers
+ * shown to every reader, a link must always lead to a source. The stored report is untouched; the numbers
+ * dropped are returned so they can be listed for repair. A report with none comes back as the same object.
+ */
+export function dropDanglingCitations(r: ReportRow): { report: ReportRow; dropped: number[] } {
+  const n = r.synthesized_output.sources?.length ?? 0;
+  const dropped = new Set<number>();
+  const fix = (t: string) => t.replace(/(\s*)\[(\d+(?:\s*,\s*\d+)*)\]/g, (whole, ws: string, list: string) => {
+    const nums = list.split(/\s*,\s*/).map(Number);
+    const keep = nums.filter((x) => x >= 1 && x <= n);
+    if (keep.length === nums.length) return whole;
+    nums.filter((x) => !keep.includes(x)).forEach((x) => dropped.add(x));
+    return keep.length ? `${ws}[${keep.join(', ')}]` : '';
+  });
+  const walk = (v: unknown, key?: string): unknown => {
+    if (typeof v === 'string') return key === 'url' ? v : fix(v);
+    if (Array.isArray(v)) return v.map((x) => walk(x));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'sources' ? x : walk(x, k)]));
+    return v;
+  };
+  const out = walk(r) as ReportRow;
+  return dropped.size ? { report: out, dropped: [...dropped].sort((a, b) => a - b) } : { report: r, dropped: [] };
+}
+
 /** Drops citation [n] and shifts every later number down by one, in every string. */
 function renumber(r: ReportRow, n: number): ReportRow {
   const fix = (t: string) => t.replace(/(\s*)\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g, (_, ws: string, list: string) => {
