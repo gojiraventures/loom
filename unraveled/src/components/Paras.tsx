@@ -9,5 +9,5 @@ export function Paras({ text, className, cited = 'maybe' }: { text: string; clas
   const parts = text.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
   const T = ({ t }: { t: string }) => (cited === 'always' ? <CitedText text={t} /> : <MaybeCited text={t} />);
   if (parts.length <= 1) return <p className={className}><T t={text} /></p>;
-  return <>{parts.map((t, i) => <p key={i} className={className}><T t={t} /></p>)}</>;
+  return <>{parts.map((t, i) => <p key={i} className={i > 0 ? `${className} mt-3` : className}><T t={t} /></p>)}</>;
 }

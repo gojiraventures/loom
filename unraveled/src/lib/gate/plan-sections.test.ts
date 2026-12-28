@@ -253,7 +253,7 @@ describe('layout (R53 B)', () => {
     const one = renderToStaticMarkup(createElement(Paras, { text: 'One paragraph.', className: 'c' }));
     expect(one).toBe('<p class="c">One paragraph.</p>');
     const two = renderToStaticMarkup(createElement(Paras, { text: 'First.\n\nSecond.', className: 'c' }));
-    expect(two).toBe('<p class="c">First.</p><p class="c">Second.</p>');
+    expect(two).toBe('<p class="c">First.</p><p class="c mt-3">Second.</p>');
   });
   it('B1: the short view shows four findings only when a plan added one', () => {
     const t = require('node:fs').readFileSync('src/components/topic/TopFindings.tsx', 'utf8') as string;
