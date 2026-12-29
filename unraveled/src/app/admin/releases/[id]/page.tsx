@@ -143,6 +143,7 @@ export default async function ReleasePage({ params }: { params: Promise<{ id: st
               return (
                 <div key={s.key} className="rel-sign">
                   <p className="rel-t" style={{ margin: 0 }}>&ldquo;{s.claim}&rdquo;</p>
+                  {s.note && <p className="rel-error" style={{ margin: 0 }}>{s.note}</p>}
                   <p className="rel-small" style={{ margin: 0 }}>Source: {s.source}{s.url && <> · <a href={s.url} target="_blank" rel="noopener">open the source</a></>}</p>
                   {s.passage ? <blockquote className="rel-passage">{s.passage}</blockquote> : <p className="rel-error">No passage was found on the source page. Check the source yourself before accepting.</p>}
                   {d && <p className="rel-small">Your decision: <b>{d.decision === 'accept' ? 'accepted' : d.decision === 'cut' ? 'cut' : 'sent back'}</b>, {d.decided_by}, {when(d.decided_at)}</p>}

@@ -20,7 +20,9 @@ import { ARCHIVE_NOT_READABLE, NO_ARCHIVE } from './fetch-notes';
 import type { CheckId, GateIssue, ReportRow } from './types';
 
 export type Verdict = 'pass' | 'improves' | 'fail' | 'could_not_run';
-export interface SoftFail { key: string; claim: string; source: string; url: string | null; passage: string | null }
+export interface SoftFail { key: string; claim: string; source: string; url: string | null; passage: string | null;
+  /** Shown to Mike with the sign-off, e.g. that the sentence is close to a claim removed earlier (R99 4). */
+  note?: string }
 export interface RunResult { verdict: Verdict; fixed: GateIssue[]; newFailures: GateIssue[]; stillOpen: GateIssue[]; softFails: SoftFail[] }
 
 /** Same problem in the same place, independent of wording of the reason. */
@@ -156,15 +158,25 @@ export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ iss
     // The same words on both lists count as false: the stricter tier wins.
     const tierOf = new Map<string, RemovedClaim['tier']>();
     for (const r of removed) if (tierOf.get(r.claim) !== 'false') tierOf.set(r.claim, r.tier);
+    const readerPaths = new Set(readerFields(shown).map((f) => f.path));   // not cards or the audio
     const shortView = new Set(readerFields(shown).filter((f) => !SOURCE_CHECKED_ROLES.includes(f.role)).map((f) => f.path));
     for (const h of await checkRemovedClaims(opts.ask, [...tierOf.keys()], items)) {
       const item = items.find((i) => i.id === h.id);
       const tier = tierOf.get(h.removed) ?? 'false';
-      if (tier === 'unsupported' && item && h.verified && supportedRestatement(h.id, h.quote, item.text, supported, shortView.has(h.id))) continue;
-      // R94 3b: in the short view, a sentence whose source could not be read in the full report goes with it to sign-off.
-      const s = tier === 'unsupported' && item && h.verified && shortView.has(h.id) ? sentences(item.text).find((x) => quoteFound(h.quote, x)) : undefined;
-      const u = s && citations(s).length ? unreadFor(s, unread) : undefined;
-      if (u) { unread.push({ ...u, key: `removed_claim|${h.id}|${u.key}`, source: `${u.source} (repeated in ${item!.label})` }); continue; }
+      if (tier === 'unsupported' && item && h.verified && readerPaths.has(h.id)) {
+        const v = restatement(h.id, h.quote, item.text, supported, unread, shortView.has(h.id));
+        if (v.pass) continue;
+        // R99 4: every sentence the quote covers is cited, and each is confirmed or on the unreadable-source
+        // sign-off list. Those stay sign-offs, and Mike sees that they are close to a removed claim.
+        if (v.signoffs) {
+          const note = `This is close to a claim removed earlier: "${h.removed}"`;
+          for (const u of v.signoffs) {
+            if (u.key.split('|')[1] === h.id) u.note ??= note;   // the sentence's own sign-off, in this field
+            else unread.push({ ...u, key: `removed_claim|${h.id}|${u.key}`, source: `${u.source} (repeated in ${item.label})`, note });
+          }
+          continue;
+        }
+      }
       issues.push({ check: 'removed_claim', path: h.id, where: item?.label ?? h.id, excerpt: h.quote,
         reason: (tier === 'false'
           ? `Repeats a claim removed as false: "${h.removed}"`
@@ -178,16 +190,43 @@ export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ iss
 }
 
 /**
- * An unsupported-tier claim may come back only where the full gate confirmed it: the restating words
- * sit inside one cited sentence of a checked field, and every cited part of that sentence was found
- * supported by its source. Cards and the audio script are not source-checked, so it never passes there.
+ * An unsupported-tier claim may come back only where the full gate confirmed it: every sentence the
+ * restating words cover is cited, and every cited part of each was found supported by its source. Cards
+ * and the audio script are not source-checked, so it never passes there.
  */
 export function supportedRestatement(path: string, quote: string, text: string, supported: { path: string; sentence: string }[], shortView = false): boolean {
-  const s = sentences(text).find((x) => quoteFound(quote, x));
-  if (!s || !citations(s).length) return false;
-  // R94 3b: the short view's sentences are not checked against sources, so there the same sentence confirmed
-  // in the full report counts. Everywhere else it must be confirmed in its own field.
-  return supported.some((x) => (x.path === path || shortView) && sameSentence(x.sentence, s));
+  return restatement(path, quote, text, supported, [], shortView).pass;
+}
+/** The sentences of `text` that the checker's quote covers: the shortest run of consecutive sentences holding it (R99 4). */
+const bare = (t: string) => t.replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, '');
+export function quotedSentences(quote: string, text: string): string[] | null {
+  const all = sentences(text);
+  for (let len = 1; len <= all.length; len++) for (let i = 0; i + len <= all.length; i++) {
+    const run = all.slice(i, i + len);
+    // Citation markers are compared without: the checker may copy them into its quote or leave them out.
+    if (quoteFound(bare(quote), bare(run.join(' ')))) return run;
+  }
+  return null;
+}
+/**
+ * A restatement judged sentence by sentence (R99 4). Each sentence the quote covers must be cited, and either
+ * confirmed (in its own field; for the short view, the same sentence anywhere in the full report) or on the
+ * unreadable-source sign-off list. All confirmed: pass. Some on the list: those stay sign-offs. Otherwise: block.
+ */
+function restatement(path: string, quote: string, text: string, supported: { path: string; sentence: string }[], unread: SoftFail[], shortView: boolean): { pass: boolean; signoffs?: SoftFail[] } {
+  const run = quotedSentences(quote, text);
+  if (!run) return { pass: false };
+  const signoffs: SoftFail[] = [];
+  for (const s of run) {
+    if (!citations(s).length) return { pass: false };
+    // R94 3b: the short view's sentences are not checked against sources, so there the same sentence confirmed
+    // in the full report counts. Everywhere else it must be confirmed in its own field.
+    if (supported.some((x) => (x.path === path || shortView) && sameSentence(x.sentence, s))) continue;
+    const u = unreadFor(s, unread);
+    if (!u) return { pass: false };
+    signoffs.push(u);
+  }
+  return signoffs.length ? { pass: false, signoffs } : { pass: true };
 }
 const sameSentence = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 /** An unreadable-source sign-off for this sentence (its claim is the sentence, without markers, clipped). */

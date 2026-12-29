@@ -141,3 +141,54 @@ describe('removed claims in the short view (R94 3b)', () => {
     expect(r.issues.filter((i) => i.check === 'removed_claim')).toHaveLength(1);
   });
 });
+
+describe('a removed claim restated over several sentences (R99 4)', () => {
+  // The checker's quote may run over two or more sentences. Each sentence it covers is judged: cited and
+  // confirmed passes; cited and on the unreadable-source sign-off list stays a sign-off, with a note;
+  // uncited or not confirmed blocks.
+  const removed = [{ claim: 'The program ran from 1953 to 1964.', tier: 'unsupported' as const }];
+  const A = 'The program began in 1953, the Senate record says.[1]';
+  const B = 'It ran until 1964, when the record says it ended.[1]';
+  const B_UNCITED = 'It ran until 1964, when the record says it ended.';
+  // As the checker quotes a passage on the page, markers and all (the Great Flood run, items 1–4).
+  const QUOTE = 'began in 1953, the Senate record says.[1] It ran until 1964';
+  const hits = (r: Awaited<ReturnType<typeof gateVersion>>) => r.issues.filter((i) => i.check === 'removed_claim');
+  const two = (text: string, ask = restates('advocate_case', QUOTE), tiers: Parameters<typeof gateVersion>[1]['removed'] = removed) =>
+    gateVersion(version(text), { ask, removed: tiers, fetchSource });
+
+  it('two sentences, both confirmed: passes', async () => {
+    supported.push({ path: 'advocate_case', sentence: A }, { path: 'advocate_case', sentence: B });
+    expect(hits(await two(`${A} ${B}`))).toEqual([]);
+  });
+  it('two sentences, one uncited: blocks', async () => {
+    supported.push({ path: 'advocate_case', sentence: A });
+    expect(hits(await two(`${A} ${B_UNCITED}`))).toHaveLength(1);
+  });
+  it('two sentences, one cited but not confirmed (it failed): blocks', async () => {
+    supported.push({ path: 'advocate_case', sentence: A });
+    expect(hits(await two(`${A} ${B}`))).toHaveLength(1);
+  });
+  it('two sentences, one confirmed and one on an unreadable source: a sign-off with a note, not a blocker', async () => {
+    supported.push({ path: 'advocate_case', sentence: A });
+    gateBlockers.push({ check: 'check_could_not_run', path: 'advocate_case', where: 'Case for', reason: 'source [1] could not be read: the site refused access (HTTP 403)', excerpt: 'It ran until 1964, when the record says it ended.' });
+    const r = await two(`${A} ${B}`);
+    expect(hits(r)).toEqual([]);
+    expect(r.unread).toHaveLength(1);
+    expect(r.unread[0].note).toBe('This is close to a claim removed earlier: "The program ran from 1953 to 1964."');
+  });
+  it('the false tier blocks, even with every sentence confirmed', async () => {
+    supported.push({ path: 'advocate_case', sentence: A }, { path: 'advocate_case', sentence: B });
+    expect(hits(await two(`${A} ${B}`, restates('advocate_case', QUOTE), [{ claim: 'The program ran from 1953 to 1964.', tier: 'false' }]))).toHaveLength(1);
+  });
+  it('in the short view, the same two sentences confirmed in the full report: passes', async () => {
+    supported.push({ path: 'advocate_case', sentence: A }, { path: 'advocate_case', sentence: B });
+    const r = await gateVersion(version(`${A} ${B}`, [], `${A} ${B}`), { ask: restates('@quick_brief', QUOTE), removed, fetchSource });
+    expect(hits(r)).toEqual([]);
+  });
+  it('on a card: blocks', async () => {
+    supported.push({ path: 'advocate_case', sentence: A }, { path: 'advocate_case', sentence: B });
+    const card = { kind: 'person' as const, slug: 'x', name: 'X', bio: `${A} ${B}` };
+    const r = await gateVersion(version(`${A} ${B}`, [card]), { ask: restates('card:person:x', QUOTE), removed, fetchSource });
+    expect(hits(r)).toHaveLength(1);
+  });
+});
