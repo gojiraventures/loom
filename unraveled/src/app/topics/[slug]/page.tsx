@@ -49,6 +49,7 @@ import { overviewFindingCount } from '@/lib/gate/overview-count';
 import { hasCitationMarkers } from '@/lib/citation-markers';
 import { TraditionSamples } from '@/components/topic/TraditionSamples';
 import { SignupCTA } from '@/components/topic/SignupCTA';
+import { Paras } from '@/components/Paras';
 import { reportTitle } from '@/lib/report-title';
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.unraveledtruth.com';
@@ -469,13 +470,16 @@ export default async function TopicPage({
         </section>
       )}
 
-      {/* ── Re-check notice — every report is being re-checked by the publishing gate (Dec 2026) ── */}
+      {/* ── Re-check notice — every report is being re-checked by the publishing gate (Dec 2026). It comes off when a
+          plan that passed the gate's source check is published (the plan carries sources_rechecked; R65). ── */}
+      {!plan.sourcesRechecked && (
       <section className="border-b border-border bg-gold/5">
         <div className="max-w-[var(--spacing-content)] mx-auto px-6 py-4 flex items-start gap-3">
           <span className="font-mono text-[9px] tracking-[0.18em] uppercase text-gold shrink-0 pt-0.5">Note</span>
           <p className="text-xs text-text-secondary leading-relaxed max-w-3xl">We&rsquo;re re-checking every source in this report.</p>
         </div>
       </section>
+      )}
 
       {/* ── Health disclaimer — medical/health reports are not medical advice ── */}
       {safetyNoteFor(slug) ? (
@@ -529,6 +533,7 @@ export default async function TopicPage({
             slug={slug}
             findingsCount={output.jaw_drop_layers.length}
             traditionsCount={traditionEntries.length}
+            hasTimeline={showTimeline}
           />
         </>
       )}
@@ -619,12 +624,10 @@ export default async function TopicPage({
           <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-text-tertiary">
             The Evidence
           </span>
-          <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-2">
-            What Should Surprise You
+          {/* R65: the findings are no longer ordered by how hard they are to explain away. */}
+          <h2 className="font-serif text-2xl sm:text-3xl mt-2 mb-8">
+            What We Found
           </h2>
-          <p className="text-text-secondary mb-8 max-w-xl text-sm">
-            Ordered by how difficult each finding is to explain away.
-          </p>
           <div className="space-y-px">
             {output.jaw_drop_layers.map((layer, i) => (
               <div key={i} className="flex gap-0 border border-border bg-ground-light/20">
@@ -637,9 +640,8 @@ export default async function TopicPage({
                     </span>
                     <div className="flex-1">
                       {layer.title?.trim() && <h3 className="font-serif text-lg sm:text-xl mb-2.5">{layer.title}</h3>}
-                      <p className="text-sm text-text-secondary leading-[1.8] mb-3">
-                        <CitedText text={layer.content} />
-                      </p>
+                      {/* R65: one paragraph per blank-line-separated block; text without breaks renders as before. */}
+                      <div className="mb-3"><Paras text={layer.content} className="text-sm text-text-secondary leading-[1.8]" cited="always" /></div>
                       {layer.evidence_hook?.trim() && (
                         <p className="font-mono text-[11px] text-gold/80 border-l-2 border-gold/25 pl-3 italic">
                           {layer.evidence_hook}

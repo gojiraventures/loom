@@ -5,13 +5,15 @@ interface SignupCTAProps {
   slug: string;
   findingsCount?: number;
   traditionsCount?: number;
+  /** The page shows a timeline: only then is one promised (R65). */
+  hasTimeline?: boolean;
 }
 
-export function SignupCTA({ topicTitle, slug, findingsCount, traditionsCount }: SignupCTAProps) {
+export function SignupCTA({ topicTitle, slug, findingsCount, traditionsCount, hasTimeline = false }: SignupCTAProps) {
   const bullets: string[] = [];
   if (findingsCount && findingsCount > 0) bullets.push(`${findingsCount} finding${findingsCount === 1 ? '' : 's'}`);
   if (traditionsCount && traditionsCount > 0) bullets.push(`${traditionsCount} cultural perspective${traditionsCount === 1 ? '' : 's'}`);
-  bullets.push('full debate', 'timeline', 'every source');
+  bullets.push('full debate', ...(hasTimeline ? ['timeline'] : []), 'every source');
 
   return (
     <section className="border-b border-border">

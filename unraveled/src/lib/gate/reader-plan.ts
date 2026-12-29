@@ -10,17 +10,19 @@
  */
 import type { Edit, Hide } from './hides';
 
-export interface ReaderPlan { hides: Hide[]; edits: Edit[]; hideEntities: string[]; hideAudio: boolean }
-export const NO_PLAN: ReaderPlan = { hides: [], edits: [], hideEntities: [], hideAudio: false };
+/** `sourcesRechecked`: this plan's version passed the publishing gate's source check, so the re-checking note comes off when it is published (R65). */
+export interface ReaderPlan { hides: Hide[]; edits: Edit[]; hideEntities: string[]; hideAudio: boolean; sourcesRechecked: boolean }
+export const NO_PLAN: ReaderPlan = { hides: [], edits: [], hideEntities: [], hideAudio: false, sourcesRechecked: false };
 
 export function parsePlan(raw: unknown): ReaderPlan {
   if (!raw || typeof raw !== 'object') return NO_PLAN;
-  const p = raw as { hides?: unknown; edits?: unknown; hide_entities?: unknown; hide_audio?: unknown };
+  const p = raw as { hides?: unknown; edits?: unknown; hide_entities?: unknown; hide_audio?: unknown; sources_rechecked?: unknown };
   return {
     hides: Array.isArray(p.hides) ? (p.hides as Hide[]) : [],
     edits: Array.isArray(p.edits) ? (p.edits as Edit[]) : [],
     hideEntities: Array.isArray(p.hide_entities) ? (p.hide_entities as string[]).filter((x) => typeof x === 'string') : [],
     hideAudio: p.hide_audio === true,
+    sourcesRechecked: p.sources_rechecked === true,
   };
 }
 
