@@ -138,7 +138,8 @@ export type SupportVerdict = 'supported' | 'contradicted' | 'not_supported' | 'u
 export interface SupportResult {
   identity: 'match' | 'mismatch' | 'unsure';
   identity_reason: string;
-  claims: { id: string; verdict: SupportVerdict; reason: string }[];
+  /** For a supported claim, the quotes code found in the source. */
+  claims: { id: string; verdict: SupportVerdict; reason: string; quotes?: string[] }[];
 }
 
 const SUPPORT_SYSTEM = `${COMMON}
@@ -154,8 +155,11 @@ When a claim shows PART CITED TO THIS SOURCE, the sentence cites other sources f
 A claim may mix facts with the author's own reasoning: what the evidence does or does not show, what remains unknown, how to weigh it. The source must state the factual parts. The reasoning needs no source unless it slips in a new fact.
 Return {"identity":"match|mismatch|unsure","identity_reason":"...","claims":[{"id":"...","verdict":"supported|contradicted|not_supported|unsure","quotes":["exact words", "..."],"reason":"one short sentence"}]}`;
 
-export async function checkSupport(ask: AskModel, src: SourceMeta, opening: string, claims: ClaimInput[], fullText: string): Promise<SupportResult> {
-  const userFor = (claims: ClaimInput[]) => `${src.abstract_only ? 'ONLY THE ABSTRACT OF THIS WORK IS READABLE. If the abstract does not state a claim, answer "unsure", not "not_supported": the full text may state it.\n\n' : ''}CITED SOURCE [${src.n}]: ${src.title}${src.author ? ` by ${src.author}` : ''}${src.year ? ` (${src.year})` : ''}${src.page_or_section ? `, ${src.page_or_section}` : ''}
+/** Added to a question that puts several sources together (R87 3): no conclusion none of them states. */
+export const JOINT_NOTE = 'SEVERAL SOURCES, JUDGED TOGETHER. Each passage is labelled with its source. Every factual part of the claim must be stated by at least one of these sources, and any link, cause or conclusion that joins the parts must itself be stated in a source. Never count two sources as supporting a conclusion that neither of them states. Quote at least one passage from each source you rely on.\n\n';
+
+export async function checkSupport(ask: AskModel, src: SourceMeta, opening: string, claims: ClaimInput[], fullText: string, joint = false): Promise<SupportResult> {
+  const userFor = (claims: ClaimInput[]) => `${joint ? JOINT_NOTE : ''}${src.abstract_only ? 'ONLY THE ABSTRACT OF THIS WORK IS READABLE. If the abstract does not state a claim, answer "unsure", not "not_supported": the full text may state it.\n\n' : ''}CITED SOURCE [${src.n}]: ${src.title}${src.author ? ` by ${src.author}` : ''}${src.year ? ` (${src.year})` : ''}${src.page_or_section ? `, ${src.page_or_section}` : ''}
 
 OPENING OF THE PAGE AT THE LINK:
 """${opening.slice(0, 1500)}"""
@@ -182,7 +186,7 @@ ${claims.map((c) => `--- claim ${c.id}: ${c.claim}${c.part ? `\nPART CITED TO TH
         // Code confirms every quote is really in the source (bug F09: two passages joined into one quote).
         const quotes = [...(Array.isArray(got.quotes) ? got.quotes : []), ...(got.quote ? [got.quote] : [])].filter((q) => typeof q === 'string' && q.trim());
         if (!quotes.length || !quotes.every((q) => quoteFound(q, fullText))) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker said supported but its quote is not in the source' };
-        return { id: c.id, verdict: 'supported' as const, reason: got.reason ?? '' };
+        return { id: c.id, verdict: 'supported' as const, reason: got.reason ?? '', quotes };
       }
       // Only the abstract was readable: absence there is "can't confirm", never "does not support" (bug BF19).
       if (src.abstract_only && got.verdict !== 'supported') return { id: c.id, verdict: 'unsure' as const, reason: 'only the abstract is readable, so we can\'t confirm this (not the same as unsupported)' };

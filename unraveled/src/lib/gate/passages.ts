@@ -104,6 +104,25 @@ export function selectPassages(source: string, claim: string, k = 3, size = 1200
   return merged.map((m) => ({ start: m.start, text: source.slice(m.start, m.end).trim(), score: m.score }));
 }
 
+/**
+ * Where a plan's proof quote starts in the source, letter for letter apart from spacing and line breaks
+ * (R86 2): case and punctuation must match. -1 when it is not there, or too short to mean anything.
+ */
+export function findQuote(text: string, quote: string, minLength = 12): number {
+  const words = quote.trim().split(/\s+/).filter(Boolean);
+  if (quote.trim().length < minLength || !words.length) return -1;
+  const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'));
+  return text.search(re);
+}
+
+/** The proof quote with the text around it, cut at whitespace: what the checker is shown first. */
+export function quoteWindow(text: string, at: number, quote: string, around = 800): string {
+  let s = Math.max(0, at - around), e = Math.min(text.length, at + quote.length + around);
+  while (s > 0 && !/\s/.test(text[s - 1])) s--;
+  while (e < text.length && !/\s/.test(text[e])) e++;
+  return text.slice(s, e).trim();
+}
+
 /** True when `quote` appears in `text`, ignoring case, spacing and punctuation. */
 export function quoteFound(quote: string, text: string, minLength = 12): boolean {
   const n = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();

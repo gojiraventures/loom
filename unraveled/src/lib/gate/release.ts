@@ -97,7 +97,7 @@ export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ iss
   const unread: SoftFail[] = [];
   let supported: { path: string; sentence: string }[] = [];
   if (opts.fetchSource) {
-    const res = await runGate(shown, { ask: opts.ask, fetchSource: opts.fetchSource, concurrency: opts.concurrency ?? 6, isolate: opts.isolate });
+    const res = await runGate(shown, { ask: opts.ask, fetchSource: opts.fetchSource, concurrency: opts.concurrency ?? 6, isolate: opts.isolate, proofQuotes: plan.proofQuotes, proofQuoteErrors: plan.proofQuoteErrors });
     supported = res.supported ?? [];
     const split = splitUnread(res.blockers, shown.synthesized_output.sources ?? []);
     issues.push(...split.issues); unread.push(...split.unread);
@@ -179,7 +179,7 @@ export async function gateIssues(v: Version, opts: GateDepsLite): Promise<GateIs
 }
 
 /** Worst first: false or contradictory, then unsourced, then everything else (Mike, 26 Dec). */
-export const FALSE_OR_CONTRADICTORY: ReadonlySet<CheckId> = new Set<CheckId>(['removed_claim', 'change_conflict', 'dangling_reference', 'unsupported_claim',
+export const FALSE_OR_CONTRADICTORY: ReadonlySet<CheckId> = new Set<CheckId>(['removed_claim', 'change_conflict', 'dangling_reference', 'unsupported_claim', 'not_found', 'proof_quote_not_found', 'proof_quote_unmatched',
   'wrong_source', 'versions_disagree', 'numbers_wrong', 'overstated', 'heading_mismatch', 'source_mismatch', 'count_mismatch']);
 const ORDER: CheckId[] = [...FALSE_OR_CONTRADICTORY, 'unsourced_certainty', 'uncited_fact', 'missing_citation', 'check_could_not_run', 'copied_entry', 'off_topic', 'garbled_text', 'cut_off', 'first_person', 'leaked_notes', 'score_shown'];
 const rank = (c: CheckId) => { const i = ORDER.indexOf(c); return i < 0 ? ORDER.length : i; };

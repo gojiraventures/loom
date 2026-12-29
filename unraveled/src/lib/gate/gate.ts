@@ -9,7 +9,9 @@
 import { createHash } from 'node:crypto';
 import { codeChecks, reusedPassages } from './code-checks';
 import { readerFields, type Field } from './fields';
-import { cleanSourceText, isLandingPage, keyPassages, quoteFound, selectPassages } from './passages';
+import { cleanSourceText, findQuote, isLandingPage, keyPassages, quoteFound, quoteWindow, selectPassages } from './passages';
+import type { ProofQuote } from './reader-plan';
+import { MAX_CHARS } from './fetch-notes';
 import { checkCitationIdentity, crossrefLookup, doiOf, type LookupDoi } from '@/lib/research/integrity/citation-identity';
 import { citations, clip, sentences, wordCount } from './text';
 import { abstractOnly, type SourceText } from './source-text';
@@ -36,6 +38,10 @@ export interface GateDeps {
    * question with).
    */
   isolate?: (path: string) => boolean;
+  /** Proof quotes from the plan (R86 2): code checks each is in its source, and the checker is shown it first. */
+  proofQuotes?: ProofQuote[];
+  /** Proof-quote entries the plan reader could not use (malformed): each blocks (R87 2). */
+  proofQuoteErrors?: string[];
 }
 
 const chunk = <T>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
@@ -160,6 +166,23 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     }
   }
   const verdicts = new Map<string, { n: number; verdict: 'supported' | 'contradicted' | 'not_supported' | 'unsure'; reason: string }[]>();
+  const readable = new Map<number, { text: string; title: string }>();
+  const shownTo = new Map<string, string[]>();   // "claim:source" -> the passages the checker was shown
+  const proved = new Set<string>();               // "claim:source" pairs the plan gave a proof quote for
+  const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
+  const BAD_PROOF = 'its proof quote is not in the source';
+  const cutSources = new Set<number>();
+  // Every proof quote must serve a sentence that cites its source (R87 2): one that matches nothing, or a source
+  // the sentence does not cite, or several different sentences, blocks, so an edit cannot silently orphan it.
+  // The same sentence repeated in the short and full views counts as one.
+  for (const e of deps.proofQuoteErrors ?? []) blockers.push({ check: 'proof_quote_unmatched', path: '@proof_quotes', where: 'Proof quotes', reason: e });
+  for (const q of deps.proofQuotes ?? []) {
+    const hits = new Set(claims.filter((c) => norm(stripMarkers(c.sentence)).includes(norm(stripMarkers(q.claim)))).map((c) => norm(stripMarkers(c.sentence))));
+    const cited = new Set(claims.filter((c) => c.nums.includes(q.source) && norm(stripMarkers(c.sentence)).includes(norm(stripMarkers(q.claim)))).map((c) => norm(stripMarkers(c.sentence))));
+    const why = !hits.size ? 'matches no sentence on the page' : !cited.size ? `matches a sentence that does not cite source [${q.source}]` : cited.size > 1 ? `matches ${cited.size} different sentences; make the claim text longer` : null;
+    if (why) blockers.push({ check: 'proof_quote_unmatched', path: '@proof_quotes', where: 'Proof quotes', reason: `A proof quote ${why}: "${clip(q.claim, 120)}"`, excerpt: clip(q.quote) });
+  }
+  const proofsFor = (c: Claim, n: number) => (deps.proofQuotes ?? []).filter((q) => q.source === n && norm(stripMarkers(c.sentence)).includes(norm(stripMarkers(q.claim))));
   const tasks: (() => Promise<void>)[] = [];
   const wrongSource = new Set<number>();
   // Is each cited work the work at its link, and does it exist? A DOI that is not registered, or belongs
@@ -203,7 +226,30 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
       continue;
     }
     const text = cleanSourceText(st.text);
-    for (const batch of batchesOf(mine, 6, (c) => c.field.path, deps.isolate)) {
+    readable.set(n, { text, title: s.title ?? '' });
+    if (st.cut && !cutSources.has(n)) {
+      cutSources.add(n);
+      notes.push({ check: 'source_cut', path: `sources.${n - 1}.url`, where: `Source [${n}]: ${clip(s.title ?? '', 80)}`, reason: `Only the first ${MAX_CHARS.toLocaleString('en-US')} characters of this source were read; anything after that was not checked.` });
+    }
+    // Proof quotes (R86 2): code checks the words are in this source, letter for letter; a missing one blocks
+    // and the claim is not asked about. A found one is shown to the checker first, in context.
+    const asked: Claim[] = [];
+    const proofShown = new Map<string, string[]>();
+    for (const c of mine) {
+      const pqs = proofsFor(c, n);   // a sentence may carry several quotes from one source, one per fact
+      if (!pqs.length) { asked.push(c); continue; }
+      proved.add(`${c.id}:${n}`);
+      const found = pqs.map((q) => ({ q, at: findQuote(text, q.quote) }));
+      const missing = found.filter((f) => f.at < 0);
+      if (missing.length) {
+        for (const m of missing) blockers.push({ check: 'proof_quote_not_found', path: c.field.path, where: c.field.where, reason: `The proof quote for source [${n}] is not in the source: "${clip(m.q.quote, 160)}"`, excerpt: clip(stripMarkers(c.sentence)) });
+        verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: 'not_supported', reason: BAD_PROOF }]);
+        continue;
+      }
+      proofShown.set(c.id, found.map((f) => quoteWindow(text, f.at, f.q.quote)));
+      asked.push(c);
+    }
+    for (const batch of batchesOf(asked, 6, (c) => c.field.path, deps.isolate)) {
       tasks.push(async () => {
         const inputs: ClaimInput[] = batch.map((c) => {
           const part = c.part;
@@ -211,7 +257,10 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
           const base = selectPassages(text, want).map((p) => p.text);
           // Plus passages holding the claim's names and numbers anywhere in a long source (Mike, 27 Dec).
           const extra = keyPassages(text, want).filter((x) => !base.some((b) => b.includes(x.slice(50, 150))));
-          return { id: c.id, claim: stripMarkers(c.sentence), part, passages: [...base, ...extra] };
+          const proof = proofShown.get(c.id) ?? [];
+          const passages = [...proof, ...[...base, ...extra].filter((x) => !proof.some((p) => p.includes(x.slice(50, 150))))];
+          shownTo.set(`${c.id}:${n}`, passages);
+          return { id: c.id, claim: stripMarkers(c.sentence), part, passages };
         });
         try {
           const res = await checkSupport(ask, { n, title: s.title, author: s.author, year: s.year, page_or_section: s.page_or_section, abstract_only: abstractOnly(text) }, `${st.title ?? ''}\n${text.slice(0, 1500)}`, inputs, text);
@@ -340,6 +389,30 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
 
   await pool(tasks, conc);
 
+  // ── Several sources for one part, judged together (R86 2) ─────────────────
+  // Each source is first judged alone. When two or more readable sources were cited for one part and none
+  // supports it alone, they are asked about together: each may cover a different piece of the sentence.
+  const joint: (() => Promise<void>)[] = [];
+  for (const c of claims) {
+    const vs = verdicts.get(c.id) ?? [];
+    const asked = c.nums.filter((n) => readable.has(n) && !wrongSource.has(n) && shownTo.has(`${c.id}:${n}`));
+    if (asked.length < 2 || vs.some((v) => v.verdict === 'supported' || v.verdict === 'contradicted')) continue;
+    joint.push(async () => {
+      const passages = asked.flatMap((n) => shownTo.get(`${c.id}:${n}`)!.map((p) => `(source [${n}]) ${p}`));
+      const titles = asked.map((n) => `[${n}] ${readable.get(n)!.title}`).join('; ');
+      try {
+        const res = await checkSupport(ask, { n: asked[0], title: `Several cited sources, judged together: ${titles}`, author: null, year: null, page_or_section: null, abstract_only: false },
+          '', [{ id: c.id, claim: stripMarkers(c.sentence), part: c.part, passages }], asked.map((n) => readable.get(n)!.text).join('\n'), true);
+        // The page start and title here are not one work's, so the identity answer is not used (R87 4); the
+        // verdict is. Each source counted must have given at least one quote code finds in that source (R87 3).
+        const got = res.claims.find((x) => x.id === c.id);
+        const fromEach = asked.every((n) => (got?.quotes ?? []).some((q) => quoteFound(q, readable.get(n)!.text)));
+        if (got?.verdict === 'supported' && fromEach) verdicts.set(c.id, [...vs, { n: asked[0], verdict: 'supported', reason: `supported by sources ${asked.map((n) => `[${n}]`).join('')} together` }]);
+      } catch { /* the single-source verdicts stand */ }
+    });
+  }
+  await pool(joint, conc);
+
   // ── Resolve cited claims: pass only if some cited source supports it ──────
   const unsupportedSentences = new Set<string>();
   for (const c of claims) {
@@ -357,7 +430,13 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     }
     const no = vs.filter((v) => v.verdict === 'not_supported');
     const partNote = c.part ? `The part "${clip(c.part, 160)}": ` : '';
-    if (no.length) blockers.push({ check: 'unsupported_claim', path: c.field.path, where: c.field.where, reason: partNote + no.map((v) => `Source [${v.n}]: ${v.reason}`).join(' '), excerpt: clip(stripMarkers(c.sentence)) });
+    // With a proof quote the checker saw the supporting words and still found them short: unsupported. Without
+    // one, it only says the passages it was shown don't cover the claim: "not found", a different result (R86 2).
+    // Both block.
+    const withProof = no.some((v) => proved.has(`${c.id}:${v.n}`));
+    // A bad proof quote already blocks (proof_quote_not_found): no second item, so the verdict stays "fail" (R87 1).
+    if (no.length && no.every((v) => v.reason === BAD_PROOF)) continue;
+    if (no.length) blockers.push({ check: withProof ? 'unsupported_claim' : 'not_found', path: c.field.path, where: c.field.where, reason: partNote + no.map((v) => `Source [${v.n}]: ${v.reason}${cutSources.has(v.n) ? ` (only the first ${MAX_CHARS.toLocaleString('en-US')} characters of this source were read)` : ''}`).join(' '), excerpt: clip(stripMarkers(c.sentence)) });
     else couldNot(c.field.path, c.field.where, vs.map((v) => (v.reason.startsWith('source') || v.reason.startsWith('checking') ? v.reason : `source [${v.n}]: ${v.reason}`)).join('; ') || 'no cited source could be checked', stripMarkers(c.sentence));
   }
 

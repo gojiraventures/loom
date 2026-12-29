@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { classifyStatus, type LinkVerdict } from '@/lib/research/integrity/link-health';
 import { isBotWall } from '@/lib/research/integrity/source-verify';
-import { ARCHIVE_NOT_READABLE, NO_ARCHIVE } from './fetch-notes';
+import { ARCHIVE_NOT_READABLE, MAX_CHARS, NO_ARCHIVE } from './fetch-notes';
 
 export interface SourceText {
   url: string;
@@ -23,12 +23,16 @@ export interface SourceText {
   text: string | null;
   title: string | null;
   via: 'direct' | 'archive' | null;
+  /** The source was longer than the fetcher keeps: only the first MAX_CHARS characters were read (R87 6). */
+  cut?: boolean;
   /** Why there is no text, in plain English. */
   why_unreadable?: string;
 }
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
-const MAX_CHARS = 400_000;
+// R86 1: long books were cut at 400,000 characters, so the checker never saw most of Frazer, Legge, Mooney or
+// Eggeling. The excerpts it is shown stay the same size; only the search covers the whole text.
+// (MAX_CHARS, 3,000,000, lives in fetch-notes.ts so the gate can name it without importing this file.)
 
 function decode(s: string): string {
   return s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
@@ -41,6 +45,8 @@ export function htmlToText(html: string): { title: string | null; text: string }
   const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
   const body = html
     .replace(/<head\b[\s\S]*?<\/head>/i, ' ')
+    // An article's own header holds its title and standfirst (R86 1: TheTorah's lead was lost); only site headers go.
+    .replace(/<article\b[\s\S]*?<\/article>/gi, (a) => a.replace(/<(\/?)header\b/gi, '<$1div'))
     .replace(/<(script|style|noscript|svg|nav|footer|header|form|aside)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<\/(p|div|li|h[1-6]|tr|blockquote|section|article)>|<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ');
@@ -55,7 +61,7 @@ async function pdfToText(buf: ArrayBuffer): Promise<string> {
   return (Array.isArray(text) ? text.join('\n') : text).replace(/[ \t]+/g, ' ');
 }
 
-type Got = { status: number; title: string | null; text: string | null; note?: string; finalUrl?: string; raw?: string };
+type Got = { status: number; title: string | null; text: string | null; note?: string; finalUrl?: string; raw?: string; cut?: boolean };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -72,10 +78,11 @@ async function get(url: string, hops = 0, cookie = ''): Promise<Got> {
     const ct = res.headers.get('content-type') ?? '';
     if (/pdf/i.test(ct) || /\.pdf($|\?)/i.test(res.url)) {
       const text = await pdfToText(await res.arrayBuffer());
-      return { status: res.status, title: null, text: text.trim() ? text.slice(0, MAX_CHARS) : null, note: text.trim() ? undefined : 'the PDF is a scanned image with no text layer', finalUrl: res.url };
+      return { status: res.status, title: null, text: text.trim() ? text.slice(0, MAX_CHARS) : null, note: text.trim() ? undefined : 'the PDF is a scanned image with no text layer', finalUrl: res.url, cut: text.length > MAX_CHARS };
     }
     if (!/html|text\/plain|xml/i.test(ct)) return { status: res.status, title: null, text: null, note: `it is a file type the checker cannot read (${ct || 'unknown'})` };
-    const raw = (await res.text()).slice(0, 3_000_000);
+    const whole = await res.text();
+    const raw = whole.slice(0, MAX_CHARS);
     const { title, text } = /html|xml/i.test(ct) ? htmlToText(raw) : { title: null, text: raw };
 
     // Thin pages that point at the real document: meta refresh, publisher redirect, or the paper's PDF.
@@ -88,7 +95,7 @@ async function get(url: string, hops = 0, cookie = ''): Promise<Got> {
       }
     }
     if (isBotWall(title, text)) return { status: res.status, title, text: null, note: 'the site served a bot check instead of the page' };
-    return { status: res.status, title, text: text.slice(0, MAX_CHARS), finalUrl: res.url };
+    return { status: res.status, title, text: text.slice(0, MAX_CHARS), finalUrl: res.url, cut: whole.length > MAX_CHARS || text.length > MAX_CHARS };
   } catch (e) {
     return { status: 0, title: null, text: null, note: e instanceof Error ? e.message.slice(0, 80) : 'network error' };
   }
@@ -143,13 +150,13 @@ export async function fetchSourceText(url: string): Promise<SourceText> {
   const first = await get(url);
   const verdict = classifyStatus(first.status);
   const base = { url, status: first.status, verdict };
-  if (first.text && first.text.length >= MIN_TEXT) return { ...base, text: first.text, title: first.title, via: 'direct' };
+  if (first.text && first.text.length >= MIN_TEXT) return { ...base, text: first.text, title: first.title, via: 'direct', ...(first.cut ? { cut: true } : {}) };
 
   // Not readable directly: try the archived copy (it does not change the link verdict).
   const snap = await archived(url);
   if (snap) {
     const a = await withArchiveSlot(() => get(snap));
-    if (a.text && a.text.length >= MIN_TEXT) return { ...base, text: a.text, title: a.title, via: 'archive' };
+    if (a.text && a.text.length >= MIN_TEXT) return { ...base, text: a.text, title: a.title, via: 'archive', ...(a.cut ? { cut: true } : {}) };
   }
   const why = verdict === 'dead' ? `the link is broken (HTTP ${first.status})`
     : first.status === 0 ? `the site could not be reached (${first.note ?? 'no response'})`

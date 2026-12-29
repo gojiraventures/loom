@@ -58,7 +58,7 @@ export type CheckId =
   // an approved removal (Mike's decision on record), not a check result
   | 'removed_claim'
   // independent checker
-  | 'wrong_source' | 'citation_not_found' | 'citation_mismatch' | 'contradicted_by_source' | 'unsupported_claim' | 'uncited_fact' | 'heading_mismatch'
+  | 'wrong_source' | 'citation_not_found' | 'citation_mismatch' | 'contradicted_by_source' | 'unsupported_claim' | 'not_found' | 'proof_quote_not_found' | 'proof_quote_unmatched' | 'source_cut' | 'uncited_fact' | 'heading_mismatch'
   | 'overstated' | 'versions_disagree' | 'unclear_intro' | 'off_topic' | 'numbers_wrong'
   | 'change_conflict' | 'dangling_reference' | 'not_in_report'
   // the gate itself
@@ -272,6 +272,26 @@ export const CHECKS: Record<CheckId, CheckInfo> = {
     name: 'Citation does not match the work at its link', by: 'gate', status: 'n/a',
     cause: "The link's registered title, authors or year differ from the citation, or the page shows neither the cited title nor an author.",
     source_fix: 'Every citation is compared with the registry record or the page on every release; a mismatch blocks.',
+  },
+  not_found: {
+    name: 'Support not found in the source', by: 'checker', status: 'n/a',
+    cause: 'The passages the checker was shown do not cover the claim, and the plan gives no proof quote. The words may be elsewhere in the source, or not there at all.',
+    source_fix: 'Give the exact supporting words as a proof quote; code checks they are in the source and the checker is shown them. Still blocks until then.',
+  },
+  proof_quote_not_found: {
+    name: 'Proof quote is not in the source', by: 'code', status: 'n/a',
+    cause: 'A plan gave words as proof for a sentence, but those words are not in the fetched source, letter for letter (spacing and line breaks aside).',
+    source_fix: 'Copy the words from the source itself; an invented or altered quote always blocks.',
+  },
+  proof_quote_unmatched: {
+    name: 'Proof quote serves no sentence', by: 'code', status: 'n/a',
+    cause: 'A plan gave a proof quote that matches no sentence, matches a sentence that does not cite its source, matches several different sentences, or is malformed. Usually a sentence was edited after its proof was written.',
+    source_fix: 'Proof quotes are checked against the page every run; an orphaned one blocks, so proof cannot vanish quietly.',
+  },
+  source_cut: {
+    name: 'Source longer than the fetcher keeps', by: 'code', status: 'n/a',
+    cause: 'The source is longer than 3,000,000 characters; only the start was read.',
+    source_fix: 'A note, not a block: anything past the cut was not checked, and the result says so.',
   },
   contradicted_by_source: {
     name: 'The cited source says otherwise', by: 'checker', status: 'n/a',

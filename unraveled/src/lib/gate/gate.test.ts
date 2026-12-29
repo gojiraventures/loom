@@ -136,7 +136,7 @@ describe('publishing gate: what the checker finds', () => {
     r.synthesized_output.jaw_drop_layers[0].content = 'Cameron, while president of the American Psychiatric Association, was simultaneously running Subproject 68.[1]';
     const ask = scripted({ support: (u) => ({ identity: 'match', claims: [...u.matchAll(/--- claim (\d+): ([^\n]*)/g)].map((m) => (/simultaneously/.test(m[2]) ? { id: m[1], verdict: 'not_supported', reason: 'He was president in 1952-53; funding began in 1957.' } : { id: m[1], verdict: 'supported', quote: 'began in 1957 through the Society for the Investigation of Human Ecology' })) }) });
     const res = await run(r, ask);
-    expect(res.blockers.find((b) => b.check === 'unsupported_claim')?.reason).toMatch(/1952-53/);
+    expect(res.blockers.find((b) => b.check === 'not_found')?.reason).toMatch(/1952-53/);   // R86 2: "not covered" without a proof quote
   });
 
   it('Genesis album: a link to the wrong work blocks every claim that relies on it', async () => {
@@ -385,7 +385,7 @@ describe('every cited part of a sentence must be supported by one of its own sou
     const part = (b.match(/PART CITED TO THIS SOURCE: (.*)/) ?? b.match(/^\d+: (.*)/))![1];
     return /Nobel/.test(part) ? { id, verdict: 'not_supported', reason: 'not in the source' } : { id, verdict: 'supported', quote: 'Funding for Subproject 68 at the Allan Memorial Institute began in 1957' };
   }) }) });
-  const unsupported = async (r: ReportRow) => (await run(r, partChecker())).blockers.filter((b) => b.check === 'unsupported_claim');
+  const unsupported = async (r: ReportRow) => (await run(r, partChecker())).blockers.filter((b) => b.check === 'not_found');   // R86 2: "not covered" without a proof quote
 
   it('text after a repeated citation of the same source is checked', async () => {
     const r = report();
