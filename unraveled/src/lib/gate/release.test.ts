@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { splitUnread } from './release';
+import { ARCHIVE_NOT_READABLE, NO_ARCHIVE } from './fetch-notes';
 
 describe('a claim whose source could not be read goes to Mike, not to "blocked"', () => {
   const sources = [{ title: 'Diocese', author: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Diocese' }, { title: 'Krautheimer', url: null }];
@@ -166,5 +167,35 @@ describe('renumbered citations are not a change (Mike, 27 Dec: removing a source
   it('a sentence that cited the removed work is changed', () => {
     const p = sentencePieces([{ id: 'x', label: 'X', before: 'It is unfalsifiable.[2] Bots are common.[3]', after: 'Bots are common.[2]' }], { before, after });
     expect(p).toEqual([{ id: 'x', label: 'X', before: 'It is unfalsifiable.[2]', after: null }]);
+  });
+});
+
+describe("splitUnread with the fetcher's archive notes (proposal, 29 Dec)", () => {
+  const src = [{ title: 'A' }, { title: 'B', url: 'https://b' }];
+  const mk = (reason: string): GateIssue => ({ check: 'check_could_not_run', path: 'p', where: 'w', excerpt: 'A claim.', reason });
+  it('an unreadable source with either archive note goes to Mike for sign-off', () => {
+    for (const note of [ARCHIVE_NOT_READABLE, NO_ARCHIVE]) {
+      const o = splitUnread([mk(`source [2] could not be read: the site refused access (HTTP 403)${note}`)], src);
+      expect(o.unread).toHaveLength(1); expect(o.issues).toHaveLength(0);
+    }
+  });
+  it('two unreadable sources, each with its note, still go to sign-off', () => {
+    const o = splitUnread([mk(`source [1] could not be read: x${NO_ARCHIVE}; source [2] could not be read: y${ARCHIVE_NOT_READABLE}`)], src);
+    expect(o.unread).toHaveLength(1); expect(o.issues).toHaveLength(0);
+  });
+  it('an unreadable source followed by an unknown reason stays a blocker', () => {
+    const o = splitUnread([mk(`source [1] could not be read: x${ARCHIVE_NOT_READABLE}; the checker failed`)], src);
+    expect(o.issues).toHaveLength(1); expect(o.unread).toHaveLength(0);
+  });
+  it('a claim where one source was read and failed stays a blocker', () => {
+    const o = splitUnread([mk(`source [1] could not be read: x${NO_ARCHIVE}; source [2]: does not mention the flood`)], src);
+    expect(o.issues).toHaveLength(1); expect(o.unread).toHaveLength(0);
+  });
+  it('a failed model call stays a blocker', () => {
+    expect(splitUnread([mk('The checker could not tell whether this uncited sentence is a factual claim.')], src).issues).toHaveLength(1);
+  });
+  it('the notes are the exact strings the fetcher writes', () => {
+    expect(ARCHIVE_NOT_READABLE).toBe('; the archived copy was not readable either');
+    expect(NO_ARCHIVE).toBe('; no archived copy exists');
   });
 });

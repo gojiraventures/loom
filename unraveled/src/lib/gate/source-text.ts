@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { classifyStatus, type LinkVerdict } from '@/lib/research/integrity/link-health';
 import { isBotWall } from '@/lib/research/integrity/source-verify';
+import { ARCHIVE_NOT_READABLE, NO_ARCHIVE } from './fetch-notes';
 
 export interface SourceText {
   url: string;
@@ -153,7 +154,7 @@ export async function fetchSourceText(url: string): Promise<SourceText> {
   const why = verdict === 'dead' ? `the link is broken (HTTP ${first.status})`
     : first.status === 0 ? `the site could not be reached (${first.note ?? 'no response'})`
     : first.note ?? (first.status >= 200 && first.status < 400 ? 'the page has almost no readable text (for example a catalog record, a login page, or a page that needs a browser to load)' : `the site refused access (HTTP ${first.status})`);
-  return { ...base, text: null, title: first.title, via: null, why_unreadable: `${why}${snap ? '; the archived copy was not readable either' : '; no archived copy exists'}` };
+  return { ...base, text: null, title: first.title, via: null, why_unreadable: `${why}${snap ? ARCHIVE_NOT_READABLE : NO_ARCHIVE}` };
 }
 
 /** Disk cache so repeated gate runs do not refetch every source. */

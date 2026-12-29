@@ -16,6 +16,7 @@ import { quoteFound } from './passages';
 import { citations, sentences } from './text';
 import { parsePlan } from './reader-plan';
 import { shownFields, versionChanges } from './release-view';
+import { ARCHIVE_NOT_READABLE, NO_ARCHIVE } from './fetch-notes';
 import type { CheckId, GateIssue, ReportRow } from './types';
 
 export type Verdict = 'pass' | 'improves' | 'fail' | 'could_not_run';
@@ -60,7 +61,9 @@ const UNREAD = /^source \[(\d+)\](?: could not be read: |: only the abstract is 
 export function splitUnread(blockers: GateIssue[], sources: { title?: string | null; author?: string | null; year?: number | string | null; url?: string | null }[]): { issues: GateIssue[]; unread: SoftFail[] } {
   const issues: GateIssue[] = [], unread: SoftFail[] = [];
   for (const b of blockers) {
-    const parts = b.check === 'check_could_not_run' ? b.reason.split('; ') : [];
+    // The fetcher's two notes belong to their source; strip exactly those, then split as before. Anything else after "; " is
+    // a separate reason and keeps the claim a blocker.
+    const parts = b.check === 'check_could_not_run' ? b.reason.split(ARCHIVE_NOT_READABLE).join('').split(NO_ARCHIVE).join('').split('; ') : [];
     if (!parts.length || !parts.every((r) => UNREAD.test(r))) { issues.push(b); continue; }
     const nums = parts.map((r) => Number(UNREAD.exec(r)![1]));
     const srcs = nums.map((n) => sources[n - 1]);
