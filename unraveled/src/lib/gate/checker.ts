@@ -155,6 +155,23 @@ When a claim shows PART CITED TO THIS SOURCE, the sentence cites other sources f
 A claim may mix facts with the author's own reasoning: what the evidence does or does not show, what remains unknown, how to weigh it. The source must state the factual parts. The reasoning needs no source unless it slips in a new fact.
 Return {"identity":"match|mismatch|unsure","identity_reason":"...","claims":[{"id":"...","verdict":"supported|contradicted|not_supported|unsure","quotes":["exact words", "..."],"reason":"one short sentence"}]}`;
 
+const IDENTITY_SYSTEM = `${COMMON}
+You get one cited work's bibliographic details and passages from the page at its link: the OPENING of the page, and passages FOUND BY CODE where the page names the author, the year or the title. Is the page the cited work, or does it host that exact work (a copy, scan or transcription of it, or its abstract or publisher page)? "match", "mismatch" (a different work or subject), or "unsure".
+A page that only cites, lists or reviews the work is not the work. If the passages show only that, answer mismatch or unsure.
+Return {"identity":"match|mismatch|unsure","identity_reason":"one short sentence"}`;
+
+/** The identity question asked again with better evidence (R94 3a): where the author, year and title appear. */
+export async function checkIdentity(ask: AskModel, src: SourceMeta, opening: string, found: string[]): Promise<{ identity: SupportResult['identity']; identity_reason: string }> {
+  const r = await askJSON<{ identity?: string; identity_reason?: string }>(ask, IDENTITY_SYSTEM, `CITED SOURCE [${src.n}]: ${src.title}${src.author ? ` by ${src.author}` : ''}${src.year ? ` (${src.year})` : ''}${src.page_or_section ? `, ${src.page_or_section}` : ''}
+
+OPENING OF THE PAGE AT THE LINK:
+"""${opening}"""
+
+FOUND BY CODE (places where the page names the author, the year or the title; they may be a citation or a review, not the work):
+${found.length ? found.map((p, i) => `(${i + 1}) """${p}"""`).join('\n') : '(none found)'}`);
+  return { identity: r.identity === 'match' || r.identity === 'mismatch' ? r.identity : 'unsure', identity_reason: r.identity_reason ?? '' };
+}
+
 /** Added to a question that puts several sources together (R87 3): no conclusion none of them states. */
 export const JOINT_NOTE = 'SEVERAL SOURCES, JUDGED TOGETHER. Each passage is labelled with its source. Every factual part of the claim must be stated by at least one of these sources, and any link, cause or conclusion that joins the parts must itself be stated in a source. Never count two sources as supporting a conclusion that neither of them states. Quote at least one passage from each source you rely on.\n\n';
 

@@ -9,11 +9,11 @@
  */
 import { checkChangeConflicts, checkExtrasAgainstReport, checkRemovedClaims, type AskModel, type ChangeConflict, type ChangedPiece, type ExtraItem } from './checker';
 import { codeChecks } from './code-checks';
-import { runGate, type GateDeps } from './gate';
+import { runGate, SOURCE_CHECKED_ROLES, type GateDeps } from './gate';
 import { readerFields } from './fields';
 import { applyEdits, applyHides } from './hides';
 import { quoteFound } from './passages';
-import { citations, sentences } from './text';
+import { citations, clip, sentences } from './text';
 import { parsePlan } from './reader-plan';
 import { shownFields, versionChanges } from './release-view';
 import { ARCHIVE_NOT_READABLE, NO_ARCHIVE } from './fetch-notes';
@@ -52,6 +52,9 @@ export interface Version { report: ReportRow & { audio_script?: string | null };
 
 /** A claim whose cited source could not be read: Mike decides it, one by one (Mike, 26 Dec). */
 const UNREAD = /^source \[(\d+)\](?: could not be read: |: only the abstract is readable)/;
+/** A source the checker could not place even when shown its title page (R94 3a): one sign-off for the source. */
+const IDENTITY_UNSURE = /^source \[(\d+)\] could not be confirmed as the cited work: ([\s\S]*)$/;
+export const IDENTITY_KEY = 'source_identity|';
 
 /**
  * Separates claims whose every cited source was unreadable (Mike signs those off, one by one) from
@@ -61,6 +64,13 @@ const UNREAD = /^source \[(\d+)\](?: could not be read: |: only the abstract is 
 export function splitUnread(blockers: GateIssue[], sources: { title?: string | null; author?: string | null; year?: number | string | null; url?: string | null }[]): { issues: GateIssue[]; unread: SoftFail[] } {
   const issues: GateIssue[] = [], unread: SoftFail[] = [];
   for (const b of blockers) {
+    const id = b.check === 'check_could_not_run' ? IDENTITY_UNSURE.exec(b.reason) : null;
+    if (id) {
+      const n = Number(id[1]), x = sources[n - 1];
+      unread.push({ key: `${IDENTITY_KEY}${n}|${x?.url ?? ''}`, claim: `Is the link for source [${n}] the cited work? The checker could not tell: ${id[2]}`,
+        source: [x?.title, x?.author, x?.year].filter(Boolean).join(', ') || `Source [${n}]`, url: x?.url ?? null, passage: null });
+      continue;
+    }
     // The fetcher's two notes belong to their source; strip exactly those, then split as before. Anything else after "; " is
     // a separate reason and keeps the claim a blocker.
     const parts = b.check === 'check_could_not_run' ? b.reason.split(ARCHIVE_NOT_READABLE).join('').split(NO_ARCHIVE).join('').split('; ') : [];
@@ -146,10 +156,15 @@ export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ iss
     // The same words on both lists count as false: the stricter tier wins.
     const tierOf = new Map<string, RemovedClaim['tier']>();
     for (const r of removed) if (tierOf.get(r.claim) !== 'false') tierOf.set(r.claim, r.tier);
+    const shortView = new Set(readerFields(shown).filter((f) => !SOURCE_CHECKED_ROLES.includes(f.role)).map((f) => f.path));
     for (const h of await checkRemovedClaims(opts.ask, [...tierOf.keys()], items)) {
       const item = items.find((i) => i.id === h.id);
       const tier = tierOf.get(h.removed) ?? 'false';
-      if (tier === 'unsupported' && item && h.verified && supportedRestatement(h.id, h.quote, item.text, supported)) continue;
+      if (tier === 'unsupported' && item && h.verified && supportedRestatement(h.id, h.quote, item.text, supported, shortView.has(h.id))) continue;
+      // R94 3b: in the short view, a sentence whose source could not be read in the full report goes with it to sign-off.
+      const s = tier === 'unsupported' && item && h.verified && shortView.has(h.id) ? sentences(item.text).find((x) => quoteFound(h.quote, x)) : undefined;
+      const u = s && citations(s).length ? unreadFor(s, unread) : undefined;
+      if (u) { unread.push({ ...u, key: `removed_claim|${h.id}|${u.key}`, source: `${u.source} (repeated in ${item!.label})` }); continue; }
       issues.push({ check: 'removed_claim', path: h.id, where: item?.label ?? h.id, excerpt: h.quote,
         reason: (tier === 'false'
           ? `Repeats a claim removed as false: "${h.removed}"`
@@ -167,10 +182,18 @@ export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ iss
  * sit inside one cited sentence of a checked field, and every cited part of that sentence was found
  * supported by its source. Cards and the audio script are not source-checked, so it never passes there.
  */
-export function supportedRestatement(path: string, quote: string, text: string, supported: { path: string; sentence: string }[]): boolean {
+export function supportedRestatement(path: string, quote: string, text: string, supported: { path: string; sentence: string }[], shortView = false): boolean {
   const s = sentences(text).find((x) => quoteFound(quote, x));
   if (!s || !citations(s).length) return false;
-  return supported.some((x) => x.path === path && x.sentence === s);
+  // R94 3b: the short view's sentences are not checked against sources, so there the same sentence confirmed
+  // in the full report counts. Everywhere else it must be confirmed in its own field.
+  return supported.some((x) => (x.path === path || shortView) && sameSentence(x.sentence, s));
+}
+const sameSentence = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+/** An unreadable-source sign-off for this sentence (its claim is the sentence, without markers, clipped). */
+function unreadFor(sentence: string, unread: SoftFail[]): SoftFail | undefined {
+  const bare = clip(sentence.replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, '').trim());
+  return unread.find((u) => !u.key.startsWith(IDENTITY_KEY) && u.claim === bare);
 }
 
 /** Kept for the code-only callers: the issues alone. */
@@ -326,15 +349,20 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
   const isolate = (p: string) => changed.some((c) => c.id === p);
   const run = () => gateVersion(cand, { ...opts, ask, isolate });
   const a = await run();
-  const unreadMine = (u: SoftFail) => isNew || changed.some((c) => c.after && quoteFound(u.claim.replace(/[.…]+$/, ''), c.after));
+  const citedByChange = (n: number) => changed.some((c) => c.after && citations(c.after).includes(n));
+  const unreadMine = (u: SoftFail) => isNew || (u.key.startsWith(IDENTITY_KEY) ? citedByChange(Number(u.key.slice(IDENTITY_KEY.length).split('|')[0]))
+    : changed.some((c) => c.after && quoteFound(u.claim.replace(/[.…]+$/, ''), c.after)));
   if (opts.refetch) for (const u of a.unread.filter(unreadMine)) if (u.url) await opts.refetch(u.url).catch(() => null);
   const b = await run();
   const base = isNew ? { issues: [], unread: [] } : await gateVersion(live!, { ...opts, ask: opts.ask });
   const knownUnread = new Set(base.unread.map((u) => u.key));
   const unreadB = new Set(b.unread.map((u) => u.key));
   // A source counts as unreadable only if the retry (run b) could not read it either.
-  const softFails = [...new Map(a.unread.filter((u) => unreadB.has(u.key)).concat(b.unread).filter(unreadMine).filter((u) => isNew || !knownUnread.has(u.key)).map((u) => [u.key, u])).values()];
-  const oldUnread = b.unread.filter((u) => !unreadMine(u)).map((u): GateIssue => ({ check: 'check_could_not_run', path: '@sources', where: u.source, excerpt: u.claim, reason: `The cited source could not be read (${u.source}); recorded, not part of this change.` }));
+  // A claim the live page already had unread is not new. An identity sign-off (its key holds the source, not a
+  // claim's words) is shown whenever the change cites that source, even if the live page had the same doubt (R96 1).
+  const softFails = [...new Map(a.unread.filter((u) => unreadB.has(u.key)).concat(b.unread).filter(unreadMine)
+    .filter((u) => isNew || u.key.startsWith(IDENTITY_KEY) || !knownUnread.has(u.key)).map((u) => [u.key, u])).values()];
+  const oldUnread = b.unread.filter((u) => !unreadMine(u)).map((u): GateIssue => ({ check: 'check_could_not_run', path: '@sources', where: u.source, excerpt: u.claim, reason: u.key.startsWith(IDENTITY_KEY) ? `The checker could not confirm the link is the cited work (${u.source}); recorded, not part of this change.` : `The cited source could not be read (${u.source}); recorded, not part of this change.` }));
   let conflicts: { status: 'checked' | 'unsure'; problems: ChangeConflict[] } | null = null;
   if (!isNew) {
     const plan = parsePlan(cand.plan);

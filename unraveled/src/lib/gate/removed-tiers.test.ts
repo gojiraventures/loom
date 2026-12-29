@@ -1,29 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AskModel } from './checker';
-import type { GateResult, ReportRow } from './types';
+import type { GateIssue, GateResult, ReportRow } from './types';
 
 // The full gate is stood in for: these tests are about what happens to a removed-claim hit once the
 // gate has (or has not) confirmed the sentence's source supports it.
 const supported: { path: string; sentence: string }[] = [];
+const gateBlockers: GateIssue[] = [];
 vi.mock('./gate', async (orig) => ({
   ...(await orig<typeof import('./gate')>()),
-  runGate: vi.fn(async (): Promise<GateResult> => ({ slug: 's', title: 'T', pass: true, blockers: [], notes: [], ran_at: '', checker_model: null, content_hash: '', supported: [...supported] })),
+  runGate: vi.fn(async (): Promise<GateResult> => ({ slug: 's', title: 'T', pass: true, blockers: [...gateBlockers], notes: [], ran_at: '', checker_model: null, content_hash: '', supported: [...supported] })),
 }));
 const { gateVersion, supportedRestatement } = await import('./release');
 
 const CITED = 'The program ran from 1953 to 1964, when the Senate record says it ended.[1]';
 const MYTH = 'A popular claim that it ran until 1973 is a myth; the Senate record says 1964.[1]';
 const UNCITED = 'The program ran from 1953 to 1964.';
-const report = (advocate: string) => ({
+const report = (advocate: string, quickBrief: string | null = null) => ({
   id: '1', topic: 't', slug: 's', title: 'T', published: true,
   synthesized_output: { title: 'T', subtitle: 'S.', executive_summary: 'Intro.', convergence_score: 0, key_findings: [], traditions_analyzed: [], advocate_case: advocate, skeptic_case: '',
     jaw_drop_layers: [], shared_elements_matrix: [], open_questions: [], faith_perspectives: {}, legendary_patterns: [], circumstantial_convergence: [], powerful_open_questions: [],
     how_cultures_describe: {}, sources: [{ title: 'Senate report', source_type: 'report', url: 'https://example.org/senate' }] },
-  quick_brief: null, driving_question: null, overview_summary: null, overview_advocate_summary: null, overview_skeptic_summary: null, overview_findings: null,
+  // With an overview, the quick brief is shown once (without one it also stands in as the intro).
+  quick_brief: quickBrief, driving_question: null, overview_summary: quickBrief ? 'An overview of the program.' : null, overview_advocate_summary: null, overview_skeptic_summary: null, overview_findings: null,
   narrative_bridge: null, finding_connectors: null, debate_intro: null, section_transitions: null, origin_context: null, selected_components: [],
 }) as unknown as ReportRow;
-const version = (advocate: string, cards: { kind: 'person'; slug: string; name: string; bio: string }[] = []) =>
-  ({ report: report(advocate), plan: { hides: [], edits: [], hide_entities: [], hide_audio: false }, cards });
+const version = (advocate: string, cards: { kind: 'person'; slug: string; name: string; bio: string }[] = [], quickBrief: string | null = null) =>
+  ({ report: report(advocate, quickBrief), plan: { hides: [], edits: [], hide_entities: [], hide_audio: false }, cards });
 
 /** The removed-claims checker answers every text; `quote` in `id` restates removed claim number 1. */
 const restates = (id: string | null, quote = ''): AskModel => async (system, user) => {
@@ -37,7 +39,7 @@ const fetchSource = async () => ({ verdict: 'ok' }) as never;
 const run = (advocate: string, removed: Parameters<typeof gateVersion>[1]['removed'], ask: AskModel, full = true, cards: Parameters<typeof version>[1] = []) =>
   gateVersion(version(advocate, cards), { ask, removed, ...(full ? { fetchSource } : {}) }).then((r) => { expect(r.issues.filter((i) => i.check === 'check_could_not_run')).toEqual([]); return r.issues.filter((i) => i.check === 'removed_claim'); });
 
-beforeEach(() => { supported.length = 0; });
+beforeEach(() => { supported.length = 0; gateBlockers.length = 0; });
 
 describe('removed claims, false tier (Mike, 27 Dec)', () => {
   const removed = [{ claim: 'The program ran until 1973.', tier: 'false' as const }];
@@ -100,5 +102,42 @@ describe('supportedRestatement', () => {
     expect(supportedRestatement('advocate_case', 'ran from 1953 to 1964', text, ok)).toBe(true);
     expect(supportedRestatement('advocate_case', 'Intro sentence', text, ok)).toBe(false);
     expect(supportedRestatement('advocate_case', 'ended. Another', text, ok)).toBe(false);
+  });
+});
+
+describe('removed claims in the short view (R94 3b)', () => {
+  // The quick brief is part of the short view: its sentences are not checked against sources.
+  const removed = [{ claim: 'The program ran from 1953 to 1964.', tier: 'unsupported' as const }];
+  const short = (ask: AskModel) => gateVersion(version(CITED, [], CITED), { ask, removed, fetchSource });
+  it('the same sentence, confirmed in the full report: passes in the short view', async () => {
+    supported.push({ path: 'advocate_case', sentence: CITED });
+    const r = await short(restates('@quick_brief', 'ran from 1953 to 1964'));
+    expect(r.issues.filter((i) => i.check === 'removed_claim')).toEqual([]);
+  });
+  it('not confirmed anywhere: blocks', async () => {
+    const r = await short(restates('@quick_brief', 'ran from 1953 to 1964'));
+    expect(r.issues.filter((i) => i.check === 'removed_claim')).toHaveLength(1);
+  });
+  it('a different sentence confirmed in the full report does not clear it', async () => {
+    supported.push({ path: 'advocate_case', sentence: 'The Senate record says it ended in 1964.[1]' });
+    const r = await gateVersion(version('The Senate record says it ended in 1964.[1]', [], CITED), { ask: restates('@quick_brief', 'ran from 1953 to 1964'), removed, fetchSource });
+    expect(r.issues.filter((i) => i.check === 'removed_claim')).toHaveLength(1);
+  });
+  it('the full report\'s sentence goes to sign-off (unreadable source): the short view\'s goes with it', async () => {
+    gateBlockers.push({ check: 'check_could_not_run', path: 'advocate_case', where: 'Case for', reason: 'source [1] could not be read: the site refused access (HTTP 403)', excerpt: 'The program ran from 1953 to 1964, when the Senate record says it ended.' });
+    const r = await short(restates('@quick_brief', 'ran from 1953 to 1964'));
+    expect(r.issues.filter((i) => i.check === 'removed_claim')).toEqual([]);
+    expect(r.unread).toHaveLength(2);
+    expect(r.unread[1].key).toMatch(/^removed_claim\|@quick_brief\|/);
+    expect(r.unread[1].source).toMatch(/repeated in Quick brief/);
+  });
+  it('a full-report field (not the short view) still needs its own sentence confirmed', async () => {
+    supported.push({ path: 'executive_summary', sentence: CITED });
+    expect(await run(CITED, removed, restates('advocate_case', 'ran from 1953 to 1964'))).toHaveLength(1);
+  });
+  it('the false tier is unchanged in the short view: blocks even when confirmed elsewhere', async () => {
+    supported.push({ path: 'advocate_case', sentence: CITED });
+    const r = await gateVersion(version(CITED, [], CITED), { ask: restates('@quick_brief', 'ran from 1953 to 1964'), removed: [{ claim: 'The program ran until 1973.', tier: 'false' }], fetchSource });
+    expect(r.issues.filter((i) => i.check === 'removed_claim')).toHaveLength(1);
   });
 });

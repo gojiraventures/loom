@@ -9,14 +9,14 @@
 import { createHash } from 'node:crypto';
 import { codeChecks, reusedPassages } from './code-checks';
 import { readerFields, type Field } from './fields';
-import { cleanSourceText, findQuote, isLandingPage, keyPassages, quoteFound, quoteWindow, selectPassages } from './passages';
+import { cleanSourceText, findQuote, identityEvidence, isLandingPage, keyPassages, quoteFound, quoteWindow, selectPassages } from './passages';
 import type { ProofQuote } from './reader-plan';
 import { MAX_CHARS } from './fetch-notes';
 import { checkCitationIdentity, crossrefLookup, doiOf, type LookupDoi } from '@/lib/research/integrity/citation-identity';
 import { citations, clip, sentences, wordCount } from './text';
 import { abstractOnly, type SourceText } from './source-text';
 import {
-  CHECKER_MODEL, checkIntro, checkNumbers, checkPairs, checkRelevance, checkSupport, checkVersions, classifyUncited,
+  CHECKER_MODEL, checkIdentity, checkIntro, checkNumbers, checkPairs, checkRelevance, checkSupport, checkVersions, classifyUncited,
   type AskModel, type ClaimInput, type PairInput,
 } from './checker';
 import type { GateIssue, GateResult, ReportRow } from './types';
@@ -75,6 +75,8 @@ export function pageShowsCitation(citationTitle: string, page: string): boolean 
   return want.filter((w) => have.has(w)).length / want.length >= 0.5;
 }
 
+/** The reader fields whose cited sentences are checked against their sources; the short view's are not (R94 3b). */
+export const SOURCE_CHECKED_ROLES: readonly string[] = ['body', 'culture', 'list_item'];
 const stripMarkers = (s: string) => s.replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, '').trim();
 
 /**
@@ -157,7 +159,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   // One claim per cited part of a sentence: each part must be supported by one of its own sources.
   interface Claim { id: string; field: Field; sentence: string; part: string | null; nums: number[] }
   const claims: Claim[] = [];
-  for (const f of fields.filter((f) => ['body', 'culture', 'list_item'].includes(f.role))) {
+  for (const f of fields.filter((f) => SOURCE_CHECKED_ROLES.includes(f.role))) {
     for (const s of sentences(f.text)) {
       for (const p of citedParts(s)) {
         const nums = p.nums.filter((n) => n >= 1 && n <= sources.length);
@@ -185,6 +187,9 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   const proofsFor = (c: Claim, n: number) => (deps.proofQuotes ?? []).filter((q) => q.source === n && norm(stripMarkers(c.sentence)).includes(norm(stripMarkers(q.claim))));
   const tasks: (() => Promise<void>)[] = [];
   const wrongSource = new Set<number>();
+  // R94 3a: "unsure" whether a page is the cited work is not "wrong". Each answer is kept; a source that was
+  // never called a different work but not confirmed either is asked again after the support questions.
+  const identityUnsure = new Map<number, string>();
   // Is each cited work the work at its link, and does it exist? A DOI that is not registered, or belongs
   // to another work, or a readable page with neither the cited title nor an author, always blocks.
   // A registry that does not answer needs Mike's sign-off (Mike, 27 Dec).
@@ -264,10 +269,12 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
         });
         try {
           const res = await checkSupport(ask, { n, title: s.title, author: s.author, year: s.year, page_or_section: s.page_or_section, abstract_only: abstractOnly(text) }, `${st.title ?? ''}\n${text.slice(0, 1500)}`, inputs, text);
-          if (res.identity !== 'match') wrongSource.add(n);
-          if (res.identity !== 'match' && !blockers.some((b) => b.path === `sources.${n - 1}.url` && b.check === 'wrong_source')) {
-            blockers.push({ check: 'wrong_source', path: `sources.${n - 1}.url`, where: `Source [${n}]: ${clip(s.title ?? '', 80)}`, reason: res.identity === 'mismatch' ? `The link goes to a different work: ${res.identity_reason}` : `The checker could not confirm the link is the cited work: ${res.identity_reason || 'unsure'}`, excerpt: s.url ?? undefined });
-          }
+          if (res.identity === 'mismatch') {
+            wrongSource.add(n);
+            if (!blockers.some((b) => b.path === `sources.${n - 1}.url` && b.check === 'wrong_source')) {
+              blockers.push({ check: 'wrong_source', path: `sources.${n - 1}.url`, where: `Source [${n}]: ${clip(s.title ?? '', 80)}`, reason: `The link goes to a different work: ${res.identity_reason}`, excerpt: s.url ?? undefined });
+            }
+          } else if (res.identity === 'unsure' && !identityUnsure.has(n)) identityUnsure.set(n, res.identity_reason || 'unsure');
           for (const c of res.claims) verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: c.verdict, reason: c.reason }]);
         } catch (e) {
           for (const c of batch) verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: 'unsure', reason: `checking source [${n}] failed: ${errMsg(e)}` }]);
@@ -388,6 +395,29 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   }
 
   await pool(tasks, conc);
+
+  // ── A source the checker could not place (R94 3a) ─────────────────────────
+  // Asked once more, now shown where the page names the author, the year and the title (found by code), not
+  // only its first 1,500 characters. "Mismatch" cancels the source as before; still "unsure" makes one
+  // sign-off for the source, and the sentence verdicts stand.
+  await pool([...identityUnsure].filter(([n]) => !wrongSource.has(n)).map(([n, first]) => async () => {
+    const s = sources[n - 1];
+    const where = `Source [${n}]: ${clip(s.title ?? '', 80)}`;
+    const { text } = readable.get(n)!;
+    try {
+      const [opening, ...found] = identityEvidence(text, s);
+      const r2 = await checkIdentity(ask, { n, title: s.title ?? '', author: s.author, year: s.year, page_or_section: s.page_or_section }, opening, found);
+      if (r2.identity === 'match') return;
+      if (r2.identity === 'mismatch') {
+        wrongSource.add(n);
+        blockers.push({ check: 'wrong_source', path: `sources.${n - 1}.url`, where, reason: `The link goes to a different work: ${r2.identity_reason}`, excerpt: s.url ?? undefined });
+        return;
+      }
+      couldNot(`sources.${n - 1}.url`, where, `source [${n}] could not be confirmed as the cited work: ${r2.identity_reason || first}`, s.url ?? undefined);
+    } catch (e) {
+      couldNot(`sources.${n - 1}.url`, where, `source [${n}] could not be confirmed as the cited work: the second identity question failed (${errMsg(e)})`, s.url ?? undefined);
+    }
+  }), conc);
 
   // ── Several sources for one part, judged together (R86 2) ─────────────────
   // Each source is first judged alone. When two or more readable sources were cited for one part and none

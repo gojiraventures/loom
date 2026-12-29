@@ -172,3 +172,43 @@ export function isLandingPage(url: string, text: string): boolean {
   if (u.pathname === '/' || u.pathname === '') return true;
   return text.length < 9000 && /Free Download, Borrow, and Streaming|Add to cart|Buy this book|View Metadata|Download options/i.test(text);
 }
+
+/**
+ * Where a page shows which work it is (R94 3a): its opening, and the first places it names the cited
+ * author (near the year when it can), the year and the start of the title. Found by code, so the checker
+ * judges identity on the page's own title page or citation line, not only on its first 1,500 characters.
+ */
+export function identityEvidence(text: string, src: { title?: string | null; author?: string | null; year?: number | string | null }, width = 300): string[] {
+  const OPENING = 1500;
+  const spans: [number, number][] = [[0, Math.min(text.length, OPENING)]];
+  const add = (at: number, len: number) => {
+    if (at < 0 || spans.some(([a, b]) => at >= a && at + len <= b)) return;   // already shown
+    spans.push([Math.max(0, at - width), Math.min(text.length, at + len + width)]);
+  };
+  const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const year = src.year ? String(src.year) : null;
+  // A book is often cited as "Name, Title": with no author field, the name comes from before the first comma.
+  const title = (src.title ?? '').replace(/["“”]/g, '');
+  const comma = title.indexOf(',');
+  const lead = comma > 0 ? title.slice(0, comma).replace(/\([^)]*\)/g, '').trim() : '';
+  const byLead = !src.author && lead && lead.split(/\s+/).length <= 4;
+  const names = [...(src.author ?? '').split(/,|;|&|\band\b/), ...(byLead ? [lead] : [])]
+    .map((n) => n.trim().split(/\s+/).pop() ?? '').filter((n) => n.length >= 3 && !/^(?:al\.?|others|eds?\.?)$/i.test(n));
+  // The title first: it is the best evidence, and must not be cut off by the names (R96 3).
+  const words = (byLead ? title.slice(comma + 1) : title).split(/[:(]/)[0].trim().split(/\s+/).filter(Boolean).slice(0, 4);
+  if (words.length >= 2) {
+    const m = new RegExp(words.map(esc).join('\\W+'), 'i').exec(text);
+    if (m) add(m.index, m[0].length);
+  }
+  for (const name of [...new Set(names)].slice(0, 3)) {
+    let first = -1, near = -1;
+    for (const m of text.matchAll(new RegExp(`\\b${esc(name)}\\b`, 'gi'))) {
+      const at = m.index ?? 0;
+      if (first < 0) first = at;
+      if (year && text.slice(Math.max(0, at - width), at + width).includes(year)) { near = at; break; }
+    }
+    add(near >= 0 ? near : first, name.length);
+  }
+  if (year) add(text.indexOf(year), year.length);
+  return spans.slice(0, 6).map(([a, b]) => text.slice(a, b));
+}
