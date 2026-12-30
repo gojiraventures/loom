@@ -142,7 +142,7 @@ export interface SupportResult {
   claims: { id: string; verdict: SupportVerdict; reason: string; quotes?: string[] }[];
 }
 
-const SUPPORT_SYSTEM = `${COMMON}
+export const SUPPORT_SYSTEM = `${COMMON}
 You get one cited source: its bibliographic details, the opening of the page found at its link, and for each claim the passages of that page most related to the claim. All page text was fetched from the link; nobody summarised it.
 1. identity: is the page the cited work, or does it host or describe that exact work? "match", "mismatch" (a different work or subject, e.g. a music album when the citation is a Bible chapter), or "unsure".
 2. For each claim: does the page text state it?
@@ -155,7 +155,7 @@ When a claim shows PART CITED TO THIS SOURCE, the sentence cites other sources f
 A claim may mix facts with the author's own reasoning: what the evidence does or does not show, what remains unknown, how to weigh it. The source must state the factual parts. The reasoning needs no source unless it slips in a new fact.
 Return {"identity":"match|mismatch|unsure","identity_reason":"...","claims":[{"id":"...","verdict":"supported|contradicted|not_supported|unsure","quotes":["exact words", "..."],"reason":"one short sentence"}]}`;
 
-const IDENTITY_SYSTEM = `${COMMON}
+export const IDENTITY_SYSTEM = `${COMMON}
 You get one cited work's bibliographic details and passages from the page at its link: the OPENING of the page, and passages FOUND BY CODE where the page names the author, the year or the title. Is the page the cited work, or does it host that exact work (a copy, scan or transcription of it, or its abstract or publisher page)? "match", "mismatch" (a different work or subject), or "unsure".
 A page that only cites, lists or reviews the work is not the work. If the passages show only that, answer mismatch or unsure.
 Return {"identity":"match|mismatch|unsure","identity_reason":"one short sentence"}`;
@@ -202,7 +202,11 @@ ${claims.map((c) => `--- claim ${c.id}: ${c.claim}${c.part ? `\nPART CITED TO TH
       if (got.verdict === 'supported') {
         // Code confirms every quote is really in the source (bug F09: two passages joined into one quote).
         const quotes = [...(Array.isArray(got.quotes) ? got.quotes : []), ...(got.quote ? [got.quote] : [])].filter((q) => typeof q === 'string' && q.trim());
-        if (!quotes.length || !quotes.every((q) => quoteFound(q, fullText))) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker said supported but its quote is not in the source' };
+        // A piece under 12 characters ("Reid said.") can't be confirmed alone: it is ignored when it is in the source
+        // and at least one longer quote is found (R108 2). Only short quotes, or any quote not in the source, fails.
+        const counted = quotes.filter((q) => quoteFound(q, fullText));
+        const shortInSource = (q: string) => !quoteFound(q, q) && quoteFound(q, fullText, 1);
+        if (!counted.length || !quotes.every((q) => counted.includes(q) || shortInSource(q))) return { id: c.id, verdict: 'unsure' as const, reason: 'the checker said supported but its quote is not in the source' };
         return { id: c.id, verdict: 'supported' as const, reason: got.reason ?? '', quotes };
       }
       // Only the abstract was readable: absence there is "can't confirm", never "does not support" (bug BF19).

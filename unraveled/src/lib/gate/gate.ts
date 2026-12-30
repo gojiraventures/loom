@@ -20,6 +20,7 @@ import {
   type AskModel, type ClaimInput, type PairInput,
 } from './checker';
 import type { GateIssue, GateResult, ReportRow } from './types';
+import { claimProofKey, identityProofKey, inDate, type ProofMemory } from './proof-memory';
 
 export interface GateDeps {
   ask: AskModel;
@@ -42,6 +43,8 @@ export interface GateDeps {
   proofQuotes?: ProofQuote[];
   /** Proof-quote entries the plan reader could not use (malformed): each blocks (R87 2). */
   proofQuoteErrors?: string[];
+  /** What earlier runs proved (R108 1): a remembered part is not asked again, and a remembered source match stands. */
+  proofMemory?: ProofMemory;
 }
 
 const chunk = <T>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
@@ -177,6 +180,15 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
   const BAD_PROOF = 'its proof quote is not in the source';
   const cutSources = new Set<number>();
+  // R108 1: proofs remembered from earlier runs, and what this run proves (saved only when both runs agree).
+  const memory = deps.proofMemory;
+  const remembered = new Set<string>();           // "claim:source" pairs passed on a remembered proof
+  const identityKnown = new Set<number>();        // sources whose match is remembered
+  const sawMatch = new Set<number>();             // sources a support answer in this run matched
+  const reaskMatched = new Set<number>();         // sources the second identity question matched
+  const claimKeys = new Map<string, string>();    // "claim:source" -> its proof key
+  const identityKeys = new Map<number, string>();
+  const reuse = { claims: 0, identities: 0, runs: new Set<string>() };
   // Every proof quote must serve a sentence that cites its source (R87 2): one that matches nothing, or a source
   // the sentence does not cite, or several different sentences, blocks, so an edit cannot silently orphan it.
   // The same sentence repeated in the short and full views counts as one.
@@ -235,6 +247,11 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     }
     const text = cleanSourceText(st.text);
     readable.set(n, { text, title: s.title ?? '' });
+    if (memory) {
+      identityKeys.set(n, identityProofKey({ source: s, text, model: CHECKER_MODEL }));
+      const rec = inDate(memory.get(identityKeys.get(n)!));
+      if (rec) { identityKnown.add(n); reuse.identities++; reuse.runs.add(rec.run); }
+    }
     if (st.cut && !cutSources.has(n)) {
       cutSources.add(n);
       notes.push({ check: 'source_cut', path: `sources.${n - 1}.url`, where: `Source [${n}]: ${clip(s.title ?? '', 80)}`, reason: `Only the first ${MAX_CHARS.toLocaleString('en-US')} characters of this source were read; anything after that was not checked.` });
@@ -245,6 +262,15 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     const proofShown = new Map<string, string[]>();
     for (const c of mine) {
       const pqs = proofsFor(c, n);   // a sentence may carry several quotes from one source, one per fact
+      if (memory) claimKeys.set(`${c.id}:${n}`, claimProofKey({ sentence: c.sentence, part: c.part, source: s, text, proofQuotes: pqs.map((q) => q.quote), model: CHECKER_MODEL }));
+      // A remembered proof stands only with its source's remembered match; proof quotes are still checked by code first.
+      const rec = memory && identityKnown.has(n) && pqs.every((q) => findQuote(text, q.quote) >= 0) ? inDate(memory.get(claimKeys.get(`${c.id}:${n}`)!)) : undefined;
+      if (rec) {
+        if (pqs.length) proved.add(`${c.id}:${n}`);
+        remembered.add(`${c.id}:${n}`); reuse.claims++; reuse.runs.add(rec.run);
+        verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: 'supported', reason: `proved in an earlier run (${rec.run})` }]);
+        continue;
+      }
       if (!pqs.length) { asked.push(c); continue; }
       proved.add(`${c.id}:${n}`);
       const found = pqs.map((q) => ({ q, at: findQuote(text, q.quote) }));
@@ -272,12 +298,14 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
         });
         try {
           const res = await checkSupport(ask, { n, title: s.title, author: s.author, year: s.year, page_or_section: s.page_or_section, abstract_only: abstractOnly(text) }, `${st.title ?? ''}\n${text.slice(0, 1500)}`, inputs, text);
-          if (res.identity === 'mismatch') {
+          // A remembered match stands until the citation or the fetched text changes (R108 1).
+          if (identityKnown.has(n)) { /* the match is remembered */ } else if (res.identity === 'mismatch') {
             wrongSource.add(n);
             if (!blockers.some((b) => b.path === `sources.${n - 1}.url` && b.check === 'wrong_source')) {
               blockers.push({ check: 'wrong_source', path: `sources.${n - 1}.url`, where: `Source [${n}]: ${clip(s.title ?? '', 80)}`, reason: `The link goes to a different work: ${res.identity_reason}`, excerpt: s.url ?? undefined });
             }
           } else if (res.identity === 'unsure' && !identityUnsure.has(n)) identityUnsure.set(n, res.identity_reason || 'unsure');
+          else if (res.identity === 'match') sawMatch.add(n);
           for (const c of res.claims) verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: c.verdict, reason: c.reason }]);
         } catch (e) {
           for (const c of batch) verdicts.set(c.id, [...(verdicts.get(c.id) ?? []), { n, verdict: 'unsure', reason: `checking source [${n}] failed: ${errMsg(e)}` }]);
@@ -410,7 +438,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
     try {
       const [opening, ...found] = identityEvidence(text, s);
       const r2 = await checkIdentity(ask, { n, title: s.title ?? '', author: s.author, year: s.year, page_or_section: s.page_or_section }, opening, found);
-      if (r2.identity === 'match') return;
+      if (r2.identity === 'match') { reaskMatched.add(n); return; }
       if (r2.identity === 'mismatch') {
         wrongSource.add(n);
         blockers.push({ check: 'wrong_source', path: `sources.${n - 1}.url`, where, reason: `The link goes to a different work: ${r2.identity_reason}`, excerpt: s.url ?? undefined });
@@ -474,10 +502,21 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   }
 
   // Sentences every cited part of which a readable, matching source supports.
+  // What this run proved, for saving when both runs agree (R108 1): a source matched in every answer that
+  // judged it (or on the second identity question), and the parts it supported with quotes found by code.
+  const matched = (n: number) => !wrongSource.has(n) && (identityKnown.has(n) || reaskMatched.has(n) || (sawMatch.has(n) && !identityUnsure.has(n)));
+  const proofs = { claims: [] as string[], identities: [...identityKeys].filter(([n]) => matched(n)).map(([, k]) => k) };
+  for (const c of claims) for (const v of verdicts.get(c.id) ?? []) {
+    const k = claimKeys.get(`${c.id}:${v.n}`);
+    if (k && v.verdict === 'supported' && matched(v.n) && !remembered.has(`${c.id}:${v.n}`) && !proofs.claims.includes(k)) proofs.claims.push(k);
+  }
+  for (const k of [...remembered].map((x) => claimKeys.get(x)!)) if (!proofs.claims.includes(k)) proofs.claims.push(k);
+
   const supported = [...new Map(claims.filter((c) => !unsupportedSentences.has(`${c.field.path}\u0000${c.sentence}`))
     .map((c) => [`${c.field.path}\u0000${c.sentence}`, { path: c.field.path, sentence: c.sentence }])).values()];
   return {
     slug: r.slug ?? r.topic, title, pass: blockers.length === 0, blockers, notes, supported,
+    ...(memory ? { proofs, reused: { claims: reuse.claims, identities: reuse.identities, runs: [...reuse.runs].sort() } } : {}),
     ran_at: new Date().toISOString(), checker_model: CHECKER_MODEL, content_hash: contentHash(r),
   };
 }

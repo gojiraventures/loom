@@ -17,13 +17,14 @@ import { citations, clip, sentences } from './text';
 import { parsePlan } from './reader-plan';
 import { shownFields, versionChanges } from './release-view';
 import { ARCHIVE_NOT_READABLE, NO_ARCHIVE } from './fetch-notes';
-import type { CheckId, GateIssue, ReportRow } from './types';
+import type { CheckId, GateIssue, GateResult, ProofReuse, ReportRow } from './types';
+import { provedByBoth, type ProofMemory } from './proof-memory';
 
 export type Verdict = 'pass' | 'improves' | 'fail' | 'could_not_run';
 export interface SoftFail { key: string; claim: string; source: string; url: string | null; passage: string | null;
   /** Shown to Mike with the sign-off, e.g. that the sentence is close to a claim removed earlier (R99 4). */
   note?: string }
-export interface RunResult { verdict: Verdict; fixed: GateIssue[]; newFailures: GateIssue[]; stillOpen: GateIssue[]; softFails: SoftFail[] }
+export interface RunResult { verdict: Verdict; fixed: GateIssue[]; newFailures: GateIssue[]; stillOpen: GateIssue[]; softFails: SoftFail[]; reused?: ProofReuse }
 
 /** Same problem in the same place, independent of wording of the reason. */
 export function issueKey(i: GateIssue): string {
@@ -92,7 +93,7 @@ export function splitUnread(blockers: GateIssue[], sources: { title?: string | n
  * it may come back only in a cited sentence the gate confirms its source supports. A bare string is "false".
  */
 export interface RemovedClaim { claim: string; tier: 'false' | 'unsupported' }
-export interface GateDepsLite { ask: AskModel; removed: (string | RemovedClaim)[]; fetchSource?: GateDeps['fetchSource']; concurrency?: number; isolate?: (path: string) => boolean }
+export interface GateDepsLite { ask: AskModel; removed: (string | RemovedClaim)[]; fetchSource?: GateDeps['fetchSource']; concurrency?: number; isolate?: (path: string) => boolean; proofMemory?: ProofMemory }
 
 /**
  * Every problem in what readers would see of this version: the full gate on the page after the plan
@@ -102,15 +103,17 @@ export interface GateDepsLite { ask: AskModel; removed: (string | RemovedClaim)[
  * Claims whose cited source could not be read come back separately: they need Mike's sign-off.
  * Without fetchSource only the code checks and the removed-claims check run (tests).
  */
-export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ issues: GateIssue[]; unread: SoftFail[] }> {
+export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ issues: GateIssue[]; unread: SoftFail[]; proofs?: GateResult['proofs']; reused?: ProofReuse }> {
   const plan = parsePlan(v.plan);
   const shown = applyHides(applyEdits(v.report, plan.edits), plan.hides);
   const issues: GateIssue[] = [];
   const unread: SoftFail[] = [];
   let supported: { path: string; sentence: string }[] = [];
+  let proofs: GateResult['proofs'], reused: ProofReuse | undefined;
   if (opts.fetchSource) {
-    const res = await runGate(shown, { ask: opts.ask, fetchSource: opts.fetchSource, concurrency: opts.concurrency ?? 6, isolate: opts.isolate, proofQuotes: plan.proofQuotes, proofQuoteErrors: plan.proofQuoteErrors });
+    const res = await runGate(shown, { ask: opts.ask, fetchSource: opts.fetchSource, concurrency: opts.concurrency ?? 6, isolate: opts.isolate, proofQuotes: plan.proofQuotes, proofQuoteErrors: plan.proofQuoteErrors, proofMemory: opts.proofMemory });
     supported = res.supported ?? [];
+    proofs = res.proofs; reused = res.reused;
     const split = splitUnread(res.blockers, shown.synthesized_output.sources ?? []);
     issues.push(...split.issues); unread.push(...split.unread);
   } else {
@@ -186,7 +189,7 @@ export async function gateVersion(v: Version, opts: GateDepsLite): Promise<{ iss
   } catch (e) {
     issues.push({ check: 'check_could_not_run', path: 'removed_claims', where: 'Whole report', reason: `The removed-claims check could not run: ${(e as Error).message}` });
   }
-  return { issues, unread };
+  return { issues, unread, ...(proofs ? { proofs } : {}), ...(reused ? { reused } : {}) };
 }
 
 /**
@@ -376,6 +379,8 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
   askConflicts?: AskModel;
   /** Why a removed section was removed (e.g. misplaced, not false): the conflict check is told. */
   removalReasons?: Record<string, string>;
+  /** The name saved with this run's proofs, shown when a later run reuses them (R108 1). */
+  runId?: string;
 }): Promise<RunResult> {
   const isNew = cand.isNewReport || !live;
   // Sentences are compared by the works they cite, not their numbers (removing a source renumbers the rest).
@@ -410,5 +415,11 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
     if (!plan.hideAudio && cand.report.audio_script) page.push({ label: 'Audio script', text: cand.report.audio_script });
     try { conflicts = await checkChangeConflicts(opts.askConflicts ?? opts.askFresh, changed, page); } catch { conflicts = { status: 'unsure', problems: [] }; }
   }
-  return judgeChange({ isNewReport: isNew, changed, runs: [a.issues, b.issues, oldUnread], baseline: base.issues, conflicts, softFails });
+  // R108 1: only what both runs proved is saved; failures never are.
+  if (opts.proofMemory && a.proofs && b.proofs) {
+    const rec = { run: opts.runId ?? new Date().toISOString(), at: new Date().toISOString() };
+    for (const k of provedByBoth(a.proofs, b.proofs)) if (!opts.proofMemory.get(k)) opts.proofMemory.put(k, rec);
+  }
+  const result = judgeChange({ isNewReport: isNew, changed, runs: [a.issues, b.issues, oldUnread], baseline: base.issues, conflicts, softFails });
+  return a.reused ? { ...result, reused: a.reused } : result;
 }

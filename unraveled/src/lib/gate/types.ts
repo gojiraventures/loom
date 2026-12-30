@@ -339,4 +339,10 @@ export interface GateResult {
   content_hash: string;
   /** Cited sentences whose every cited part a source was confirmed to support (for removed claims of the unsupported tier). */
   supported?: { path: string; sentence: string }[];
+  /** With a proof memory (R108 1): the proof keys this run supports (saved only when both runs agree), and what was reused. */
+  proofs?: { claims: string[]; identities: string[] };
+  reused?: ProofReuse;
 }
+
+/** How many remembered proofs a run used, and from which runs (R108 1). */
+export interface ProofReuse { claims: number; identities: number; runs: string[] }
