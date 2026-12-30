@@ -75,8 +75,9 @@ export function pageShowsCitation(citationTitle: string, page: string): boolean 
   return want.filter((w) => have.has(w)).length / want.length >= 0.5;
 }
 
-/** The reader fields whose cited sentences are checked against their sources; the short view's are not (R94 3b). */
-export const SOURCE_CHECKED_ROLES: readonly string[] = ['body', 'culture', 'list_item'];
+/** The reader fields whose cited sentences are checked against their sources; the rest of the short view's are not (R94 3b).
+ * The intro is checked too: it is the first thing a reader sees (R104 2). */
+export const SOURCE_CHECKED_ROLES: readonly string[] = ['body', 'culture', 'list_item', 'intro'];
 const stripMarkers = (s: string) => s.replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, '').trim();
 
 /**
@@ -159,7 +160,9 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   // One claim per cited part of a sentence: each part must be supported by one of its own sources.
   interface Claim { id: string; field: Field; sentence: string; part: string | null; nums: number[] }
   const claims: Claim[] = [];
-  for (const f of fields.filter((f) => SOURCE_CHECKED_ROLES.includes(f.role))) {
+  // A field is checked once even when it has two roles: with no overview or quick brief, the research summary is also the intro.
+  const checkedPaths = new Set<string>();
+  for (const f of fields.filter((f) => SOURCE_CHECKED_ROLES.includes(f.role) && !checkedPaths.has(f.path) && checkedPaths.add(f.path))) {
     for (const s of sentences(f.text)) {
       for (const p of citedParts(s)) {
         const nums = p.nums.filter((n) => n >= 1 && n <= sources.length);
