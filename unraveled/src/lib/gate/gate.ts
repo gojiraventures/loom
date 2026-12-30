@@ -186,6 +186,7 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   const identityKnown = new Set<number>();        // sources whose match is remembered
   const sawMatch = new Set<number>();             // sources a support answer in this run matched
   const reaskMatched = new Set<number>();         // sources the second identity question matched
+  const identityDoubt = new Map<number, string>(); // remembered sources this run's checker called a different work (R109 A3)
   const claimKeys = new Map<string, string>();    // "claim:source" -> its proof key
   const identityKeys = new Map<number, string>();
   const reuse = { claims: 0, identities: 0, runs: new Set<string>() };
@@ -299,7 +300,8 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
         try {
           const res = await checkSupport(ask, { n, title: s.title, author: s.author, year: s.year, page_or_section: s.page_or_section, abstract_only: abstractOnly(text) }, `${st.title ?? ''}\n${text.slice(0, 1500)}`, inputs, text);
           // A remembered match stands until the citation or the fetched text changes (R108 1).
-          if (identityKnown.has(n)) { /* the match is remembered */ } else if (res.identity === 'mismatch') {
+          // A "mismatch" may be a real citation slip earlier matches missed (R109 A3): one sign-off for the source, below.
+          if (identityKnown.has(n)) { if (res.identity === 'mismatch' && !identityDoubt.has(n)) identityDoubt.set(n, res.identity_reason || 'mismatch'); } else if (res.identity === 'mismatch') {
             wrongSource.add(n);
             if (!blockers.some((b) => b.path === `sources.${n - 1}.url` && b.check === 'wrong_source')) {
               blockers.push({ check: 'wrong_source', path: `sources.${n - 1}.url`, where: `Source [${n}]: ${clip(s.title ?? '', 80)}`, reason: `The link goes to a different work: ${res.identity_reason}`, excerpt: s.url ?? undefined });
@@ -453,6 +455,12 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   // ── Several sources for one part, judged together (R86 2) ─────────────────
   // Each source is first judged alone. When two or more readable sources were cited for one part and none
   // supports it alone, they are asked about together: each may cover a different piece of the sentence.
+  // R109 A3: a remembered match the checker now calls a different work is one sign-off for the source; its sentences' verdicts stand.
+  for (const [n, why] of identityDoubt) {
+    const s = sources[n - 1];
+    couldNot(`sources.${n - 1}.url`, `Source [${n}]: ${clip(s.title ?? '', 80)}`, `source [${n}] could not be confirmed as the cited work: earlier runs matched it, but this run's checker called it a different work (mismatch): ${why}`, s.url ?? undefined);
+  }
+
   const joint: (() => Promise<void>)[] = [];
   for (const c of claims) {
     const vs = verdicts.get(c.id) ?? [];
@@ -504,13 +512,12 @@ export async function runGate(r: ReportRow, deps: GateDeps): Promise<GateResult>
   // Sentences every cited part of which a readable, matching source supports.
   // What this run proved, for saving when both runs agree (R108 1): a source matched in every answer that
   // judged it (or on the second identity question), and the parts it supported with quotes found by code.
-  const matched = (n: number) => !wrongSource.has(n) && (identityKnown.has(n) || reaskMatched.has(n) || (sawMatch.has(n) && !identityUnsure.has(n)));
+  const matched = (n: number) => !wrongSource.has(n) && !identityDoubt.has(n) && (identityKnown.has(n) || reaskMatched.has(n) || (sawMatch.has(n) && !identityUnsure.has(n)));
   const proofs = { claims: [] as string[], identities: [...identityKeys].filter(([n]) => matched(n)).map(([, k]) => k) };
   for (const c of claims) for (const v of verdicts.get(c.id) ?? []) {
     const k = claimKeys.get(`${c.id}:${v.n}`);
     if (k && v.verdict === 'supported' && matched(v.n) && !remembered.has(`${c.id}:${v.n}`) && !proofs.claims.includes(k)) proofs.claims.push(k);
   }
-  for (const k of [...remembered].map((x) => claimKeys.get(x)!)) if (!proofs.claims.includes(k)) proofs.claims.push(k);
 
   const supported = [...new Map(claims.filter((c) => !unsupportedSentences.has(`${c.field.path}\u0000${c.sentence}`))
     .map((c) => [`${c.field.path}\u0000${c.sentence}`, { path: c.field.path, sentence: c.sentence }])).values()];

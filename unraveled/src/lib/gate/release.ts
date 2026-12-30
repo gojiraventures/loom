@@ -18,7 +18,7 @@ import { parsePlan } from './reader-plan';
 import { shownFields, versionChanges } from './release-view';
 import { ARCHIVE_NOT_READABLE, NO_ARCHIVE } from './fetch-notes';
 import type { CheckId, GateIssue, GateResult, ProofReuse, ReportRow } from './types';
-import { provedByBoth, type ProofMemory } from './proof-memory';
+import { inDate, provedByBoth, type ProofMemory } from './proof-memory';
 
 export type Verdict = 'pass' | 'improves' | 'fail' | 'could_not_run';
 export interface SoftFail { key: string; claim: string; source: string; url: string | null; passage: string | null;
@@ -418,7 +418,8 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
   // R108 1: only what both runs proved is saved; failures never are.
   if (opts.proofMemory && a.proofs && b.proofs) {
     const rec = { run: opts.runId ?? new Date().toISOString(), at: new Date().toISOString() };
-    for (const k of provedByBoth(a.proofs, b.proofs)) if (!opts.proofMemory.get(k)) opts.proofMemory.put(k, rec);
+    // A proof still in date keeps its date (reuse does not renew it); an expired one is saved afresh (R109 A2).
+    for (const k of provedByBoth(a.proofs, b.proofs)) if (!inDate(opts.proofMemory.get(k))) opts.proofMemory.put(k, rec);
   }
   const result = judgeChange({ isNewReport: isNew, changed, runs: [a.issues, b.issues, oldUnread], baseline: base.issues, conflicts, softFails });
   return a.reused ? { ...result, reused: a.reused } : result;

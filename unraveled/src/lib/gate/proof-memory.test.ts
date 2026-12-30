@@ -5,10 +5,14 @@
  * quotes, the checker model or the question's wording. Keys hold text, never claim numbers, so adding a field
  * keeps them. Only passes are saved; failures are asked again. Everything else is always asked. 60 days.
  */
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runGate } from './gate';
 import type { AskModel } from './checker';
-import { gateCandidate } from './release';
+import { releaseStore } from './answers';
+import { gateCandidate, IDENTITY_KEY } from './release';
 import { claimProofKey, identityProofKey, memoryMap, PROOF_DAYS, reuseLine, type ProofMemory } from './proof-memory';
 import type { SourceText } from './source-text';
 import type { ReportRow } from './types';
@@ -151,6 +155,37 @@ describe('a remembered source match stands (R108 1)', () => {
     expect(c.asked.identity ?? 0).toBe(0);
     expect(sourceBlockers(r)).toEqual([]);
   });
+  // R109 A3: "mismatch" on a remembered source may be a real citation slip earlier matches missed (Legge: "this is
+  // the 1895 edition"). One sign-off for the source, with the reason; the sentence verdicts stand.
+  it('a "mismatch" on a remembered source is one sign-off for that source; its sentences still pass', async () => {
+    const m = await proved();
+    const c = checker('supported', 'mismatch');
+    const r = await runGate(report(`${SENTENCE} Frazer tells the Masai story of a great flood.[1] Frazer collected it from Merker.[1]`), { ask: c.ask, fetchSource: page(), proofMemory: m });
+    const blocks = sourceBlockers(r);
+    expect(blocks.map((b) => b.check)).toEqual(['check_could_not_run']);
+    expect(blocks[0].path).toBe('sources.0.url');
+    expect(blocks[0].reason).toMatch(/^source \[1\] could not be confirmed as the cited work: .*mismatch/);
+    expect(r.blockers.some((b) => b.check === 'wrong_source')).toBe(false);
+    expect(r.supported?.length).toBe(3);
+  });
+  it('in a release it is one identity sign-off, with the checker\'s reason, and no new failures', async () => {
+    const m = await proved();
+    const ask = checker('supported', 'mismatch').ask;
+    const v = { report: report(`${SENTENCE} Frazer tells the Masai story of a great flood.[1]`), plan: { hides: [], edits: [], hide_entities: [], hide_audio: true }, cards: [] };
+    const res = await gateCandidate({ ...v, isNewReport: true }, null, { ask, askFresh: ask, removed: [], fetchSource: page(), proofMemory: m, runId: 'r2' });
+    const ids = res.softFails.filter((u) => u.key.startsWith(IDENTITY_KEY));
+    expect(ids).toHaveLength(1);
+    expect(ids[0].claim).toMatch(/different work \(mismatch\)/);
+    // No source failure: the sentences still pass (the tiny test report has its own code-check failures, not counted here).
+    expect([...res.newFailures, ...res.stillOpen].filter((i) => SOURCE_CHECKS.includes(i.check))).toEqual([]);
+  });
+  it('that run saves no new proof for the doubted source', async () => {
+    const m = await proved();
+    const r = await runGate(report(`${SENTENCE} Frazer tells the Masai story of a great flood.[1]`), { ask: checker('supported', 'mismatch').ask, fetchSource: page(), proofMemory: m });
+    // Only the proof it already had; nothing new for the doubted source.
+    expect(r.proofs!.claims.filter((k) => !m.get(k))).toEqual([]);
+    expect(r.proofs!.identities.filter((k) => !m.get(k))).toEqual([]);
+  });
 });
 
 describe('saving needs both runs (R108 1)', () => {
@@ -169,8 +204,58 @@ describe('saving needs both runs (R108 1)', () => {
     const yes = checker('supported').ask, no = checker('not_supported').ask;
     const ask = (async (system: string, user: string) => (system.includes('one cited source') ? (n++ === 0 ? yes : no)(system, user) : yes(system, user))) as AskModel;
     await gateCandidate({ ...version(SENTENCE), isNewReport: true }, null, { ask, askFresh: ask, removed: [], fetchSource: page(), proofMemory: m, runId: 'run-A' });
-    expect(m.size()).toBe(1); // the source match only: both runs matched it
-    expect(m.get(claimProofKey({ sentence: SENTENCE, part: null, source: { url: URL, title: 'Folk-Lore in the Old Testament', author: 'James George Frazer', year: 1918 }, text: BOOK, proofQuotes: [], model: process.env.GATE_CHECKER_MODEL ?? 'gpt-6.1-terra' }))).toBeUndefined();
+    expect(m.keys().filter((k) => k.startsWith('claim|'))).toEqual([]); // no sentence proof
+    expect(m.keys().filter((k) => k.startsWith('identity|'))).toHaveLength(1); // the source match: both runs matched it
+  });
+});
+
+describe('the two answers are two real answers in a release (R109 A1)', () => {
+  const version = (text: string) => ({ report: report(text), plan: { hides: [], edits: [], hide_entities: [], hide_audio: true }, cards: [] });
+  it('releaseStore: the same words asked twice in one release are two calls to the checker, with two answers', async () => {
+    let calls = 0;
+    const live = (async () => `answer ${++calls}`) as AskModel;
+    const store = releaseStore(mkdtempSync(join(tmpdir(), 'rel-')), 'r1', 'm', live);
+    expect([await store.ask('s', 'u'), await store.ask('s', 'u')]).toEqual(['answer 1', 'answer 2']);
+    expect(calls).toBe(2);
+  });
+  it('releaseStore: a rerun of the release reads each answer back in order, never one answer twice', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rel-'));
+    let calls = 0;
+    const live = (async () => JSON.stringify({ n: ++calls })) as AskModel;
+    const first = releaseStore(dir, 'r1', 'm', live);
+    await first.ask('s', 'u'); await first.ask('s', 'u');
+    const again = releaseStore(dir, 'r1', 'm', live);
+    expect([await again.ask('s', 'u'), await again.ask('s', 'u')]).toEqual(['{"n":1}', '{"n":2}']);
+    expect(calls).toBe(2);
+  });
+  it('a release run: the support question goes to the checker once per run, and a lucky answer alone saves nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rel-'));
+    let support = 0;
+    const yes = checker('supported').ask, no = checker('not_supported').ask;
+    // The checker says "supported" only the first time it is asked about the sentence.
+    const live = (async (system: string, user: string) => (system.includes('one cited source') ? (support++ === 0 ? yes : no)(system, user) : yes(system, user))) as AskModel;
+    const fresh = releaseStore(dir, 'great-flood--r1', 'm', live);
+    const m = memoryMap();
+    await gateCandidate({ ...version(SENTENCE), isNewReport: true }, null, { ask: fresh.ask, askFresh: fresh.ask, removed: [], fetchSource: page(), proofMemory: m, runId: 'r1' });
+    expect(support).toBe(2);
+    expect(m.keys().filter((k) => k.startsWith('claim|'))).toEqual([]);
+  });
+});
+
+describe('an expired proof is renewed (R109 A2)', () => {
+  const version = (text: string) => ({ report: report(text), plan: { hides: [], edits: [], hide_entities: [], hide_audio: true }, cards: [] });
+  it('after 60 days the sentence is asked again, and when both runs prove it the proof is saved afresh', async () => {
+    const old = new Date(Date.now() - (PROOF_DAYS + 1) * 864e5).toISOString();
+    const m = await proved(SENTENCE, null, old);
+    const ask = checker('supported').ask;
+    await gateCandidate({ ...version(SENTENCE), isNewReport: true }, null, { ask, askFresh: ask, removed: [], fetchSource: page(), proofMemory: m, runId: 'run-new' });
+    for (const k of m.keys()) expect(m.get(k)?.run, k).toBe('run-new');
+  });
+  it('a proof still in date is not re-dated by being reused', async () => {
+    const m = await proved();
+    const ask = checker('supported').ask;
+    await gateCandidate({ ...version(SENTENCE), isNewReport: true }, null, { ask, askFresh: ask, removed: [], fetchSource: page(), proofMemory: m, runId: 'run-new' });
+    for (const k of m.keys()) expect(m.get(k)?.run, k).toBe('run-1');
   });
 });
 
