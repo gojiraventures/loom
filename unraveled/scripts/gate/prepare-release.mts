@@ -13,7 +13,7 @@
  * --code-only runs the code checks and the removed-claims check only (no source fetching); for test
  * copies. Production releases always run the full gate.
  *
- * change.json: [{ "slug": "...", "remove_hides": [{ "path": "..." }], "add_hides": [Hide], "add_edits": [Edit], "add_hide_entities": [slug], "add_hide_audio": true, "card_edits": [{kind, slug, bio?, context?}], "note": "..." }]
+ * change.json: [{ "slug": "...", "remove_hides": [{ "path": "..." }], "add_hides": [Hide], "add_edits": [Edit], "add_hide_entities": [slug], "add_hide_audio": true, "proof_quotes": [{claim, source, quote}], "card_edits": [{kind, slug, bio?, context?}], "note": "..." }]
  */
 import { spend } from '../../src/lib/gate/budget';
 import { readFileSync } from 'node:fs';
@@ -23,8 +23,13 @@ import { fileProofMemory, reuseLine } from '../../src/lib/gate/proof-memory';
 import { askOpenAI, CHECKER_MODEL } from '../../src/lib/gate/checker';
 import { FALSE_OR_CONTRADICTORY, gateCandidate, type Version } from '../../src/lib/gate/release';
 import { cachedFetcher } from '../../src/lib/gate/source-text';
+import { MAX_CHARS } from '../../src/lib/gate/fetch-notes';
+import { buildReleasePlan, type ReleaseChange as Change } from '../../src/lib/gate/release-plan';
 
-interface Change { removal_reasons?: Record<string, string>; remove_hides?: { path: string }[]; slug: string; add_hides?: unknown[]; add_edits?: unknown[]; add_hide_entities?: string[]; add_hide_audio?: boolean; card_edits?: unknown[]; note?: string; /** Label of the release this change belongs to: its reruns reuse identical fresh answers. */ release?: string }
+// R113 3: the source texts in the old .gate/cache were saved before long sources stopped being cut at 400,000
+// characters. Releases read .gate/cache-r88, which only the fixed fetcher has written (as the rehearsal runs did).
+if (MAX_CHARS < 3_000_000) throw new Error('This code still cuts long sources.');
+const CACHE = '.gate/cache-r88';
 const [file] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--batch');
 const batch = process.argv.includes('--batch') ? process.argv[process.argv.indexOf('--batch') + 1] : null;
 if (!file) { console.error('usage: prepare-release.mts <change.json> [--batch label]'); process.exit(2); }
@@ -35,9 +40,9 @@ const ask = answerStore('.gate/answers', CHECKER_MODEL, { live: askOpenAI }).ask
 // What earlier runs proved (R108 1): reused until something it depends on changes, 60 days at most.
 const proofMemory = fileProofMemory('.gate/proofs');
 const codeOnly = process.argv.includes('--code-only');
-const fetchSource = codeOnly ? undefined : cachedFetcher('.gate/cache');
+const fetchSource = codeOnly ? undefined : cachedFetcher(CACHE);
 // A retry really fetches the page again (and refreshes the cache), for sources cited by changed text.
-const refetch = codeOnly ? undefined : cachedFetcher('.gate/cache', 0);
+const refetch = codeOnly ? undefined : cachedFetcher(CACHE, 0);
 const { data: removedRows, error: re } = await db.from('removed_claims').select('*').order('id');
 if (re) throw new Error(`could not read removed_claims: ${re.message}`);
 const removed = (removedRows ?? []).map((r) => ({ claim: r.claim as string, tier: (r.tier ?? 'false') as 'false' | 'unsupported' }));
@@ -47,18 +52,11 @@ for (const ch of changes) {
   if (!d) throw new Error(`no report ${ch.slug}`);
   const { data: live, error: le } = await db.rpc('live_version', { dossier: d.id });
   if (le || !live) throw new Error(`live_version failed: ${le?.message}`);
-  const base = (live.plan ?? { hides: [], edits: [], hide_entities: [], hide_audio: false }) as { hides: unknown[]; edits: unknown[]; hide_entities: string[]; hide_audio: boolean };
-  // A take-down hide lifted because this release replaces the hidden text with a corrected, gated
-  // version (Mike, 27 Dec). Refuses when the hide is not there, so it can never silently do nothing.
-  let baseHides = (base.hides ?? []) as { kind?: string; path?: string }[];
-  for (const r of ch.remove_hides ?? []) {
-    if (!baseHides.some((h) => h.kind === 'field' && h.path === r.path)) throw new Error(`remove_hides: no field hide on ${r.path} in the live plan`);
-    if (!(ch.add_edits ?? []).some((e) => (e as { path?: string }).path === r.path)) throw new Error(`remove_hides: ${r.path} is lifted but nothing replaces its text`);
-    baseHides = baseHides.filter((h) => !(h.kind === 'field' && h.path === r.path));
-    console.log(`  lifting the hide on ${r.path}: this release replaces its text`);
-  }
-  const plan = { ...base, hides: [...baseHides, ...(ch.add_hides ?? [])], edits: [...(base.edits ?? []), ...(ch.add_edits ?? [])],
-    hide_entities: [...new Set([...(base.hide_entities ?? []), ...(ch.add_hide_entities ?? [])])], hide_audio: base.hide_audio || ch.add_hide_audio === true };
+  const base = (live.plan ?? { hides: [], edits: [], hide_entities: [], hide_audio: false }) as Parameters<typeof buildReleasePlan>[0];
+  for (const r of ch.remove_hides ?? []) console.log(`  lifting the hide on ${r.path}: this release replaces its text`);
+  // The live plan plus the change, with the change's proof quotes (R113 3); a lifted hide must exist and be replaced.
+  const plan = buildReleasePlan(base, ch);
+  if (ch.proof_quotes) console.log(`  ${ch.proof_quotes.length} proof quotes`);
   const { data: cand, error: ce } = await db.from('release_candidates')
     .insert({ dossier_id: d.id, is_new_report: !d.published, plan, card_edits: ch.card_edits ?? [], note: ch.note ?? null, batch })
     .select('id, fingerprint, report, cards, plan').single();
