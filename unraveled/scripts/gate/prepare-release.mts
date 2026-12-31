@@ -22,7 +22,8 @@ import { answerStore, releaseStore } from '../../src/lib/gate/answers';
 import { fileProofMemory, reuseLine } from '../../src/lib/gate/proof-memory';
 import { askOpenAI, CHECKER_MODEL } from '../../src/lib/gate/checker';
 import { FALSE_OR_CONTRADICTORY, gateCandidate, type Version } from '../../src/lib/gate/release';
-import { cachedFetcher } from '../../src/lib/gate/source-text';
+import { cachedFetcher, type MoreReaders } from '../../src/lib/gate/source-text';
+import { doiRecord, readings } from '../../src/lib/gate/more-reading';
 import { MAX_CHARS } from '../../src/lib/gate/fetch-notes';
 import { buildReleasePlan, type ReleaseChange as Change } from '../../src/lib/gate/release-plan';
 
@@ -42,9 +43,29 @@ const ask = answerStore('.gate/answers', CHECKER_MODEL, { live: askOpenAI }).ask
 // What earlier runs proved (R108 1): reused until something it depends on changes, 60 days at most.
 const proofMemory = fileProofMemory('.gate/proofs');
 const codeOnly = process.argv.includes('--code-only');
-const fetchSource = codeOnly ? undefined : cachedFetcher(CACHE);
+// R130 1: with --more-reading, sources that can't be read are tried with a browser on this Mac (pages built by script;
+// never past a bot check) and, for a DOI, its Crossref and OpenAlex record; reading records in .gate/source-reads.json
+// count (only if Mike allows them; none are made by this script).
+const moreReading = process.argv.includes('--more-reading');
+const fetchJSONPublic = async (url: string) => { const r = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: { 'User-Agent': 'unraveledtruth-gate (source check)' } }); return r.ok ? r.json() : null; };
+async function browserReader(): Promise<MoreReaders['browser']> {
+  // Loaded by name: it is a development dependency, installed on this Mac only when Mike says the browser may be used.
+  type Page = { goto: (u: string, o: object) => Promise<unknown>; title: () => Promise<string>; innerText: (sel: string) => Promise<string>; close: () => Promise<void> };
+  const name = 'playwright-core';
+  const pw = await (import(name) as Promise<{ chromium: { launch: () => Promise<{ newPage: () => Promise<Page>; close: () => Promise<void> }> } }>).catch(() => null);
+  if (!pw) { console.log('  the browser reader is not installed (playwright-core); pages built by script stay unread'); return undefined; }
+  const browser = await pw.chromium.launch();
+  process.on('exit', () => { void browser.close(); });
+  return async (url) => {
+    const page = await browser.newPage();
+    try { await page.goto(url, { waitUntil: 'networkidle', timeout: 45_000 }); return { title: await page.title(), text: await page.innerText('body') }; }
+    finally { await page.close(); }
+  };
+}
+const more: MoreReaders | undefined = moreReading && !codeOnly ? { browser: await browserReader(), record: (doi) => doiRecord(doi, fetchJSONPublic) } : undefined;
+const fetchSource = codeOnly ? undefined : cachedFetcher(CACHE, 72, more);
 // A retry really fetches the page again (and refreshes the cache), for sources cited by changed text.
-const refetch = codeOnly ? undefined : cachedFetcher(CACHE, 0);
+const refetch = codeOnly ? undefined : cachedFetcher(CACHE, 0, more);
 const { data: removedRows, error: re } = await db.from('removed_claims').select('*').order('id');
 if (re) throw new Error(`could not read removed_claims: ${re.message}`);
 const removed = (removedRows ?? []).map((r) => ({ claim: r.claim as string, tier: (r.tier ?? 'false') as 'false' | 'unsupported' }));
@@ -71,7 +92,7 @@ for (const ch of changes) {
     { report: cand.report as Version['report'], plan: cand.plan, cards: cand.cards as Version['cards'], isNewReport: !d.published },
     d.published ? { report: live.report, plan: live.plan, cards: live.cards } : null,
     // Reruns of one release reuse identical fresh answers (Mike, 27 Dec); the conflict check is always fresh.
-    { ask, askFresh: fresh.ask, askConflicts: askOpenAI, refetch, removed, fetchSource, concurrency: 6, removalReasons: ch.removal_reasons, matters,
+    { ask, askFresh: fresh.ask, askConflicts: askOpenAI, refetch, removed, fetchSource, concurrency: 6, removalReasons: ch.removal_reasons, matters, readings: moreReading ? readings('.gate/source-reads.json') : [],
       proofMemory, runId: `${ch.slug} ${new Date().toISOString().slice(0, 16)}` })
     .catch(async (e: Error) => { await retire('the gate run did not finish'); throw e; });
   if (ch.release) console.log(`  release ${ch.release}: ${fresh.reused} answers reused, ${fresh.asked} asked`);

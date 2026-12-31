@@ -20,6 +20,7 @@ import { ARCHIVE_NOT_READABLE, NO_ARCHIVE } from './fetch-notes';
 import type { CheckId, GateIssue, GateResult, ProofReuse, ReportRow } from './types';
 import { inDate, provedByBoth, type ProofMemory } from './proof-memory';
 import { sortByWhatMatters, withMatters, type Noted } from './matters';
+import { applyReadings, type Reading } from './more-reading';
 
 export type Verdict = 'pass' | 'improves' | 'fail' | 'could_not_run';
 export interface SoftFail { key: string; claim: string; source: string; url: string | null; passage: string | null;
@@ -387,6 +388,8 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
   /** R130 3: ask whether each new fault of the checker's own judgement would mislead a reader about something that
    * matters; the ones that wouldn't are noted, not blocking. Off unless set. */
   matters?: boolean;
+  /** R130 1: reading records (only if Mike allows them): a sentence read in full and supported is not a sign-off. */
+  readings?: Reading[];
 }): Promise<RunResult> {
   const isNew = cand.isNewReport || !live;
   // Sentences are compared by the works they cite, not their numbers (removing a source renumbers the rest).
@@ -427,7 +430,10 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
     // A proof still in date keeps its date (reuse does not renew it); an expired one is saved afresh (R109 A2).
     for (const k of provedByBoth(a.proofs, b.proofs)) if (!inDate(opts.proofMemory.get(k))) opts.proofMemory.put(k, rec);
   }
-  const judged = judgeChange({ isNewReport: isNew, changed, runs: [a.issues, b.issues, oldUnread], baseline: base.issues, conflicts, softFails });
-  const result = opts.matters ? withMatters(judged, await sortByWhatMatters(ask, judged.newFailures), isNew) : judged;
+  const read = applyReadings(softFails, opts.readings ?? []);
+  const judged = judgeChange({ isNewReport: isNew, changed, runs: [a.issues, b.issues, oldUnread], baseline: base.issues, conflicts, softFails: read.left });
+  const sorted = opts.matters ? withMatters(judged, await sortByWhatMatters(ask, judged.newFailures), isNew) : judged;
+  const readNotes = read.noted.map((s): Noted => ({ check: 'check_could_not_run', path: '@sources', where: s.source, excerpt: s.claim, reason: `The checker could not read the source; ${s.why}.`, why: s.why }));
+  const result = readNotes.length ? { ...sorted, noted: [...(sorted.noted ?? []), ...readNotes] } : sorted;
   return a.reused ? { ...result, reused: a.reused } : result;
 }

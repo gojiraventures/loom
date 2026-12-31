@@ -6,6 +6,9 @@
  * HTML and PDF are read directly. When a site blocks automated readers, the
  * latest Internet Archive copy is tried. Anything still unreadable is reported
  * as unreadable, never guessed.
+ * R130 1: when given, two more readers are tried last: a browser for a page that loaded but is an empty shell
+ * (built by script; never for a site that refused us, and a bot check stays a closed door), and a DOI's own
+ * Crossref and OpenAlex record and abstract.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,7 +25,7 @@ export interface SourceText {
   /** Readable text, if any (from the URL or its archived copy). */
   text: string | null;
   title: string | null;
-  via: 'direct' | 'archive' | null;
+  via: 'direct' | 'archive' | 'browser' | 'record' | null;
   /** The source was longer than the fetcher keeps: only the first MAX_CHARS characters were read (R87 6). */
   cut?: boolean;
   /** Why there is no text, in plain English. */
@@ -146,7 +149,16 @@ async function archivedUnlimited(url: string): Promise<string | null> {
 /** Minimum text for a page to count as readable (catalog stubs and empty shells are not). */
 const MIN_TEXT = 400;
 
-export async function fetchSourceText(url: string): Promise<SourceText> {
+/** R130 1: readers tried after the page and its archive copy. */
+export interface MoreReaders {
+  /** The page as a browser shows it, after its scripts have run. */
+  browser?: (url: string) => Promise<{ title: string | null; text: string } | null>;
+  /** A DOI's own record and abstract, as text (more-reading.ts doiRecord). */
+  record?: (doi: string) => Promise<string | null>;
+}
+const doiIn = (url: string) => { try { return decodeURIComponent(url).match(/\b(10\.\d{4,9}\/[^\s?#]+)/)?.[1] ?? null; } catch { return null; } };
+
+export async function fetchSourceText(url: string, more: MoreReaders = {}): Promise<SourceText> {
   const first = await get(url);
   const verdict = classifyStatus(first.status);
   const base = { url, status: first.status, verdict };
@@ -158,6 +170,20 @@ export async function fetchSourceText(url: string): Promise<SourceText> {
     const a = await withArchiveSlot(() => get(snap));
     if (a.text && a.text.length >= MIN_TEXT) return { ...base, text: a.text, title: a.title, via: 'archive', ...(a.cut ? { cut: true } : {}) };
   }
+  // R130 1: a page that loaded but is an empty shell is read with a browser; a bot check stays a closed door.
+  let botWall = false;
+  if (more.browser && first.status >= 200 && first.status < 400 && !first.note) {
+    const b = await more.browser(url).catch(() => null);
+    if (b && isBotWall(b.title, b.text)) botWall = true;
+    else if (b && b.text.trim().length >= MIN_TEXT) return { ...base, text: b.text.slice(0, MAX_CHARS), title: b.title, via: 'browser', ...(b.text.length > MAX_CHARS ? { cut: true } : {}) };
+  }
+  // R130 1: a DOI's own record and abstract. Short, and it counts only where a quote is found in it.
+  const doi = more.record ? doiIn(url) : null;
+  if (doi && more.record) {
+    const rec = await more.record(doi).catch(() => null);
+    if (rec) return { ...base, text: rec, title: first.title, via: 'record' };
+  }
+  if (botWall) return { ...base, text: null, title: first.title, via: null, why_unreadable: `the site served a bot check instead of the page${snap ? ARCHIVE_NOT_READABLE : NO_ARCHIVE}` };
   const why = verdict === 'dead' ? `the link is broken (HTTP ${first.status})`
     : first.status === 0 ? `the site could not be reached (${first.note ?? 'no response'})`
     : first.note ?? (first.status >= 200 && first.status < 400 ? 'the page has almost no readable text (for example a catalog record, a login page, or a page that needs a browser to load)' : `the site refused access (HTTP ${first.status})`);
@@ -165,16 +191,19 @@ export async function fetchSourceText(url: string): Promise<SourceText> {
 }
 
 /** Disk cache so repeated gate runs do not refetch every source. */
-export function cachedFetcher(dir: string, maxAgeHours = 72): (url: string) => Promise<SourceText> {
+export function cachedFetcher(dir: string, maxAgeHours = 72, more?: MoreReaders): (url: string) => Promise<SourceText> {
   mkdirSync(dir, { recursive: true });
+  const withMore = !!(more?.browser || more?.record);
   return async (url: string) => {
     const file = join(dir, `${createHash('sha256').update(url).digest('hex').slice(0, 32)}.json`);
     if (existsSync(file)) {
-      const c = JSON.parse(readFileSync(file, 'utf8')) as SourceText & { fetched_at: string };
-      if (Date.now() - Date.parse(c.fetched_at) < maxAgeHours * 3600_000) return c;
+      const c = JSON.parse(readFileSync(file, 'utf8')) as SourceText & { fetched_at: string; more_tried?: boolean };
+      // R130 1: a source saved as unreadable is tried once more when the new readers are given.
+      const retry = withMore && !c.text && !c.more_tried;
+      if (!retry && Date.now() - Date.parse(c.fetched_at) < maxAgeHours * 3600_000) return c;
     }
-    const s = await fetchSourceText(url);
-    writeFileSync(file, JSON.stringify({ ...s, fetched_at: new Date().toISOString() }));
+    const s = await fetchSourceText(url, more);
+    writeFileSync(file, JSON.stringify({ ...s, fetched_at: new Date().toISOString(), ...(withMore ? { more_tried: true } : {}) }));
     return s;
   };
 }
