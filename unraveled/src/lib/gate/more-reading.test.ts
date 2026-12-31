@@ -88,7 +88,7 @@ describe('a cached unreadable source is tried once more with the new readers', (
 });
 
 describe('reading records (R130 1; only if Mike allows them)', () => {
-  const rec = { url: 'https://www.jstor.org/stable/4199766', sentence: 'He judged the last and largest flood at Kish too late for the story.', read_by: 'the reviewer', read_at: '2026-12-29', pages: '69–70', supports: true };
+  const rec = { url: 'https://www.jstor.org/stable/4199766', sentence: 'He judged the last and largest flood at Kish too late for the story.', read_by: 'the reviewer', read_at: '2026-12-29', pages: '69–70', read: 'all' as const, supports: true };
   it('a sentence read in full by a named reader is not a sign-off; it is noted with who, when and where', () => {
     const r = applyReadings([{ key: 'k', claim: rec.sentence, url: rec.url, source: 'Mallowan', passage: null }, { key: 'k2', claim: 'Another sentence entirely here.', url: rec.url, source: 'Mallowan', passage: null }], [rec]);
     expect(r.left.map((s) => s.key)).toEqual(['k2']);
@@ -100,6 +100,15 @@ describe('reading records (R130 1; only if Mike allows them)', () => {
   });
   it('a sign-off that also carries a note (close to a removed claim) stays for Mike', () => {
     expect(applyReadings([{ key: 'k', claim: rec.sentence, url: rec.url, source: 'M', passage: null, note: 'close to a removed claim' }], [rec]).left).toHaveLength(1);
+  });
+  it('R131 3: the record says whether the reader read all of the source or only the passage', () => {
+    const r = applyReadings([{ key: 'k', claim: rec.sentence, url: rec.url, source: 'M', passage: null }], [{ ...rec, read: 'passage' }]);
+    expect(r.noted[0].why).toMatch(/read the passage \(pages 69–70\) by the reviewer on 2026-12-29/);
+  });
+  it('a record that does not say how much was read does not count', () => {
+    const f = join(mkdtempSync(join(tmpdir(), 'r-')), 'source-reads.json');
+    writeFileSync(f, JSON.stringify([{ ...rec, read: undefined }]));
+    expect(readings(f)).toEqual([]);
   });
   it('no file, no records', () => {
     expect(readings('/nonexistent/source-reads.json')).toEqual([]);

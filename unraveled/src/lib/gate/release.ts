@@ -359,6 +359,19 @@ export function judgeChange(o: {
   return { verdict, fixed, newFailures, stillOpen, softFails: o.softFails };
 }
 
+/** R131 1: the sentences just before and after a fault's text, from the field it is in. */
+export function neighboursIn(v: Version): (i: GateIssue) => { before?: string; after?: string } | null {
+  const fields = shownFields(v);
+  return (i) => {
+    const text = fields.get(i.path)?.text;
+    const head = i.excerpt?.replace(/[.…]+$/, '').slice(0, 60);
+    if (!text || !head) return null;
+    const list = sentences(text);
+    const at = list.findIndex((s) => s.includes(head));
+    return at < 0 ? null : { before: list[at - 1], after: list[at + 1] };
+  };
+}
+
 /** The sentences of changed text: a question containing any of them is about the change. */
 export function changeNeedles(changed: ChangedPiece[]): string[] {
   const out = new Set<string>();
@@ -432,7 +445,7 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
   }
   const read = applyReadings(softFails, opts.readings ?? []);
   const judged = judgeChange({ isNewReport: isNew, changed, runs: [a.issues, b.issues, oldUnread], baseline: base.issues, conflicts, softFails: read.left });
-  const sorted = opts.matters ? withMatters(judged, await sortByWhatMatters(ask, judged.newFailures), isNew) : judged;
+  const sorted = opts.matters ? withMatters(judged, await sortByWhatMatters(ask, judged.newFailures, neighboursIn(cand)), isNew) : judged;
   const readNotes = read.noted.map((s): Noted => ({ check: 'check_could_not_run', path: '@sources', where: s.source, excerpt: s.claim, reason: `The checker could not read the source; ${s.why}.`, why: s.why }));
   const result = readNotes.length ? { ...sorted, noted: [...(sorted.noted ?? []), ...readNotes] } : sorted;
   return a.reused ? { ...result, reused: a.reused } : result;

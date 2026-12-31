@@ -22,13 +22,18 @@ export interface Sorted { blocking: GateIssue[]; noted: Noted[] }
 export const MATTERS_SYSTEM = `You check faults that another checker found in a published research report. For each fault, answer one question: would this fault mislead a reader about something that matters?
 - It always matters if the text is false, says the opposite of the source, is clearly stronger than the source, gets a name, date or number wrong in a way that changes the meaning, is unfair to a person or a faith, or could hurt someone's health.
 - It does not matter if it is rounding, wording, style, a missing detail that changes nothing, or "could be more precise".
+- An uncited sentence (one with no source) is small only if it joins sentences or repeats what a cited sentence beside it says. If it brings in a new name, number, date, event or cause, it matters: an uncited fact may be invented. The sentences before and after it are given when known.
 - When in doubt about something small, it does not matter. When in doubt about something that matters, it matters.
 Return {"items":[{"id":"1","matters":true|false,"why":"a few words"}]}`;
 
-export async function sortByWhatMatters(ask: AskModel, issues: GateIssue[]): Promise<Sorted> {
+/** The sentences just before and after a fault's text, when they can be found (R131 1). */
+export type Context = (i: GateIssue) => { before?: string; after?: string } | null;
+
+export async function sortByWhatMatters(ask: AskModel, issues: GateIssue[], context?: Context): Promise<Sorted> {
   const asked = issues.filter((i) => ASKED.has(i.check));
   if (!asked.length) return { blocking: issues, noted: [] };
-  const user = asked.map((i, n) => `=== ${n + 1} (${i.check}) at ${i.where}\nFAULT: ${i.reason}${i.excerpt ? `\nTEXT: "${i.excerpt}"` : ''}`).join('\n\n');
+  const around = (i: GateIssue) => { const c = context?.(i); return `${c?.before ? `\nBEFORE: ${c.before}` : ''}${c?.after ? `\nAFTER: ${c.after}` : ''}`; };
+  const user = asked.map((i, n) => `=== ${n + 1} (${i.check}) at ${i.where}\nFAULT: ${i.reason}${i.excerpt ? `\nTEXT: "${i.excerpt}"` : ''}${around(i)}`).join('\n\n');
   let items: { id?: unknown; matters?: unknown; why?: unknown }[] = [];
   try { items = (JSON.parse((await ask(MATTERS_SYSTEM, user)).match(/\{[\s\S]*\}/)?.[0] ?? '{}') as { items?: typeof items }).items ?? []; } catch { items = []; }
   const small = new Map<GateIssue, string>();

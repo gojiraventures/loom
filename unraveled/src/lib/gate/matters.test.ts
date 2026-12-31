@@ -68,3 +68,35 @@ describe('the verdict with the noted faults taken out (R130 3)', () => {
     expect(withMatters(base({}), { blocking: [], noted: [{ ...issue('overstated'), why: 'small' }] }, true).verdict).toBe('pass');
   });
 });
+
+describe('uncited sentences (R131 1)', () => {
+  it('the question says an uncited sentence is small only if it joins or repeats; anything new matters', () => {
+    expect(MATTERS_SYSTEM).toMatch(/uncited/i);
+    expect(MATTERS_SYSTEM).toMatch(/joins sentences or repeats what a cited sentence beside it says/);
+    expect(MATTERS_SYSTEM).toMatch(/new name, number, date, event or cause/);
+  });
+  it('the step sees the sentences just before and after the faulty one', async () => {
+    const m = model({ items: [] });
+    await sortByWhatMatters(m.ask, [issue('uncited_fact', 'Makes a specific claim a reader would rely on, with no citation.', 'In 1931 a second team confirmed the layer.')],
+      () => ({ before: 'Woolley dug at Ur in 1929 [3].', after: 'The layer was 3 metres thick [3].' }));
+    expect(m.calls[0]).toContain('BEFORE: Woolley dug at Ur in 1929 [3].');
+    expect(m.calls[0]).toContain('AFTER: The layer was 3 metres thick [3].');
+  });
+  it('without context nothing breaks', async () => {
+    const m = model({ items: [] });
+    await sortByWhatMatters(m.ask, [issue('uncited_fact')]);
+    expect(m.calls[0]).not.toContain('BEFORE:');
+  });
+});
+
+
+import { neighboursIn } from './release';
+import { clean } from './test-report';
+describe('the neighbours come from the version itself (R131 1)', () => {
+  it('finds the sentences around a fault in its field', () => {
+    const r = clean();
+    r.synthesized_output.advocate_case = 'Woolley dug at Ur in 1929.[3] In 1931 a second team confirmed the layer. The layer was 3 metres thick.[3]';
+    const at = neighboursIn({ report: r, plan: null, cards: [] })({ check: 'uncited_fact', path: 'advocate_case', where: 'Case for', reason: 'r', excerpt: 'In 1931 a second team confirmed the layer.' });
+    expect(at).toEqual({ before: 'Woolley dug at Ur in 1929.[3]', after: 'The layer was 3 metres thick.[3]' });
+  });
+});
