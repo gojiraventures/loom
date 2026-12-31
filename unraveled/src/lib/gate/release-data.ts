@@ -10,6 +10,8 @@ import type { GateIssue } from './types';
 export interface GateRunRow {
   id: string; candidate_id: string; fingerprint: string; verdict: Verdict; fixed: GateIssue[]; new_failures: GateIssue[]; still_open: GateIssue[];
   soft_fails: SoftFail[]; checker: string; ran_at: string;
+  /** R130: small faults and read-in-full sources that don't block (migration 023; absent before it). */
+  noted?: { check: string; where: string; reason: string; why: string }[];
 }
 export interface CandidateRow {
   id: string; dossier_id: string; is_new_report: boolean; plan: unknown; card_edits: unknown[]; report: Version['report']; cards: Card[];

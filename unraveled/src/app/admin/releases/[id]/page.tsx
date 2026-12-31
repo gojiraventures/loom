@@ -5,6 +5,7 @@ import { loadRelease } from '@/lib/gate/release-data';
 import { shownFields, undoWarnings, versionChanges, wordDiff, type Change } from '@/lib/gate/release-view';
 import { CHECKS, type GateIssue } from '@/lib/gate/types';
 import { ApproveButton, SignOff, TakeDown } from '../actions';
+import { releaseSummary } from '@/lib/gate/release-summary';
 import '../releases.css';
 
 export const dynamic = 'force-dynamic';
@@ -87,6 +88,19 @@ export default async function ReleasePage({ params }: { params: Promise<{ id: st
           {run && <span>Gate checker: {run.checker}</span>}
         </div>
       </section>
+
+      {run && (() => {
+        // R130 5: what Mike reads first.
+        const s = releaseSummary(run, changes);
+        return (
+          <section className="rel-card">
+            <h2>In short</h2>
+            {s.signoffs.length > 0 && <p className="rel-error">Waiting for your sign-off ({s.signoffs.length}), below: the checker could not read the source for these.</p>}
+            {s.lines.map((l) => <p key={l} className="rel-small" style={{ margin: '4px 0' }}>{l}</p>)}
+            {s.noted.length > 0 && <ul className="rel-list">{s.noted.map((x) => <li key={x}>{x}</li>)}</ul>}
+          </section>
+        );
+      })()}
 
       <section className="rel-card rel-access">
         The app, scripts, background jobs and Muse can&apos;t approve. Someone with owner access to the database, including Claude&apos;s connector, could bypass this. Any bypass is logged and you&apos;d be alerted.
