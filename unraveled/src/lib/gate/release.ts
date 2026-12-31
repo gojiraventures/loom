@@ -19,12 +19,15 @@ import { shownFields, versionChanges } from './release-view';
 import { ARCHIVE_NOT_READABLE, NO_ARCHIVE } from './fetch-notes';
 import type { CheckId, GateIssue, GateResult, ProofReuse, ReportRow } from './types';
 import { inDate, provedByBoth, type ProofMemory } from './proof-memory';
+import { sortByWhatMatters, withMatters, type Noted } from './matters';
 
 export type Verdict = 'pass' | 'improves' | 'fail' | 'could_not_run';
 export interface SoftFail { key: string; claim: string; source: string; url: string | null; passage: string | null;
   /** Shown to Mike with the sign-off, e.g. that the sentence is close to a claim removed earlier (R99 4). */
   note?: string }
-export interface RunResult { verdict: Verdict; fixed: GateIssue[]; newFailures: GateIssue[]; stillOpen: GateIssue[]; softFails: SoftFail[]; reused?: ProofReuse }
+export interface RunResult { verdict: Verdict; fixed: GateIssue[]; newFailures: GateIssue[]; stillOpen: GateIssue[]; softFails: SoftFail[]; reused?: ProofReuse;
+  /** R130 3: new faults the checker found that would not mislead a reader about anything that matters; they don't block. */
+  noted?: Noted[] }
 
 /** Same problem in the same place, independent of wording of the reason. */
 export function issueKey(i: GateIssue): string {
@@ -381,6 +384,9 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
   removalReasons?: Record<string, string>;
   /** The name saved with this run's proofs, shown when a later run reuses them (R108 1). */
   runId?: string;
+  /** R130 3: ask whether each new fault of the checker's own judgement would mislead a reader about something that
+   * matters; the ones that wouldn't are noted, not blocking. Off unless set. */
+  matters?: boolean;
 }): Promise<RunResult> {
   const isNew = cand.isNewReport || !live;
   // Sentences are compared by the works they cite, not their numbers (removing a source renumbers the rest).
@@ -421,6 +427,7 @@ export async function gateCandidate(cand: Version & { isNewReport: boolean }, li
     // A proof still in date keeps its date (reuse does not renew it); an expired one is saved afresh (R109 A2).
     for (const k of provedByBoth(a.proofs, b.proofs)) if (!inDate(opts.proofMemory.get(k))) opts.proofMemory.put(k, rec);
   }
-  const result = judgeChange({ isNewReport: isNew, changed, runs: [a.issues, b.issues, oldUnread], baseline: base.issues, conflicts, softFails });
+  const judged = judgeChange({ isNewReport: isNew, changed, runs: [a.issues, b.issues, oldUnread], baseline: base.issues, conflicts, softFails });
+  const result = opts.matters ? withMatters(judged, await sortByWhatMatters(ask, judged.newFailures), isNew) : judged;
   return a.reused ? { ...result, reused: a.reused } : result;
 }

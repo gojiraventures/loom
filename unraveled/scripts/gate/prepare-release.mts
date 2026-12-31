@@ -32,6 +32,8 @@ if (MAX_CHARS < 3_000_000) throw new Error('This code still cuts long sources.')
 const CACHE = '.gate/cache-r88';
 const [file] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--batch');
 const batch = process.argv.includes('--batch') ? process.argv[process.argv.indexOf('--batch') + 1] : null;
+// R130 3: "does it matter to a reader" for the checker's own faults; off unless given (needs migration 023 for gate_runs.noted).
+const matters = process.argv.includes('--matters');
 if (!file) { console.error('usage: prepare-release.mts <change.json> [--batch label]'); process.exit(2); }
 const changes = JSON.parse(readFileSync(file, 'utf8')) as Change[];
 const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -69,17 +71,18 @@ for (const ch of changes) {
     { report: cand.report as Version['report'], plan: cand.plan, cards: cand.cards as Version['cards'], isNewReport: !d.published },
     d.published ? { report: live.report, plan: live.plan, cards: live.cards } : null,
     // Reruns of one release reuse identical fresh answers (Mike, 27 Dec); the conflict check is always fresh.
-    { ask, askFresh: fresh.ask, askConflicts: askOpenAI, refetch, removed, fetchSource, concurrency: 6, removalReasons: ch.removal_reasons,
+    { ask, askFresh: fresh.ask, askConflicts: askOpenAI, refetch, removed, fetchSource, concurrency: 6, removalReasons: ch.removal_reasons, matters,
       proofMemory, runId: `${ch.slug} ${new Date().toISOString().slice(0, 16)}` })
     .catch(async (e: Error) => { await retire('the gate run did not finish'); throw e; });
   if (ch.release) console.log(`  release ${ch.release}: ${fresh.reused} answers reused, ${fresh.asked} asked`);
   if (codeOnly) console.log('  (code checks and removed-claims check only)');
   // A code-only test copy is never for release: it is recorded as retired, so it cannot be approved by mistake (Mike, 27 Dec).
   const { error: ge } = await db.from('gate_runs').insert({ candidate_id: cand.id, fingerprint: cand.fingerprint, verdict: codeOnly ? 'fail' : res.verdict,
-    fixed: res.fixed, new_failures: res.newFailures, still_open: res.stillOpen, soft_fails: res.softFails, checker: codeOnly ? `retired: code-only test copy (it found: ${res.verdict})` : `${CHECKER_MODEL}; ${reuseLine(res.reused)}` });
+    fixed: res.fixed, new_failures: res.newFailures, still_open: res.stillOpen, soft_fails: res.softFails, ...(matters ? { noted: res.noted ?? [] } : {}), checker: codeOnly ? `retired: code-only test copy (it found: ${res.verdict})` : `${CHECKER_MODEL}; ${reuseLine(res.reused)}` });
   if (ge) throw new Error(`could not record the gate run: ${ge.message}`);
   console.log(`${d.title}: candidate ${cand.id} (${String(cand.fingerprint).slice(0, 8)}) → ${res.verdict}; fixed ${res.fixed.length}, new ${res.newFailures.length}, still open ${res.stillOpen.length}, sign-offs ${res.softFails.length}`);
   for (const i of res.newFailures) console.log(`  NEW ${i.check} @ ${i.where}: ${i.reason.slice(0, 160)}`);
+  for (const i of res.noted ?? []) console.log(`  NOTED (doesn't block: ${i.why}) ${i.check} @ ${i.where}: ${i.reason.slice(0, 160)}`);
   // Old problems do not block, but false or contradictory ones go to the top of the fix list (once).
   const worst = res.stillOpen.filter((i) => FALSE_OR_CONTRADICTORY.has(i.check));
   if (worst.length && d.published) {
